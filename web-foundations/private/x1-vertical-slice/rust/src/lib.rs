@@ -87,8 +87,9 @@ pub const ONSET_RATIO: f32 = 1.35;
 pub const ONSET_MARGIN: f32 = 0.02;
 /// Bass must rise at least this much since the previous frame.
 pub const ONSET_RISE: f32 = 0.015;
-/// Lockout after a detection, in seconds.
-pub const ONSET_LOCKOUT: f32 = 0.12;
+/// Lockout after a detection, in seconds. 0.1 s keeps 8 strikes/s detectable on a 60 Hz
+/// frame grid, where a 0.125 s period lands 7 or 8 frames (0.117 or 0.133 s) apart.
+pub const ONSET_LOCKOUT: f32 = 0.1;
 
 /// Bass onset rule: loud enough, above the adaptive baseline, rising, and outside the
 /// lockout. Returns exactly 0.0 or 1.0.
