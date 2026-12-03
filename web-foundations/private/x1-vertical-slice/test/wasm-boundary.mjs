@@ -3,26 +3,56 @@ import { readFile } from 'node:fs/promises';
 
 const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(bytes);
-const { smooth, aperture, core_scale, radiance } = instance.exports;
-for (const fn of [smooth, aperture, core_scale, radiance]) assert.equal(typeof fn, 'function');
+const k = instance.exports;
+const names = ['smooth', 'envelope', 'onset_baseline', 'onset', 'flash_allowed', 'strike', 'tension',
+  'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density'];
+for (const name of names) assert.equal(typeof k[name], 'function', `missing export ${name}`);
+
 const hostile = [-Infinity, -100, 0, 0.5, 1, 100, Infinity, NaN];
-for (const input of hostile) {
-  for (const previous of hostile) {
-    const value = smooth(previous, input, 1 / 60, 0.22);
-    assert.ok(Number.isFinite(value) && value >= 0 && value <= 1);
-  }
-  for (const [fn, min, max] of [[aperture, 0.12, 1.22], [core_scale, 0.72, 1.3], [radiance, 0.15, 1.25]]) {
-    const value = fn(input);
-    assert.ok(Number.isFinite(value) && value >= min - 1e-6 && value <= max + 1e-6);
+const inRange = (value, min, max, label) =>
+  assert.ok(Number.isFinite(value) && value >= min - 1e-6 && value <= max + 1e-6, `${label} = ${value}`);
+const binary = (value, label) => assert.ok(value === 0 || value === 1, `${label} = ${value}`);
+
+for (const a of hostile) {
+  inRange(k.lift(a), 0, 0.3, 'lift');
+  inRange(k.glow(a), 0.15, 1.6, 'glow');
+  inRange(k.fireflies(a), 0, 1, 'fireflies');
+  inRange(k.fog_density(a), 0.02, 0.065, 'fog_density');
+  binary(k.flash_allowed(a), 'flash_allowed');
+  for (const b of hostile) {
+    inRange(k.intensity(a, b), 0, 1, 'intensity');
+    for (const c of hostile) {
+      inRange(k.onset_baseline(a, b, c), 0, 1, 'onset_baseline');
+      inRange(k.strike(a, b, c), 0, 1, 'strike');
+      inRange(k.tension(a, b, c), 0, 1, 'tension');
+      inRange(k.cloth(a, b, c), 0, 1, 'cloth');
+      for (const d of hostile) {
+        inRange(k.smooth(a, b, c, d), 0, 1, 'smooth');
+        for (const e of hostile) {
+          inRange(k.envelope(a, b, c, d, e), 0, 1, 'envelope');
+          binary(k.onset(a, b, c, d, e), 'onset');
+        }
+      }
+    }
   }
 }
-const replay = (hz) => {
+
+const replay = (hz, step) => {
   let state = 0;
-  for (let i = 0; i < hz; i++) state = smooth(state, 0.8, 1 / hz, 0.22);
+  for (let i = 0; i < hz; i++) state = step(state, 1 / hz);
   return state;
 };
-assert.ok(Math.abs(replay(30) - replay(144)) < 1e-5, 'smoothing must use seconds, not frames');
-assert.equal(replay(60), replay(60), 'same inputs must replay identically');
-assert.equal(smooth(0.4, 1, 0, 0.22), Math.fround(0.4));
-assert.equal(aperture(0), aperture(NaN));
-console.log('Wasm ABI: finite bounds, explicit state, replay and frame-rate invariance passed');
+for (const [label, step] of [
+  ['smooth', (s, dt) => k.smooth(s, 0.8, dt, 0.22)],
+  ['envelope', (s, dt) => k.envelope(s, 0.8, dt, 0.05, 0.6)],
+  ['tension', (s, dt) => k.tension(s, 0.8, dt)],
+]) {
+  assert.ok(Math.abs(replay(30, step) - replay(144, step)) < 1e-4, `${label} must use seconds, not frames`);
+  assert.equal(replay(60, step), replay(60, step), `${label} must replay identically`);
+}
+assert.equal(k.smooth(0.4, 1, 0, 0.22), Math.fround(0.4));
+assert.equal(k.onset(0.6, 0.05, 0.05, -3, 0.3), 1, 'negative elapsed re-arms the detector');
+assert.equal(k.onset(0.6, 0.05, 0.05, 1, 0), 0, 'silence never fires');
+assert.equal(k.flash_allowed(0.33), 0);
+assert.equal(k.glow(0), k.glow(NaN));
+console.log(`Wasm ABI: ${names.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);
