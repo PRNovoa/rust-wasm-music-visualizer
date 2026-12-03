@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AudioTransport } from './audio.js';
 import { clamp, formatTime, silence } from './util.js';
 import { BeatTracker } from './rhythm.js';
-import { createVisualizer } from './visualizers/tidal-orrery.js';
+import { createVisualizer } from './visualizers/night-sanctuary.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);

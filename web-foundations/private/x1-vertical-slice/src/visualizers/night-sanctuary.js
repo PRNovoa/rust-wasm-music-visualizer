@@ -1,0 +1,133 @@
+// Night Sanctuary: Titania floats above a rock in a night forest. The host supplies the values
+// the Rust signal computed; motion depends only on media time, those values and seed 427.
+// No audio or DOM here.
+import { patchCloth, clothUniforms } from './night/cloth.js';
+import { createFireflies, FIREFLY_COUNT } from './night/fireflies.js';
+import { createFogCards, createMoonbeam, FOG_CARD_COUNT } from './night/atmosphere.js';
+import { layoutForest } from './night/forest.js';
+
+const SEED = 427;
+const HOVER = 0.5; // metres between the rock and her lowest point
+const BELOW_PELVIS = 0.8; // the posed mesh reaches this far under its origin (export_titania.py)
+const BOB = { metres: 0.04, seconds: 6 };
+const MOON_FROM = [-6, 14, -8];
+
+export function createVisualizer({ scene, THREE, features, options = {} }) {
+  const { loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/' } = options;
+  const quality = options.quality === 'low' ? 'low' : 'high';
+  const root = new THREE.Group();
+  root.name = 'Night Sanctuary';
+  scene.add(root);
+  const previous = { fog: scene.fog, background: scene.background };
+  scene.fog = new THREE.FogExp2('#0a1020', 0.02);
+  scene.background = new THREE.Color('#05080f');
+
+  // ---------- lights
+  root.add(new THREE.HemisphereLight('#3a4a78', '#0b0f0a', 0.35));
+  const moon = new THREE.DirectionalLight('#9fb8ff', 0.8);
+  moon.position.set(...MOON_FROM);
+  root.add(moon, moon.target);
+  let rockTop = 0.55;
+  const glow = new THREE.PointLight('#ffc27a', 0, 8, 1.5);
+  glow.name = 'StrikeGlow';
+  glow.position.set(0, rockTop + 0.3, 0.3);
+  root.add(glow);
+
+  // ---------- procedural layers: these render even if the models never arrive
+  const fireflies = createFireflies(THREE, { seed: SEED });
+  const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights];
+  const fog = createFogCards(THREE, { lights, seed: SEED });
+  const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
+  root.add(fireflies.mesh, fog.mesh, beam.mesh);
+
+  // ---------- models
+  const cloth = clothUniforms();
+  let titania = null, titaniaMaterials = [];
+  let disposed = false;
+  const baseY = () => rockTop + HOVER + BELOW_PELVIS;
+  const files = { forest: `${modelBase}forest.glb`, titania: `${modelBase}titania-${quality === 'low' ? '1k' : '2k'}.glb` };
+  const ready = Promise.allSettled([loadModel(files.forest), loadModel(files.titania)]).then(([forest, figure]) => {
+    if (disposed) { // too late: free what arrived instead of adding it
+      for (const r of [forest, figure]) if (r.status === 'fulfilled') release(r.value.scene);
+      return;
+    }
+    if (forest.status === 'fulfilled') {
+      ({ rockTop } = layoutForest(THREE, forest.value.scene));
+      glow.position.y = rockTop + 0.3;
+      root.add(forest.value.scene);
+    }
+    if (figure.status === 'fulfilled') {
+      titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
+      titania.position.y = baseY();
+      titania.traverse((o) => { if (o.isMesh) titaniaMaterials.push(...[o.material].flat()); });
+      titaniaMaterials = [...new Set(titaniaMaterials)];
+      titaniaMaterials.forEach((m) => patchCloth(m, cloth));
+      root.add(titania === figure.value.scene ? titania : figure.value.scene);
+    }
+    const failed = [[forest, files.forest], [figure, files.titania]].filter(([r]) => r.status === 'rejected');
+    if (failed.length) {
+      throw Error(`Could not load ${failed.map(([, f]) => f.split('/').pop()).join(' and ')} (${failed[0][0].reason?.message ?? 'unknown error'}). The forest light and fog still play.`);
+    }
+  });
+  ready.catch(() => {}); // the host reads the rejection; never leave it unhandled
+
+  function setQuality(q) {
+    const tier = q === 'low' ? 'low' : 'high';
+    fireflies.setCount(FIREFLY_COUNT[tier]);
+    fog.setCount(FOG_CARD_COUNT[tier]);
+  }
+  setQuality(quality);
+
+  return {
+    ready,
+    lights,
+    update({ values, time, reducedMotion }) {
+      if (disposed) return;
+      const t = Number.isFinite(time) ? time : 0;
+      if (titania) {
+        const bob = reducedMotion ? 0 : BOB.metres * Math.sin(2 * Math.PI * t / BOB.seconds);
+        titania.position.y = baseY() + values.lift + bob;
+        for (const m of titaniaMaterials) if ('emissiveIntensity' in m) m.emissiveIntensity = 0.3 + 0.5 * values.glow;
+      }
+      cloth.uTime.value = t;
+      cloth.uCloth.value = values.cloth;
+      cloth.uStrike.value = values.strike;
+      cloth.uWind.value = values.tension;
+      cloth.uReduced.value = reducedMotion ? 1 : 0;
+      // Reduced motion trades the flash spike for the slow strike swell.
+      glow.intensity = values.glow * 2 + (reducedMotion ? values.strike * 1.5 : values.flash * 6);
+      scene.fog.density = values.fogDensity;
+      beam.update({ values });
+      fireflies.update({ time: t, fireflies: values.fireflies, tension: values.tension, reducedMotion });
+      fog.update({ time: t, values, reducedMotion });
+    },
+    resize({ width, height, pixelRatio }) {
+      root.userData.viewport = { width, height, pixelRatio }; // layout belongs to the host camera
+    },
+    setQuality,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      scene.remove(root);
+      release(root);
+      scene.fog = previous.fog;
+      scene.background = previous.background;
+    },
+  };
+}
+
+/** Dispose every geometry, material and texture under `root` exactly once. */
+function release(root) {
+  const geometries = new Set(), materials = new Set(), textures = new Set();
+  root.traverse((o) => {
+    if (o.geometry) geometries.add(o.geometry);
+    for (const m of [o.material].flat()) if (m) materials.add(m);
+    if (o.isInstancedMesh) o.dispose();
+  });
+  for (const m of materials) {
+    for (const value of Object.values(m)) if (value?.isTexture) textures.add(value);
+    for (const u of Object.values(m.uniforms ?? {})) if (u.value?.isTexture) textures.add(u.value);
+  }
+  for (const set of [geometries, materials, textures]) for (const r of set) r.dispose();
+  root.clear();
+}
