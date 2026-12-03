@@ -1,0 +1,114 @@
+//! Followers that move toward an input over time measured in seconds, not frames:
+//! smoothing, the bass envelope, storm tension and the storm-intensity control.
+
+use crate::util::{approach, seconds_or, unit};
+
+/// Move `previous` toward `input` using seconds, not a percentage per frame.
+/// `tau_seconds` is clamped to 0.08..0.8 s. Output 0..1.
+#[unsafe(no_mangle)]
+pub extern "C" fn smooth(previous: f32, input: f32, delta_seconds: f32, tau_seconds: f32) -> f32 {
+    approach(
+        previous,
+        input,
+        delta_seconds,
+        seconds_or(tau_seconds, 0.08, 0.8, 0.22),
+    )
+}
+
+/// Fast-attack, slow-release follower. Attack 0.01..0.5 s, release 0.05..3 s. Output 0..1.
+#[unsafe(no_mangle)]
+pub extern "C" fn envelope(
+    previous: f32,
+    input: f32,
+    delta_seconds: f32,
+    attack_seconds: f32,
+    release_seconds: f32,
+) -> f32 {
+    let tau = if unit(input) > unit(previous) {
+        seconds_or(attack_seconds, 0.01, 0.5, 0.05)
+    } else {
+        seconds_or(release_seconds, 0.05, 3.0, 0.6)
+    };
+    approach(previous, input, delta_seconds, tau)
+}
+
+/// Storm tension: a slow simulation that builds toward `drive` with tau 12 s and
+/// calms with tau 6 s, so it follows the song's build rather than single hits. Output 0..1.
+#[unsafe(no_mangle)]
+pub extern "C" fn tension(previous: f32, drive: f32, delta_seconds: f32) -> f32 {
+    let tau = if unit(drive) > unit(previous) {
+        12.0
+    } else {
+        6.0
+    };
+    approach(previous, drive, delta_seconds, tau)
+}
+
+/// Scale a 0..1 value by the storm-intensity control (clamped 0.25..1.5; non-finite = 1).
+/// Output 0..1.
+#[unsafe(no_mangle)]
+pub extern "C" fn intensity(x: f32, storm: f32) -> f32 {
+    unit(unit(x) * seconds_or(storm, 0.25, 1.5, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::util::testing::*;
+
+    fn replay(hz: u32) -> f32 {
+        (0..hz).fold(0.0, |previous, _| {
+            smooth(previous, 0.8, 1.0 / hz as f32, 0.22)
+        })
+    }
+
+    #[test]
+    fn same_duration_matches_across_refresh_rates() {
+        assert!((replay(30) - replay(144)).abs() < 1e-5);
+        assert_eq!(replay(60), replay(60));
+    }
+
+    #[test]
+    fn silence_and_zero_time_are_stable() {
+        assert_eq!(smooth(0.0, 0.0, 0.016, 0.22), 0.0);
+        assert_eq!(smooth(0.4, 1.0, 0.0, 0.22), 0.4);
+        assert_eq!(smooth(0.4, 1.0, f32::NAN, 0.22), 0.4);
+    }
+
+    #[test]
+    fn smoothing_never_overshoots_and_channels_are_independent() {
+        let first = smooth(0.0, 1.0, 0.016, 0.22);
+        let second = smooth(first, 1.0, 0.016, 0.22);
+        assert!(first > 0.0 && second > first && second < 1.0);
+        assert_eq!(smooth(0.0, 0.0, 0.016, 0.22), 0.0);
+        assert_eq!(first, smooth(0.0, 1.0, 0.016, 0.22));
+        assert!(smooth(second, 0.0, 0.016, 0.22) < second);
+    }
+
+    #[test]
+    fn envelope_attacks_fast_and_releases_slowly() {
+        let up = (0..6).fold(0.0, |v, _| envelope(v, 1.0, DT, 0.05, 0.6));
+        assert!(up > 0.8, "attack too slow: {up}");
+        let down = (0..6).fold(up, |v, _| envelope(v, 0.0, DT, 0.05, 0.6));
+        assert!(down > 0.6, "release too fast: {down}");
+    }
+
+    #[test]
+    fn tension_rises_slowly_and_decays() {
+        let run = |start: f32, drive: f32, seconds: u32| {
+            (0..seconds * 60).fold(start, |v, _| tension(v, drive, DT))
+        };
+        assert!(run(0.0, 1.0, 1) < 0.1);
+        let built = run(0.0, 1.0, 12);
+        assert!(built > 0.55, "{built}");
+        assert!(run(built, 0.0, 6) < 0.4);
+    }
+
+    #[test]
+    fn frame_rate_invariance() {
+        let env = |hz: u32| (0..hz).fold(0.0, |v, _| envelope(v, 0.8, 1.0 / hz as f32, 0.05, 0.6));
+        let ten = |hz: u32| (0..hz * 3).fold(0.0, |v, _| tension(v, 0.8, 1.0 / hz as f32));
+        assert!((env(30) - env(144)).abs() < 1e-4);
+        assert!((ten(30) - ten(144)).abs() < 1e-4);
+    }
+}

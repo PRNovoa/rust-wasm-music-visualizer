@@ -17,7 +17,7 @@ for index in range(rate * 12):
     value = sum(math.sin(math.tau * hz * time) for hz in frequencies)
     value *= 0.34 * envelope / max(1, len(frequencies))
     frames.extend(struct.pack('<h', round(value * 32767)))
-with wave.open(str(Path(__file__).resolve().parents[1] / 'public/audio/fixture-tone.wav'), 'wb') as output:
+with wave.open(str(Path(__file__).resolve().parents[2] / 'public/audio/fixture-tone.wav'), 'wb') as output:
     output.setnchannels(1)
     output.setsampwidth(2)
     output.setframerate(rate)

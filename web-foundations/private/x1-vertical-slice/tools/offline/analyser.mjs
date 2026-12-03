@@ -1,7 +1,6 @@
 // Offline stand-in for the browser's AnalyserNode, so sync can be measured without a
 // browser: fftSize 2048, Blackman window, |X|/N in dB, smoothingTimeConstant 0, one
-// frame per 1/60 s of media time. Features come from the app's own extractFeatures.
-import { extractFeatures } from '../../src/features.js';
+// frame per 1/60 s of media time. Frames carry the raw analyser arrays; Rust reads them.
 
 export const FFT_SIZE = 2048;
 
@@ -77,7 +76,7 @@ export function analyse(samples, sampleRate, { fps = 60 } = {}) {
     }
     fft(re, im);
     for (let k = 0; k < n / 2; k++) spectrum[k] = 20 * Math.log10(Math.hypot(re[k], im[k]) / n);
-    frames.push({ time, delta: 1 / fps, features: extractFeatures(waveform, spectrum, sampleRate, n) });
+    frames.push({ time, delta: 1 / fps, sampleRate, fftSize: n, waveform: waveform.slice(), spectrum: spectrum.slice() });
   }
   return frames;
 }

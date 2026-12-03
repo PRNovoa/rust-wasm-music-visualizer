@@ -1,4 +1,4 @@
-import { clamp, extractFeatures, silence } from './features.js';
+import { clamp } from './util.js';
 
 // One owner, one HTMLAudioElement, one graph. Replacing a file changes only src.
 export class AudioTransport {
@@ -46,8 +46,6 @@ export class AudioTransport {
       this.analyser = this.context.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0; // Rust owns visible smoothing.
-      this.waveform = new Float32Array(this.analyser.fftSize);
-      this.spectrum = new Float32Array(this.analyser.frequencyBinCount);
       this.source.connect(this.volume).connect(this.analyser).connect(this.context.destination);
       this.volume.gain.value = this.muted ? 0 : this.gain;
     }
@@ -143,11 +141,15 @@ export class AudioTransport {
     this.applyGain();
     this.onDiscontinuity();
   }
-  features() {
-    if (!this.analyser || !this.playing || this.audio.seeking || this.muted || this.gain === 0 || this.context.state !== 'running') return silence();
-    this.analyser.getFloatTimeDomainData(this.waveform);
-    this.analyser.getFloatFrequencyData(this.spectrum);
-    return extractFeatures(this.waveform, this.spectrum, this.context.sampleRate, this.analyser.fftSize);
+  /** Fill the caller's buffers (the Rust signal's views) with this frame's analyser data. */
+  read(waveform, spectrum) {
+    if (!this.analyser || !this.playing || this.audio.seeking || this.muted || this.gain === 0 || this.context.state !== 'running') {
+      waveform.fill(0); // under Rust's silence gate
+      return false;
+    }
+    this.analyser.getFloatTimeDomainData(waveform);
+    this.analyser.getFloatFrequencyData(spectrum);
+    return true;
   }
   dispose() {
     if (this.disposed) return;

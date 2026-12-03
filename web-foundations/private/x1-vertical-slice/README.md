@@ -21,7 +21,7 @@ No sound starts until a user gesture. **Play** runs a 12-second original synthet
 fixture: bass, middle, high, blend, silence. It is a test signal, not a music track.
 The demo also includes “Thais Theme · Owls” (© 2024 Rubén Vega Balbás & Thais Vega
 Egido; rights cleared for this demo). Choose local audio to see the response to your
-own recording. The included WAV can be rebuilt with `python3 scripts/generate-fixture.py`.
+own recording. The included WAV can be rebuilt with `python3 tools/fixture/generate-fixture.py`.
 
 ```sh
 npx playwright install chromium
@@ -34,7 +34,7 @@ npm run preview -- --host 127.0.0.1
 
 `npm test` includes Rust tests, JavaScript unit tests, a compiled Wasm ABI test and
 Chromium integration tests against the production GitHub Pages subpath. The
-historical `test:browser` script is the Node/Wasm ABI check; actual browser tests
+`test:abi` script is the Node/Wasm ABI check; actual browser tests
 are `test:e2e`. The final standalone build above serves at `/`; set
 `GITHUB_ACTIONS=true npm run build` to build the Pages path explicitly.
 
@@ -89,7 +89,7 @@ MediaElementAudioSourceNode → GainNode → AnalyserNode → speakers
 | File | Responsibility |
 | --- | --- |
 | `src/audio.js` | One media element, one graph, startup cancellation, transport, URL/node disposal |
-| `src/features.js` | Pure RMS/low-mid-high extraction and finite normalized readings |
+| `src/util.js` | Small pure helpers: clamp, silence, time formatting |
 | `src/rhythm.js` | Explainable onset tracker: bounded BPM estimate and beat pulse |
 | `rust/src/lib.rs` | Pure smoothing and bounded visual mappings; native tests |
 | `src/main.js` | DOM, keyboard, Wasm loading, camera, renderer, scheduling and teardown |

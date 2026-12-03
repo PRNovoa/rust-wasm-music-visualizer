@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AudioTransport } from './audio.js';
-import { clamp, formatTime, silence } from './features.js';
+import { clamp, formatTime, silence } from './util.js';
 import { BeatTracker } from './rhythm.js';
 import { createVisualizer } from './visualizers/tidal-orrery.js';
 import './style.css';

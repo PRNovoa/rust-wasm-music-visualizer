@@ -1,7 +1,7 @@
 // Run the Rust onset detector and the template's BeatTracker over every synthetic scenario
 // (known strike times) and print one JSON report. Usage: node tools/offline/benchmark.mjs
 import { SCENARIOS } from './synth.mjs';
-import { analyse } from './features.mjs';
+import { analyse } from './analyser.mjs';
 import { evaluate, loadKernel, MATCH_WINDOW } from './evaluate.mjs';
 
 const kernel = await loadKernel();

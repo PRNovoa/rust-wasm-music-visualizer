@@ -1,0 +1,160 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createSignal } from '../src/signal.js';
+
+const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
+const instantiate = async () => (await WebAssembly.instantiate(bytes)).instance.exports;
+const exports = await instantiate();
+
+const DT = 1 / 60;
+const RATE = 48000;
+const loud = { rms: 0.4, bass: 0.7, mid: 0.6, high: 0.5 };
+const quiet = { rms: 0.4, bass: 0.05, mid: 0.6, high: 0.5 };
+const silent = { rms: 0, bass: 0, mid: 0, high: 0 };
+
+// Write analyser buffers that read back as the given features: a flat waveform for RMS and
+// one spectrum bin per band at the dB level whose band energy is the wanted value.
+function write(signal, { rms, bass, mid, high }) {
+  signal.waveform.fill(rms / 2);
+  const spectrum = signal.spectrum.fill(-Infinity);
+  for (const [hz, value] of [[140, bass], [800, mid], [5000, high]]) {
+    if (value > 0) spectrum[Math.round(hz / (RATE / 2048))] = 20 * Math.log10(value / 2);
+  }
+}
+const step = (signal, features, time, { delta = DT, storm = 1, reducedMotion = false } = {}) => {
+  write(signal, features);
+  return signal.step({ sampleRate: RATE, fftSize: 2048, time, delta, storm, release: 0.22, reducedMotion });
+};
+function run(signal, { from = 0, seconds, at, ...options }) {
+  let values;
+  for (let i = 0; i < Math.round(seconds / DT); i++) values = step(signal, at(from + i * DT), from + i * DT, options);
+  return values;
+}
+const clicks = (perSecond, burst = 0.1) => (t) => (t % (1 / perSecond)) < burst
+  ? { rms: 0.5, bass: 1, mid: 0.3, high: 0.2 }
+  : { rms: 0.5, bass: 0.05, mid: 0.3, high: 0.2 };
+
+test('buffers round-trip into features', () => {
+  const signal = createSignal(exports);
+  const { features } = step(signal, loud, 0);
+  for (const key of Object.keys(loud)) assert.ok(Math.abs(features[key] - loud[key]) < 1e-3, `${key} ${features[key]}`);
+  signal.dispose();
+});
+
+test('silence decays everything to rest', () => {
+  const signal = createSignal(exports);
+  run(signal, { seconds: 5, at: () => loud });
+  const ten = run(signal, { from: 5, seconds: 10, at: () => silent });
+  assert.ok(ten.cloth - 0.25 * ten.tension < 0.01, JSON.stringify(ten));
+  const twenty = run(signal, { from: 15, seconds: 10, at: () => silent });
+  assert.ok(twenty.cloth < 0.01 && twenty.strike < 1e-3, JSON.stringify(twenty));
+  signal.dispose();
+});
+
+test('reset clears every envelope, the detector and the events', () => {
+  const signal = createSignal(exports);
+  run(signal, { seconds: 3, at: clicks(2) });
+  assert.ok(signal.events.length > 0);
+  signal.reset();
+  assert.equal(signal.events.length, 0);
+  const fresh = createSignal(exports);
+  assert.deepEqual(step(signal, quiet, 0), step(fresh, quiet, 0));
+  signal.dispose(); fresh.dispose();
+});
+
+test('negative elapsed time after a loop wrap re-arms the detector', () => {
+  const signal = createSignal(exports);
+  run(signal, { from: 99, seconds: 0.5, at: () => quiet });
+  const warm = signal.events.length; // the first quiet frame fires once from a zero baseline
+  const before = step(signal, loud, 100).onsets;
+  assert.equal(before, warm + 1);
+  // Half a second of quiet after the wrap, so only the negative elapsed time is under test.
+  run(signal, { from: 1.5, seconds: 0.49, at: () => quiet });
+  assert.equal(step(signal, loud, 2).onsets, before + 1);
+  assert.deepEqual(signal.events.slice(-2).map((e) => e.mediaTime), [100, 2]);
+  signal.dispose();
+});
+
+test('never more than 3 flashes in any 1 s window', () => {
+  const signal = createSignal(exports);
+  const flashes = [];
+  let onsets = 0;
+  for (let i = 0; i < 5 / DT; i++) {
+    const values = step(signal, clicks(8, 0.04)(i * DT), i * DT);
+    if (values.flash) flashes.push(i * DT);
+    onsets = values.onsets;
+  }
+  assert.ok(onsets >= 30, `saw ${onsets} of 40 clicks`);
+  assert.ok(flashes.length > 0);
+  for (const start of flashes) assert.ok(flashes.filter((t) => t >= start && t < start + 1).length <= 3, `window at ${start}`);
+  signal.dispose();
+});
+
+test('a 0.1 s frame gap equals ten 0.01 s frames within 1e-3 for tension', () => {
+  const a = createSignal(exports), b = createSignal(exports);
+  for (const s of [a, b]) run(s, { seconds: 5, at: () => loud });
+  const gap = step(a, loud, 5.1, { delta: 0.1 });
+  let steps;
+  for (let i = 1; i <= 10; i++) steps = step(b, loud, 5 + i * 0.01, { delta: 0.01 });
+  assert.ok(Math.abs(gap.tension - steps.tension) < 1e-3, `${gap.tension} vs ${steps.tension}`);
+  assert.ok(step(a, loud, 60, { delta: 30 }).tension - gap.tension < 0.01);
+  a.dispose(); b.dispose();
+});
+
+test('reduced motion produces no flash and a slower strike', () => {
+  const normal = createSignal(exports), reduced = createSignal(exports);
+  const peak = { normal: 0, reduced: 0 };
+  let flashes = 0;
+  for (let i = 0; i < 4 / DT; i++) {
+    const n = step(normal, clicks(1)(i * DT), i * DT);
+    const r = step(reduced, clicks(1)(i * DT), i * DT, { reducedMotion: true });
+    flashes += r.flash;
+    if (i < 0.1 / DT) { peak.normal = Math.max(peak.normal, n.strike); peak.reduced = Math.max(peak.reduced, r.strike); }
+  }
+  assert.equal(flashes, 0);
+  assert.equal(peak.normal, 1);
+  assert.ok(peak.reduced < 0.3, `reduced strike should swell, not snap: ${peak.reduced}`);
+  assert.equal(step(reduced, silent, 4, { reducedMotion: true }).onsets, 4);
+  normal.dispose(); reduced.dispose();
+});
+
+test('storm intensity scales the build and hostile input stays in range', () => {
+  const calm = createSignal(exports), wild = createSignal(exports);
+  assert.ok(run(wild, { seconds: 10, at: () => loud, storm: 1.5 }).tension > run(calm, { seconds: 10, at: () => loud, storm: 0.25 }).tension * 2);
+  const signal = createSignal(exports);
+  signal.waveform.fill(NaN);
+  signal.spectrum.fill(Infinity);
+  const values = signal.step({ sampleRate: NaN, fftSize: Infinity, time: NaN, delta: NaN, storm: NaN, release: NaN, reducedMotion: false });
+  for (const [key, value] of Object.entries({ ...values, ...values.features })) {
+    if (key !== 'features') assert.ok(Number.isFinite(value), `${key} = ${value}`);
+  }
+  calm.dispose(); wild.dispose(); signal.dispose();
+});
+
+test('views survive Wasm memory growth', async () => {
+  const own = await instantiate();
+  const signal = createSignal(own);
+  const before = signal.waveform;
+  own.memory.grow(1);
+  assert.notEqual(signal.waveform, before, 'getter must re-create a detached view');
+  assert.ok(Math.abs(step(signal, loud, 0).features.bass - 0.7) < 1e-3);
+  signal.dispose();
+});
+
+test('no per-frame allocation: Wasm memory stays the same size over 10,000 steps', async () => {
+  const own = await instantiate();
+  const signal = createSignal(own);
+  step(signal, loud, 0);
+  const size = own.memory.buffer.byteLength;
+  for (let i = 1; i <= 10000; i++) step(signal, clicks(2)(i * DT), i * DT);
+  assert.equal(own.memory.buffer.byteLength, size);
+  signal.dispose();
+});
+
+test('dispose is idempotent and stops the signal', () => {
+  const signal = createSignal(exports);
+  signal.dispose();
+  signal.dispose();
+  assert.throws(() => signal.step({ sampleRate: RATE, fftSize: 2048, time: 0, delta: DT, storm: 1, release: 0.22, reducedMotion: false }), /disposed/);
+});

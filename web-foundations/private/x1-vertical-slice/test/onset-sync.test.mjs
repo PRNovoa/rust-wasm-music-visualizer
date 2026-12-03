@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readWav, analyse } from '../tools/offline/features.mjs';
+import { readWav, analyse } from '../tools/offline/analyser.mjs';
 import { evaluate, loadKernel } from '../tools/offline/evaluate.mjs';
 
 // 16-bit PCM stereo WAV, the format the tools read.

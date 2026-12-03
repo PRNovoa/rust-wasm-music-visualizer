@@ -6,7 +6,9 @@ const { instance } = await WebAssembly.instantiate(bytes);
 const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'strike', 'tension',
   'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density'];
-for (const name of names) assert.equal(typeof k[name], 'function', `missing export ${name}`);
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset'];
+for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
+assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
 const hostile = [-Infinity, -100, 0, 0.5, 1, 100, Infinity, NaN];
 const inRange = (value, min, max, label) =>
@@ -56,4 +58,18 @@ assert.equal(k.onset(0.6, 0.05, 0.05, -3, 0.3), 1, 'negative elapsed re-arms the
 assert.equal(k.onset(0.6, 0.05, 0.05, 1, 0), 0, 'silence never fires');
 assert.equal(k.flash_allowed(0.33), 0);
 assert.equal(k.glow(0), k.glow(NaN));
-console.log(`Wasm ABI: ${names.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);
+// Signal ABI: null pointers are ignored, hostile buffers and arguments stay finite.
+assert.equal(k.signal_step(0, 48000, 2048, 0, 0.016, 1, 0.22, 0), 0, 'null signal returns null');
+k.signal_reset(0);
+k.signal_free(0);
+const signal = k.signal_new();
+new Float32Array(k.memory.buffer, k.signal_waveform(signal), 2048).fill(NaN);
+new Float32Array(k.memory.buffer, k.signal_spectrum(signal), 1024).fill(Infinity);
+for (const a of hostile) {
+  for (const b of hostile) {
+    const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a), 14);
+    assert.ok(out.every(Number.isFinite), `signal_step(${a}, ${b}) = ${out}`);
+  }
+}
+k.signal_free(signal);
+console.log(`Wasm ABI: ${names.length + signalNames.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);

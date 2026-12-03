@@ -3,9 +3,9 @@
 // Annotations validate only; they never drive the visuals.
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
-import { createStorm } from '../../src/storm.js';
+import { createSignal } from '../../src/signal.js';
 import { BeatTracker } from '../../src/rhythm.js';
-import { readWav, analyse } from './features.mjs';
+import { readWav, analyse } from './analyser.mjs';
 
 export const MATCH_WINDOW = 0.07;
 
@@ -13,18 +13,22 @@ export async function loadKernel(url = new URL('../../public/wasm/visualizer_ker
   return (await WebAssembly.instantiate(await readFile(url))).instance.exports;
 }
 
-/** Media times at which each detector fires, frame by frame, with the app's defaults. */
+/** Media times at which each detector fires, frame by frame, with the app's defaults.
+ *  BeatTracker reads the features Rust extracted from the same frame. */
 export function detect(frames, kernel) {
-  const storm = createStorm(kernel);
+  const signal = createSignal(kernel);
   const tracker = new BeatTracker();
   const detector = [], beatTracker = [];
   let onsets = 0;
-  for (const { time, delta, features } of frames) {
-    const values = storm.step({ features, time, delta, storm: 1, release: 0.22, reducedMotion: false });
+  for (const { time, delta, sampleRate, fftSize, waveform, spectrum } of frames) {
+    signal.waveform.set(waveform);
+    signal.spectrum.set(spectrum);
+    const values = signal.step({ sampleRate, fftSize, time, delta, storm: 1, release: 0.22, reducedMotion: false });
     if (values.onsets > onsets) detector.push(time);
     onsets = values.onsets;
-    if (tracker.update({ ...features, time, delta }).beatPulse === 1) beatTracker.push(time);
+    if (tracker.update({ ...values.features, time, delta }).beatPulse === 1) beatTracker.push(time);
   }
+  signal.dispose();
   return { detector, beatTracker };
 }
 
