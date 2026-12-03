@@ -5,8 +5,8 @@ const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', im
 const { instance } = await WebAssembly.instantiate(bytes);
 const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'strike', 'tension',
-  'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset'];
+  'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density', 'hover', 'strike_light', 'moonbeam', 'emissive', 'fog_cards'];
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step'];
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -20,15 +20,20 @@ for (const a of hostile) {
   inRange(k.glow(a), 0.15, 1.6, 'glow');
   inRange(k.fireflies(a), 0, 1, 'fireflies');
   inRange(k.fog_density(a), 0.02, 0.065, 'fog_density');
+  inRange(k.moonbeam(a), 0.35, 0.75, 'moonbeam');
+  inRange(k.emissive(a), 0.3, 1.1, 'emissive');
+  inRange(k.fog_cards(a), 0, 0.35, 'fog_cards');
   binary(k.flash_allowed(a), 'flash_allowed');
   for (const b of hostile) {
     inRange(k.intensity(a, b), 0, 1, 'intensity');
+    inRange(k.hover(a, b, b), -0.04, 0.34, 'hover');
     for (const c of hostile) {
       inRange(k.onset_baseline(a, b, c), 0, 1, 'onset_baseline');
       inRange(k.bass_peak(a, b, c), 0, 1, 'bass_peak');
       inRange(k.strike(a, b, c), 0, 1, 'strike');
       inRange(k.tension(a, b, c), 0, 1, 'tension');
       inRange(k.cloth(a, b, c), 0, 1, 'cloth');
+      inRange(k.strike_light(a, b, c, a), 0, 9.2, 'strike_light');
       for (const d of hostile) {
         inRange(k.smooth(a, b, c, d), 0, 1, 'smooth');
         for (const e of hostile) {
@@ -72,4 +77,13 @@ for (const a of hostile) {
   }
 }
 k.signal_free(signal);
+// Swarm ABI: null ignored, hostile time and values stay finite, count is clamped.
+assert.equal(k.swarm_step(0, 1, 0.5, 0.5, 0, 300), 0, 'null swarm returns null');
+k.swarm_free(0);
+const swarm = k.swarm_new(427);
+for (const a of hostile) {
+  const out = new Float32Array(k.memory.buffer, k.swarm_step(swarm, a, a, a, 0, 1e6), 300 * 19 + 16);
+  assert.ok(out.every(Number.isFinite), `swarm_step(${a})`);
+}
+k.swarm_free(swarm);
 console.log(`Wasm ABI: ${names.length + signalNames.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);

@@ -3,7 +3,7 @@
 export const SIGNAL_EXPORTS = ['memory', 'signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset'];
 // Mirrors OUTPUT in rust/src/lib.rs.
 const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'lift', 'glow', 'fireflies', 'fogDensity', 'strike',
-  'tension', 'flash', 'onsets', 'fired'];
+  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards'];
 const WAVEFORM_LEN = 2048;
 const SPECTRUM_LEN = 1024;
 const EVENT_LIMIT = 64;

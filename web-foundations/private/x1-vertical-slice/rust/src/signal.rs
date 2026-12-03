@@ -3,14 +3,16 @@
 
 use crate::envelopes::{envelope, intensity, smooth, tension};
 use crate::features::features;
-use crate::mappings::{cloth, fireflies, fog_density, glow, lift};
+use crate::mappings::{
+    cloth, emissive, fireflies, fog_cards, fog_density, glow, hover, lift, moonbeam, strike_light,
+};
 use crate::onset::{bass_peak, flash_allowed, onset, onset_baseline, strike};
 
 /// Analyser buffer sizes: fftSize 2048 gives 2048 samples and 1024 bins.
 pub const WAVEFORM_LEN: usize = 2048;
 pub const SPECTRUM_LEN: usize = 1024;
 /// Output array order; src/signal.js mirrors it. `flash`, `fired` are 0 or 1; `onsets` counts.
-pub const OUTPUT: [&str; 14] = [
+pub const OUTPUT: [&str; 19] = [
     "rms",
     "bass",
     "mid",
@@ -25,6 +27,11 @@ pub const OUTPUT: [&str; 14] = [
     "flash",
     "onsets",
     "fired",
+    "hover",
+    "strikeLight",
+    "moonbeam",
+    "emissive",
+    "fogCards",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
@@ -153,21 +160,32 @@ impl Signal {
             storm,
         );
         self.tension = tension(self.tension, drive, delta);
+        let (lift, glow, fog) = (
+            lift(self.bass_env),
+            glow(self.mid),
+            fog_density(self.tension),
+        );
+        let reduced = if reduced { 1.0 } else { 0.0 };
         self.output = [
             rms,
             bass,
             mid,
             high,
             cloth(self.bass_env, strike, self.tension),
-            lift(self.bass_env),
-            glow(self.mid),
+            lift,
+            glow,
             fireflies(self.high),
-            fog_density(self.tension),
+            fog,
             strike,
             self.tension,
             flash,
             self.onsets as f32,
             fired,
+            hover(lift, t, reduced),
+            strike_light(glow, flash, strike, reduced),
+            moonbeam(glow),
+            emissive(glow),
+            fog_cards(fog),
         ];
         &self.output
     }
@@ -415,6 +433,23 @@ mod tests {
                 let o = *s.step(a, b, a as f64, b, a, b, a);
                 assert!(o.iter().all(|v| v.is_finite()), "{a} {b}: {o:?}");
             }
+        }
+    }
+
+    #[test]
+    fn signal_carries_the_scene_mappings() {
+        let mut s = Signal::new();
+        for reduced in [false, true] {
+            let o = *s.advance(LOUD, 1.5, DT, 1.0, 0.22, reduced);
+            let r = if reduced { 1.0 } else { 0.0 };
+            assert_eq!(at(&o, "hover"), hover(at(&o, "lift"), 1.5, r));
+            assert_eq!(
+                at(&o, "strikeLight"),
+                strike_light(at(&o, "glow"), at(&o, "flash"), at(&o, "strike"), r)
+            );
+            assert_eq!(at(&o, "moonbeam"), moonbeam(at(&o, "glow")));
+            assert_eq!(at(&o, "emissive"), emissive(at(&o, "glow")));
+            assert_eq!(at(&o, "fogCards"), fog_cards(at(&o, "fogDensity")));
         }
     }
 

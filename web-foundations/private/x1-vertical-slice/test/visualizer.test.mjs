@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
+import { readFile } from 'node:fs/promises';
 import { createVisualizer } from '../src/visualizers/night-sanctuary.js';
+
+// The real kernel: the firefly swarm runs in Rust.
+const kernel = (await WebAssembly.instantiate(await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url)))).instance.exports;
 
 const FOREST = ['Rock', 'Ground', 'FarCard', ...[1, 2, 3, 4, 5].map((n) => `HeroTree_${n}`),
   ...['A', 'B', 'C'].flatMap((x) => [`TreeProto_${x}`, `FloraProto_${x}`])];
@@ -38,14 +42,16 @@ function stubModels() {
   return { loadModel, made };
 }
 
+// Signal values as Rust hands them over, including the scene mappings.
 const values = (overrides = {}) => ({
-  cloth: 0.5, lift: 0.1, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0, ...overrides,
+  cloth: 0.5, lift: 0.1, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0,
+  hover: 0.12, strikeLight: 1.6, moonbeam: 0.55, emissive: 0.7, fogCards: 0.2, ...overrides,
 });
 
 async function setup({ quality = 'high', loadModel } = {}) {
   const scene = new THREE.Scene();
   const models = stubModels();
-  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { loadModel: loadModel ?? models.loadModel, quality, modelBase: '/models/' } });
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: loadModel ?? models.loadModel, quality, modelBase: '/models/' } });
   await visualizer.ready.catch(() => {});
   return { scene, visualizer, models };
 }
@@ -85,34 +91,33 @@ test('pause freezes: same time different delta gives same transforms', async () 
   visualizer.dispose();
 });
 
-test('reduced motion: no bob, no firefly motion, no flash light spike', async () => {
+test('reduced motion: no firefly motion; bob and flash come from Rust values', async () => {
   const { scene, visualizer } = await setup();
   const still = (time, extra) => visualizer.update({ values: values(extra), time, delta: 1 / 60, reducedMotion: true });
   still(1.5);
   const y = titania(scene).position.y;
   const flies = [...fireflies(scene).instanceMatrix.array];
   still(4.5);
-  assert.equal(titania(scene).position.y, y, 'no bob');
+  assert.equal(titania(scene).position.y, y, 'same hover value, same height at any time');
   assert.deepEqual([...fireflies(scene).instanceMatrix.array], flies, 'no firefly motion');
-  const glow = scene.getObjectByName('StrikeGlow');
-  still(5, { flash: 1, strike: 1 });
-  assert.ok(Math.abs(glow.intensity - (0.8 * 2 + 1.5)) < 1e-6, `reduced strike glow ${glow.intensity}`);
-  visualizer.update({ values: values({ flash: 1, strike: 1 }), time: 5, delta: 1 / 60, reducedMotion: false });
-  assert.ok(Math.abs(glow.intensity - (0.8 * 2 + 6)) < 1e-6, `flash spike ${glow.intensity}`);
+  still(5, { strikeLight: 3.1 });
+  assert.equal(scene.getObjectByName('StrikeGlow').intensity, 3.1, 'the light shows what Rust decided');
   visualizer.dispose();
 });
 
-test('values change lights and uniforms within documented ranges', async () => {
+test('values drive heights, lights and uniforms exactly', async () => {
   const { scene, visualizer } = await setup();
   const base = titania(scene).position.y;
-  visualizer.update({ values: values({ lift: 0, glow: 0.15 }), time: 0, delta: 0, reducedMotion: true });
-  const low = { y: titania(scene).position.y, beam: scene.getObjectByName('Moonbeam').material.uniforms.uIntensity.value };
-  visualizer.update({ values: values({ lift: 0.3, glow: 1.6, fogDensity: 0.065 }), time: 0, delta: 0, reducedMotion: true });
-  assert.ok(Math.abs(titania(scene).position.y - low.y - 0.3) < 1e-6, 'lift adds metres');
   assert.ok(base > 1, 'Titania floats above the rock');
-  assert.ok(Math.abs(low.beam - (0.35 + 0.25 * 0.15)) < 1e-6);
-  assert.ok(Math.abs(scene.getObjectByName('Moonbeam').material.uniforms.uIntensity.value - (0.35 + 0.25 * 1.6)) < 1e-6);
+  visualizer.update({ values: values({ hover: 0 }), time: 0, delta: 0, reducedMotion: true });
+  const low = titania(scene).position.y;
+  visualizer.update({ values: values({ hover: 0.3, moonbeam: 0.75, emissive: 1.1, fogDensity: 0.065, fogCards: 0.35, glow: 1.6 }), time: 0, delta: 0, reducedMotion: true });
+  assert.ok(Math.abs(titania(scene).position.y - low - 0.3) < 1e-6, 'hover adds metres');
+  assert.equal(scene.getObjectByName('Moonbeam').material.uniforms.uIntensity.value, 0.75);
+  assert.equal(titania(scene).material.emissiveIntensity, 1.1);
   assert.equal(scene.fog.density, 0.065);
+  const cards = scene.getObjectByName('FogCards').material.uniforms;
+  assert.deepEqual([cards.uDensity.value, cards.uGlow.value], [0.35, 1.6]);
   // Cloth uniforms follow the values; the patch adds them and reads `_cloth`.
   const clothMaterial = titania(scene).material;
   const uniforms = clothMaterial.userData.cloth;
@@ -122,10 +127,15 @@ test('values change lights and uniforms within documented ranges', async () => {
   clothMaterial.onBeforeCompile(shader);
   assert.ok(shader.vertexShader.includes('attribute float _cloth'));
   assert.equal(shader.uniforms.uCloth, uniforms.uCloth);
-  // Fog cards read the shared light list; it holds finite intensities.
-  assert.ok(visualizer.lights.length >= 2);
+  // Fog cards read the shared light list: the strike light and the four brightest fireflies.
+  assert.equal(visualizer.lights.length, 5);
   for (const light of visualizer.lights) assert.ok(Number.isFinite(light.intensity()) && light.intensity() >= 0);
+  assert.ok(visualizer.lights.slice(1).some((l) => l.intensity() > 0), 'lit fireflies feed the fog');
   visualizer.dispose();
+});
+
+test('a missing kernel is a clear error', () => {
+  assert.throws(() => createVisualizer({ scene: new THREE.Scene(), THREE, features: {}, options: {} }), /options\.kernel/);
 });
 
 test('dispose twice frees each geometry, material, texture once and empties the scene', async () => {
@@ -148,7 +158,7 @@ test('dispose twice frees each geometry, material, texture once and empties the 
 
 test('model load failure rejects ready, keeps update/dispose safe', async () => {
   const scene = new THREE.Scene();
-  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { loadModel: () => Promise.reject(Error('404')), quality: 'high', modelBase: '/models/' } });
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: () => Promise.reject(Error('404')), quality: 'high', modelBase: '/models/' } });
   await assert.rejects(visualizer.ready, (error) => error instanceof Error && /forest\.glb|titania/.test(error.message));
   visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false });
   assert.ok(fireflies(scene), 'the procedural scene still renders');
@@ -161,7 +171,7 @@ test('model resolving after dispose adds nothing to the scene', async () => {
   const { loadModel, made } = stubModels();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
-  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { loadModel: (url) => gate.then(() => loadModel(url)), quality: 'high', modelBase: '/models/' } });
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: (url) => gate.then(() => loadModel(url)), quality: 'high', modelBase: '/models/' } });
   visualizer.dispose();
   release();
   await visualizer.ready.catch(() => {});
@@ -194,4 +204,17 @@ test('low quality loads the 1k Titania', async () => {
   const { visualizer } = await setup({ quality: 'low', loadModel: (url) => { urls.push(url); return loadModel(url); } });
   assert.deepEqual(urls.sort(), ['/models/forest.glb', '/models/titania-1k.glb']);
   visualizer.dispose();
+});
+
+test('creating and disposing visualizers does not grow Wasm memory (swarm is freed)', async () => {
+  const own = (await WebAssembly.instantiate(await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url)))).instance.exports;
+  const cycle = () => {
+    const v = createVisualizer({ scene: new THREE.Scene(), THREE, features: {}, options: { kernel: own, loadModel: () => Promise.reject(Error('none')) } });
+    v.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false });
+    v.dispose();
+  };
+  cycle();
+  const size = own.memory.buffer.byteLength;
+  for (let i = 0; i < 200; i++) cycle();
+  assert.equal(own.memory.buffer.byteLength, size);
 });

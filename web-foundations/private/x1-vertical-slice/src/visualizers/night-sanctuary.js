@@ -1,6 +1,6 @@
-// Night Sanctuary: Titania floats above a rock in a night forest. The host supplies the values
-// the Rust signal computed; motion depends only on media time, those values and seed 427.
-// No audio or DOM here.
+// Night Sanctuary: Titania floats above a rock in a night forest. Every moving value comes
+// from Rust: the host passes the Signal's values, and the firefly swarm runs in the kernel
+// (options.kernel). This module only applies them to Three.js objects. No audio or DOM here.
 import { patchCloth, clothUniforms } from './night/cloth.js';
 import { createFireflies, FIREFLY_COUNT } from './night/fireflies.js';
 import { createFogCards, createMoonbeam, FOG_CARD_COUNT } from './night/atmosphere.js';
@@ -9,11 +9,11 @@ import { layoutForest } from './night/forest.js';
 const SEED = 427;
 const HOVER = 0.5; // metres between the rock and her lowest point
 const BELOW_PELVIS = 0.8; // the posed mesh reaches this far under its origin (export_titania.py)
-const BOB = { metres: 0.04, seconds: 6 };
 const MOON_FROM = [-6, 14, -8];
 
 export function createVisualizer({ scene, THREE, features, options = {} }) {
-  const { loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/' } = options;
+  const { kernel, loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/' } = options;
+  if (!kernel) throw Error('createVisualizer needs options.kernel (the Wasm exports) for the firefly swarm');
   const quality = options.quality === 'low' ? 'low' : 'high';
   const root = new THREE.Group();
   root.name = 'Night Sanctuary';
@@ -34,7 +34,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   root.add(glow);
 
   // ---------- procedural layers: these render even if the models never arrive
-  const fireflies = createFireflies(THREE, { seed: SEED });
+  const fireflies = createFireflies(THREE, { kernel, seed: SEED });
   const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights];
   const fog = createFogCards(THREE, { lights, seed: SEED });
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
@@ -85,17 +85,15 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       if (disposed) return;
       const t = Number.isFinite(time) ? time : 0;
       if (titania) {
-        const bob = reducedMotion ? 0 : BOB.metres * Math.sin(2 * Math.PI * t / BOB.seconds);
-        titania.position.y = baseY() + values.lift + bob;
-        for (const m of titaniaMaterials) if ('emissiveIntensity' in m) m.emissiveIntensity = 0.3 + 0.5 * values.glow;
+        titania.position.y = baseY() + values.hover;
+        for (const m of titaniaMaterials) if ('emissiveIntensity' in m) m.emissiveIntensity = values.emissive;
       }
       cloth.uTime.value = t;
       cloth.uCloth.value = values.cloth;
       cloth.uStrike.value = values.strike;
       cloth.uWind.value = values.tension;
       cloth.uReduced.value = reducedMotion ? 1 : 0;
-      // Reduced motion trades the flash spike for the slow strike swell.
-      glow.intensity = values.glow * 2 + (reducedMotion ? values.strike * 1.5 : values.flash * 6);
+      glow.intensity = values.strikeLight; // Rust already swapped the flash for a swell if reduced
       scene.fog.density = values.fogDensity;
       beam.update({ values });
       fireflies.update({ time: t, fireflies: values.fireflies, tension: values.tension, reducedMotion });
@@ -109,6 +107,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       if (disposed) return;
       disposed = true;
       scene.remove(root);
+      fireflies.dispose();
       release(root);
       scene.fog = previous.fog;
       scene.background = previous.background;

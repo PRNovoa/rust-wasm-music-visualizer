@@ -1,4 +1,4 @@
-// Seeded LCG in [0, 1): the same seed always builds the same forest of fireflies and fog.
+// Seeded LCG in [0, 1) for one-time layout (fog cards). rust/src/swarm.rs uses the same LCG.
 // The composed camera's ground position (three.js x, z): layers keep clear of it.
 export const CAMERA_XZ = [-2.6, 7.2];
 

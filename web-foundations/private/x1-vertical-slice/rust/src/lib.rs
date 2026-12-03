@@ -19,6 +19,7 @@ pub mod features;
 pub mod mappings;
 pub mod onset;
 pub mod signal;
+pub mod swarm;
 mod util;
 
 /// Every scalar export stays finite and inside its documented range for hostile input.
@@ -36,6 +37,21 @@ mod tests {
             assert!(within(glow(a), GLOW_MIN, GLOW_MAX));
             assert!(within(fireflies(a), 0.0, 1.0));
             assert!(within(fog_density(a), FOG_MIN, FOG_MAX));
+            assert!(within(moonbeam(a), 0.35, 0.75));
+            assert!(within(emissive(a), 0.3, 1.1));
+            assert!(within(fog_cards(a), 0.0, 0.35));
+            for b in HOSTILE {
+                assert!(within(
+                    hover(a, f64::from(b), b),
+                    -BOB_METRES,
+                    LIFT_MAX + BOB_METRES
+                ));
+                for c in HOSTILE {
+                    for d in HOSTILE {
+                        assert!(within(strike_light(a, b, c, d), 0.0, 2.0 * GLOW_MAX + 6.0));
+                    }
+                }
+            }
             assert!([0.0, 1.0].contains(&flash_allowed(a)));
             for b in HOSTILE {
                 assert!(within(intensity(a, b), 0.0, 1.0));

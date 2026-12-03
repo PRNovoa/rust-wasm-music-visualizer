@@ -71,7 +71,7 @@ export function createFogCards(THREE, { lights, seed = 427 }) {
 
   function update({ time, values, reducedMotion }) {
     uniforms.uTime.value = reducedMotion ? 0 : time;
-    uniforms.uDensity.value = 0.35 * values.fogDensity / 0.065; // Designed: thickest fog at 0.35
+    uniforms.uDensity.value = values.fogCards;
     uniforms.uGlow.value = values.glow;
     lights.forEach((light, i) => {
       uniforms.uLightPos.value[i].copy(light.position);
@@ -120,5 +120,5 @@ export function createMoonbeam(THREE, { target, from, length = 11 }) {
   mesh.position.copy(target).addScaledVector(direction, length);
   mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), direction.negate());
   mesh.scale.set(1, length, 1);
-  return { mesh, update({ values }) { uniforms.uIntensity.value = 0.35 + 0.25 * values.glow; } };
+  return { mesh, update({ values }) { uniforms.uIntensity.value = values.moonbeam; } };
 }
