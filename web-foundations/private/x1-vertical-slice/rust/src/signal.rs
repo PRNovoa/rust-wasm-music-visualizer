@@ -7,6 +7,7 @@ use crate::mappings::{
     cloth, emissive, fireflies, fog_cards, fog_density, glow, hover, lift, moonbeam, strike_light,
 };
 use crate::onset::{bass_peak, flash_allowed, onset, onset_baseline, strike};
+use crate::util::unit;
 
 /// Analyser buffer sizes: fftSize 2048 gives 2048 samples and 1024 bins.
 pub const WAVEFORM_LEN: usize = 2048;
@@ -36,6 +37,12 @@ pub const OUTPUT: [&str; 19] = [
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
 const ATTACK: f32 = 0.05;
+/// Scene sensitivity for bass, mid and high. A real mix puts far less energy in one band than
+/// a test tone: at 70% gain, WALT and Thais reach about 0.09 bass, 0.12 mid and 0.05-0.07 high
+/// in their loudest 1% (tools/offline analyser). These gains bring a loud passage near 1 for
+/// the scene mappings (Designed). The strike detector and the meters keep the raw values: the
+/// onset rule is relative to the song's own level.
+pub const SCENE_GAIN: [f32; 3] = [10.0, 8.0, 14.0];
 
 /// All per-frame state, plus the analyser buffers JS writes into and the output it reads.
 #[repr(C)]
@@ -148,9 +155,16 @@ impl Signal {
         }
         self.baseline = onset_baseline(self.baseline, bass, delta);
         self.peak = bass_peak(self.peak, bass, delta);
-        self.bass_env = envelope(self.bass_env, bass, delta, ATTACK, release);
-        self.mid = smooth(self.mid, mid, delta, release);
-        self.high = smooth(self.high, high, delta, release);
+        let [bass_gain, mid_gain, high_gain] = SCENE_GAIN;
+        self.bass_env = envelope(
+            self.bass_env,
+            unit(bass * bass_gain),
+            delta,
+            ATTACK,
+            release,
+        );
+        self.mid = smooth(self.mid, unit(mid * mid_gain), delta, release);
+        self.high = smooth(self.high, unit(high * high_gain), delta, release);
         self.pulse = strike(self.pulse, fired, delta);
         // Reduced motion: the strike becomes a slow swell following the pulse.
         self.swell = envelope(self.swell, self.pulse, delta, 0.4, 1.5);
@@ -434,6 +448,29 @@ mod tests {
                 assert!(o.iter().all(|v| v.is_finite()), "{a} {b}: {o:?}");
             }
         }
+    }
+
+    /// 90th-percentile band levels of real mixes at 70% gain (WALT; Thais is quieter), measured
+    /// through the offline analyser: rms, bass, mid, high.
+    const TYPICAL_MUSIC: [f32; 4] = [0.2, 0.056, 0.077, 0.029];
+
+    #[test]
+    fn typical_music_moves_the_scene() {
+        let mut s = Signal::new();
+        let o = run(&mut s, 0.0, 3.0, 1.0, false, |_| TYPICAL_MUSIC);
+        assert!(at(&o, "cloth") > 0.3, "cloth {o:?}");
+        assert!(at(&o, "glow") > 1.0, "glow {o:?}");
+        assert!(at(&o, "fireflies") > 0.35, "fireflies {o:?}");
+        let o = run(&mut s, 3.0, 17.0, 1.0, false, |_| TYPICAL_MUSIC);
+        assert!(
+            at(&o, "tension") > 0.35,
+            "a sustained passage builds the storm: {o:?}"
+        );
+        assert_eq!(
+            at(&o, "bass"),
+            TYPICAL_MUSIC[1],
+            "features stay raw for the meters and the detector"
+        );
     }
 
     #[test]

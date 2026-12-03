@@ -218,3 +218,14 @@ test('creating and disposing visualizers does not grow Wasm memory (swarm is fre
   for (let i = 0; i < 200; i++) cycle();
   assert.equal(own.memory.buffer.byteLength, size);
 });
+
+test('models: false (software renderer) loads nothing and still resolves ready', async () => {
+  const scene = new THREE.Scene();
+  const loads = [];
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, models: false, loadModel: (url) => { loads.push(url); return Promise.reject(Error('should not load')); } } });
+  await visualizer.ready;
+  assert.deepEqual(loads, []);
+  visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false });
+  assert.ok(fireflies(scene) && scene.getObjectByName('FogCards'), 'the light scene still renders');
+  visualizer.dispose();
+});

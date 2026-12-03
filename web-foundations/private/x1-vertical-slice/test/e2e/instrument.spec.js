@@ -49,7 +49,7 @@ test('fresh load, local audio, mapped response, gain, mute, seek, loop and all s
   await expect.poll(async () => (await diagnostic(page)).features.bass).toBeGreaterThan(0.12);
   const loud = (await diagnostic(page)).features.rms;
   await capture(page, 'desktop-playing.png');
-  expect((await diagnostic(page)).values.aperture).toBeGreaterThan(0.25);
+  expect((await diagnostic(page)).values.cloth).toBeGreaterThan(0.1);
   await setRange(page, 'gain', 0.2);
   await expect.poll(async () => (await diagnostic(page)).features.rms).toBeLessThan(loud * 0.6);
   await page.locator('#scene').focus();
@@ -171,7 +171,7 @@ test('production Pages subpath includes architecture and local assets', async ({
   await page.getByRole('link', { name: 'See how it works' }).click();
   await expect(page.getByRole('heading', { name: 'From sound to sculpture' })).toBeVisible();
   await page.getByRole('link', { name: 'Return to the instrument' }).click();
-  await expect(page.getByRole('heading', { name: 'Tidal Orrery', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Night Sanctuary', exact: true })).toBeVisible();
 });
 
 test('professor track is credited and selectable', async ({ page }) => {

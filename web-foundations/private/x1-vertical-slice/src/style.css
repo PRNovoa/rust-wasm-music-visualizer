@@ -43,9 +43,9 @@ output { color: var(--mint); font-size: 0.85rem; white-space: nowrap; }
 .file-label { display: block; font-weight: 600; }
 input[type=file] { display: block; width: 100%; margin-top: 8px; font-size: 0.8rem; color: var(--muted); }
 input::file-selector-button { padding: 9px 10px; border: 1px solid var(--line); border-radius: 5px; margin-right: 8px; background: var(--raised); color: var(--ink); cursor: pointer; }
-.track-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.track-row { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 14px; }
 #track-name { font-size: 0.9rem; overflow-wrap: anywhere; }
-.track-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.track-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 #fixture, #thais { padding: 5px 8px; min-height: 32px; color: var(--muted); font-size: 0.8rem; }
 #thais { color: var(--mint); border-color: var(--mint); }
 .credit { margin-top: 8px; color: var(--muted); font-size: 0.72rem; line-height: 1.35; }
@@ -57,9 +57,7 @@ input[type=range] { width: 100%; height: 24px; margin: 5px 0 0; accent-color: va
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--mint); cursor: pointer; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; min-height: 30px; }
 .toggle-row label { flex: 1; }
-.view-controls { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
 summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
-.view-controls label { margin-top: 12px; }
 .privacy { font-size: 0.8rem; color: var(--muted); margin-top: 18px; }
 .readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; padding: 22px 20px; border-bottom: 1px solid var(--line); }
 .readings label span { color: var(--muted); font-size: 0.85rem; }
@@ -69,8 +67,8 @@ meter::-webkit-meter-bar { background: var(--raised); border: 0; }
 meter::-webkit-meter-optimum-value { background: var(--mint); }
 meter::-moz-meter-bar { background: var(--mint); }
 .readings output { min-width: 4ch; text-align: right; }
-.bpm-readout { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--muted); }
-.bpm-readout output { color: var(--mint); font-size: 1.05rem; }
+.strikes-readout { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--muted); }
+.strikes-readout output { color: var(--mint); font-size: 1.05rem; }
 .help { padding: 32px 20px; max-width: 1000px; }
 .help p { max-width: 75ch; margin-top: 16px; color: var(--muted); }
 .shortcuts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin: 24px 0; }
@@ -93,8 +91,6 @@ a { color: var(--mint); text-underline-offset: 4px; }
   .instrument { grid-template-columns: minmax(0, 1fr); }
   .stage { min-height: 400px; height: 58svh; max-height: 600px; }
   .controls { border-left: 0; border-top: 1px solid var(--line); }
-  .track-row { align-items: flex-start; flex-direction: column; }
-  .track-actions { justify-content: flex-start; }
   .stage-top, .stage-bottom { left: 12px; right: 12px; font-size: 0.75rem; }
   .stage-bottom { flex-wrap: wrap; gap: 8px; }
   .stage-bottom > span { flex-basis: 100%; }

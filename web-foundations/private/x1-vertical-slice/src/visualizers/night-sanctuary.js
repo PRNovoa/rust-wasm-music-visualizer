@@ -46,17 +46,20 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   let disposed = false;
   const baseY = () => rockTop + HOVER + BELOW_PELVIS;
   const files = { forest: `${modelBase}forest.glb`, titania: `${modelBase}titania-${quality === 'low' ? '1k' : '2k'}.glb` };
-  const ready = Promise.allSettled([loadModel(files.forest), loadModel(files.titania)]).then(([forest, figure]) => {
+  // models: false is the software-renderer fallback: fog, fireflies and light only.
+  const skip = Promise.resolve(null);
+  const load = (url) => (options.models === false ? skip : loadModel(url));
+  const ready = Promise.allSettled([load(files.forest), load(files.titania)]).then(([forest, figure]) => {
     if (disposed) { // too late: free what arrived instead of adding it
-      for (const r of [forest, figure]) if (r.status === 'fulfilled') release(r.value.scene);
+      for (const r of [forest, figure]) if (r.value?.scene) release(r.value.scene);
       return;
     }
-    if (forest.status === 'fulfilled') {
+    if (forest.value?.scene) {
       ({ rockTop } = layoutForest(THREE, forest.value.scene));
       glow.position.y = rockTop + 0.3;
       root.add(forest.value.scene);
     }
-    if (figure.status === 'fulfilled') {
+    if (figure.value?.scene) {
       titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
       titania.position.y = baseY();
       titania.traverse((o) => { if (o.isMesh) titaniaMaterials.push(...[o.material].flat()); });
