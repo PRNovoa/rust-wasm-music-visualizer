@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(bytes);
 const k = instance.exports;
-const names = ['smooth', 'envelope', 'onset_baseline', 'onset', 'flash_allowed', 'strike', 'tension',
+const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'strike', 'tension',
   'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density'];
 for (const name of names) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 
@@ -23,6 +23,7 @@ for (const a of hostile) {
     inRange(k.intensity(a, b), 0, 1, 'intensity');
     for (const c of hostile) {
       inRange(k.onset_baseline(a, b, c), 0, 1, 'onset_baseline');
+      inRange(k.bass_peak(a, b, c), 0, 1, 'bass_peak');
       inRange(k.strike(a, b, c), 0, 1, 'strike');
       inRange(k.tension(a, b, c), 0, 1, 'tension');
       inRange(k.cloth(a, b, c), 0, 1, 'cloth');

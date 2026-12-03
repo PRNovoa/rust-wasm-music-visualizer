@@ -60,7 +60,8 @@ test('negative elapsed time after a loop wrap re-arms the detector', () => {
   const warm = storm.events.length;
   const before = storm.step({ features: loud, time: 100, delta: DT, storm: 1, release: 0.22, reducedMotion: false }).onsets;
   assert.equal(before, warm + 1);
-  storm.step({ features: quiet, time: 1.98, delta: DT, storm: 1, release: 0.22, reducedMotion: false });
+  // Half a second of quiet after the wrap, so only the negative elapsed time is under test.
+  run(storm, { from: 1.5, seconds: 0.49, at: () => quiet });
   const after = storm.step({ features: loud, time: 2, delta: DT, storm: 1, release: 0.22, reducedMotion: false });
   assert.equal(after.onsets, before + 1);
   assert.deepEqual(storm.events.slice(-2).map((e) => e.mediaTime), [100, 2]);

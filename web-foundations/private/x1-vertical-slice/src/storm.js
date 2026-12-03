@@ -9,7 +9,7 @@ export function createStorm(kernel) {
 
   function reset() {
     state = {
-      bassEnv: 0, mid: 0, high: 0, baseline: 0, prevBass: 0,
+      bassEnv: 0, mid: 0, high: 0, baseline: 0, peak: 0,
       lastOnset: -Infinity, lastFlash: -Infinity, pulse: 0, swell: 0, tension: 0, onsets: 0,
     };
     events.length = 0;
@@ -19,7 +19,7 @@ export function createStorm(kernel) {
   function step({ features, time, delta, storm, release, reducedMotion }) {
     const t = Number.isFinite(time) ? time : 0;
     const { rms, bass, mid, high } = features;
-    const fired = kernel.onset(bass, state.prevBass, state.baseline, t - state.lastOnset, rms);
+    const fired = kernel.onset(bass, state.peak, state.baseline, t - state.lastOnset, rms);
     let flash = 0;
     if (fired) {
       state.lastOnset = t;
@@ -32,7 +32,7 @@ export function createStorm(kernel) {
       }
     }
     state.baseline = kernel.onset_baseline(state.baseline, bass, delta);
-    state.prevBass = Number.isFinite(bass) ? bass : 0;
+    state.peak = kernel.bass_peak(state.peak, bass, delta);
     state.bassEnv = kernel.envelope(state.bassEnv, bass, delta, ATTACK, release);
     state.mid = kernel.smooth(state.mid, mid, delta, release);
     state.high = kernel.smooth(state.high, high, delta, release);
