@@ -1,2 +1,12 @@
 # Local verification captures, not shipped application assets.
 .impeccable/review/
+
+# Raw downloads and Blender sources stay local; build scripts live in tools/blender/.
+/assets/
+
+# No copyrighted audio in the repo, except the generated test fixture.
+*.wav
+!/web-foundations/private/x1-vertical-slice/public/audio/fixture-tone.wav
+
+# Local environment (VITE_LOCAL_TRACK).
+.env.local

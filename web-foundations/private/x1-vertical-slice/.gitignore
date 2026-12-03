@@ -4,3 +4,6 @@ rust/target/
 public/wasm/*.wasm
 test-results/
 playwright-report/
+
+# Local agent handoff notes.
+/.agent-context/
