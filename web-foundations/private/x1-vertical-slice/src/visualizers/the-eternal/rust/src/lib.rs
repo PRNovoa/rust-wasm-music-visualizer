@@ -45,6 +45,24 @@ pub extern "C" fn shape(x: f32, knee: f32, gamma: f32) -> f32 {
     unit(((x - knee) / (1.0 - knee)).powf(gamma))
 }
 
+/// Ángulo máximo de un hueso del tentáculo: 0,6 rad (≈34°, Designed).
+const WAVE_MAX_ANGLE: f32 = 0.6;
+/// Número de onda: 0,75 de ola completa a lo largo del tentáculo (Designed).
+const WAVE_NUMBER: f32 = 1.5 * std::f32::consts::PI;
+
+/// Ola que viaja del cuerpo a la punta (Designed, salida −0,6..0,6 rad).
+/// `phase` en radianes (la avanza quien llama con el tiempo), `distance` 0 = unión
+/// con el cuerpo y 1 = punta, `amplitude` 0..1 (ya pasada por `envelope` y `shape`).
+/// La amplitud crece hacia la punta (`distance^1,5`): la base casi no se mueve.
+#[unsafe(no_mangle)]
+pub extern "C" fn tentacle_wave(phase: f32, distance: f32, amplitude: f32) -> f32 {
+    // Reducir la fase a 0..2π evita perder precisión con fases enormes.
+    let phase = if phase.is_finite() { phase.rem_euclid(std::f32::consts::TAU) } else { 0.0 };
+    let distance = unit(distance);
+    let reach = WAVE_MAX_ANGLE * unit(amplitude) * distance.powf(1.5);
+    (reach * (phase - WAVE_NUMBER * distance).sin()).clamp(-WAVE_MAX_ANGLE, WAVE_MAX_ANGLE)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +159,51 @@ mod tests {
             prev = v;
         }
         assert_eq!(prev, 1.0, "debe recorrer todo el rango");
+    }
+
+    use std::f32::consts::TAU;
+
+    /// Fase (en 0..2π, paso 0,001) donde el hueso a `distance` alcanza su máximo.
+    fn peak_phase(distance: f32) -> f32 {
+        (0..6283).map(|i| i as f32 / 1000.0)
+            .max_by(|a, b| tentacle_wave(*a, distance, 1.0).total_cmp(&tentacle_wave(*b, distance, 1.0)))
+            .unwrap()
+    }
+
+    #[test]
+    fn wave_hostile_inputs_stay_bounded() {
+        for p in HOSTILE.iter().chain(&[1e6, -1e6]) { for d in HOSTILE { for a in HOSTILE {
+            let v = tentacle_wave(*p, d, a);
+            assert!(v.is_finite() && v.abs() <= WAVE_MAX_ANGLE, "wave({p},{d},{a}) = {v}");
+        }}}
+    }
+
+    #[test]
+    fn wave_rests_in_silence_and_at_the_base() {
+        for i in 0..64 {
+            let phase = i as f32 * 0.1;
+            assert_eq!(tentacle_wave(phase, 1.0, 0.0), 0.0);
+            assert_eq!(tentacle_wave(phase, 0.0, 1.0), 0.0);
+        }
+    }
+
+    #[test]
+    fn wave_tip_moves_more_than_middle() {
+        let tip = tentacle_wave(peak_phase(1.0), 1.0, 1.0);
+        let mid = tentacle_wave(peak_phase(0.5), 0.5, 1.0);
+        assert!(tip > 0.55 && mid < 0.5 * tip, "tip {tip} mid {mid}");
+    }
+
+    #[test]
+    fn wave_travels_from_body_to_tip() {
+        assert!(peak_phase(0.3) < peak_phase(0.8), "la cresta llega antes a la parte cercana");
+    }
+
+    #[test]
+    fn wave_is_periodic_in_phase() {
+        for i in 0..20 {
+            let p = i as f32 * 0.3;
+            assert!((tentacle_wave(p, 0.7, 0.8) - tentacle_wave(p + TAU, 0.7, 0.8)).abs() < 1e-4);
+        }
     }
 }
