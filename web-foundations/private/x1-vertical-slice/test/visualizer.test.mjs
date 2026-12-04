@@ -159,7 +159,7 @@ test('dispose twice frees each geometry, material, texture once and empties the 
 test('model load failure rejects ready, keeps update/dispose safe', async () => {
   const scene = new THREE.Scene();
   const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: () => Promise.reject(Error('404')), quality: 'high', modelBase: '/models/' } });
-  await assert.rejects(visualizer.ready, (error) => error instanceof Error && /forest\.glb|titania/.test(error.message));
+  await assert.rejects(visualizer.ready, (error) => error instanceof Error && /The forest could not load \(404\)\. Titania could not load \(404\)/.test(error.message));
   visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false });
   assert.ok(fireflies(scene), 'the procedural scene still renders');
   visualizer.dispose();

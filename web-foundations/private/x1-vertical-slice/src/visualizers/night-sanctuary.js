@@ -80,9 +80,9 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
     }
-    const failed = [[forest, files.forest], [figure, files.titania]].filter(([r]) => r.status === 'rejected');
+    const failed = [[forest, 'The forest'], [figure, 'Titania']].filter(([r]) => r.status === 'rejected');
     if (failed.length) {
-      throw Error(`Could not load ${failed.map(([, f]) => f.split('/').pop()).join(' and ')} (${failed[0][0].reason?.message ?? 'unknown error'}). The forest light and fog still play.`);
+      throw Error(`${failed.map(([r, name]) => `${name} could not load (${r.reason?.message ?? 'unknown error'}).`).join(' ')} The forest light and fog still play.`);
     }
   });
   ready.catch(() => {}); // the host reads the rejection; never leave it unhandled

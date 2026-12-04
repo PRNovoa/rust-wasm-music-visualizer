@@ -65,6 +65,19 @@ for (const [label, gain] of [['5% gain', 0.025], ['clipping', 4]]) {
   });
 }
 
+// 8 bursts/s: the old peak rule caught every burst only on an exact 60 fps grid (59 fps: 59/78).
+test('click track at 8 bursts/s: every burst detected at 50 to 61 fps', async () => {
+  const { wav, starts } = clickTrack({ seconds: 10, period: 0.125, burst: 0.02 });
+  const { sampleRate, samples } = readWav(wav);
+  const kernel = await loadKernel();
+  for (const fps of [50, 55, 59, 60, 61]) {
+    const frames = analyse(samples, sampleRate, { fps });
+    const { detector } = evaluate(frames, { strikes: starts }, kernel);
+    assert.equal(detector.misses, 0, `${fps} fps: ${JSON.stringify(detector)}`);
+    assert.equal(detector.falseTriggers, 0, `${fps} fps: ${JSON.stringify(detector)}`);
+  }
+});
+
 // Synthetic songs with known strike times: kicks are the strikes; pads, snares and hats are not.
 import { SCENARIOS } from '../tools/offline/synth.mjs';
 

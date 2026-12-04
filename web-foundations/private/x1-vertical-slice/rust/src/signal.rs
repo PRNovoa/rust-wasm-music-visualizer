@@ -6,7 +6,7 @@ use crate::features::features;
 use crate::mappings::{
     cloth, emissive, fireflies, fog_cards, fog_density, glow, hover, lift, moonbeam, strike_light,
 };
-use crate::onset::{bass_peak, flash_allowed, onset, onset_baseline, strike};
+use crate::onset::{bass_peak, flash_allowed, onset, onset_baseline, strike, strike_reference};
 use crate::util::unit;
 
 /// Analyser buffer sizes: fftSize 2048 gives 2048 samples and 1024 bins.
@@ -62,6 +62,8 @@ pub struct Signal {
     high: f32,
     baseline: f32,
     peak: f32,
+    /// Bass of the previous frame, for the gap rule.
+    last_bass: f32,
     pulse: f32,
     swell: f32,
     tension: f32,
@@ -90,6 +92,7 @@ impl Signal {
             high: 0.0,
             baseline: 0.0,
             peak: 0.0,
+            last_bass: 0.0,
             pulse: 0.0,
             swell: 0.0,
             tension: 0.0,
@@ -163,7 +166,7 @@ impl Signal {
         self.last_time = t;
         let fired = onset(
             bass,
-            self.peak,
+            strike_reference(self.peak, self.last_bass),
             self.baseline,
             (t - self.last_onset) as f32,
             rms,
@@ -179,6 +182,7 @@ impl Signal {
         }
         self.baseline = onset_baseline(self.baseline, bass, delta);
         self.peak = bass_peak(self.peak, bass, delta);
+        self.last_bass = unit(bass);
         let [bass_gain, mid_gain, high_gain] = SCENE_GAIN;
         self.bass_env = envelope(
             self.bass_env,

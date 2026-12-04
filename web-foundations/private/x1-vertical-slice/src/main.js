@@ -66,7 +66,9 @@ try {
   renderer = createRenderer({ canvas, scene, camera, THREE });
   $('fps-readout').textContent = 'WebGL2 ready';
   gpu = gpuName(renderer.renderer.getContext());
-  software = /swiftshader|llvmpipe|softpipe|software/i.test(gpu);
+  // ?test&models forces the models on a software renderer (e2e only: the missing-model test).
+  const forceModels = new URLSearchParams(location.search).has('models');
+  software = !forceModels && /swiftshader|llvmpipe|softpipe|software/i.test(gpu);
   rig = createCameraRig(THREE, OrbitControls, camera, canvas);
   rig.center();
 } catch {

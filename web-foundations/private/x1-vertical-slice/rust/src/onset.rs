@@ -47,6 +47,26 @@ pub const ONSET_RISE: f32 = 0.004;
 /// frame grid, where a 0.125 s period lands 7 or 8 frames (0.117 or 0.133 s) apart.
 pub const ONSET_LOCKOUT: f32 = 0.1;
 
+/// Gap rule: after a frame whose bass fell below `GAP * peak`, a new strike only has to
+/// reach `GAP_RATIO * peak` instead of `ONSET_PEAK_RATIO * peak`. A wobble inside a fading
+/// kick never drops into a gap, so it still has to beat the full ratio; a fast click track
+/// (8/s) leaves the last peak at ~60% and a burst seen a little weaker than the last no
+/// longer misses. Swept with the benchmark (unchanged: no new false triggers) and 8/s clicks;
+/// a two-frame gap would also catch attacks that straddle frames, but lets snares fire.
+pub const GAP: f32 = 0.075;
+pub const GAP_RATIO: f32 = 0.95;
+
+/// The recent peak the onset rule compares against, scaled down after a gap so that
+/// `onset`'s `ONSET_PEAK_RATIO` becomes `GAP_RATIO`. Output 0..1.
+pub fn strike_reference(peak: f32, last_bass: f32) -> f32 {
+    let peak = unit(peak);
+    if unit(last_bass) < GAP * peak {
+        peak * GAP_RATIO / ONSET_PEAK_RATIO
+    } else {
+        peak
+    }
+}
+
 /// Bass onset rule: loud enough, above the adaptive baseline, clearly above the recent
 /// peak (`bass_peak` of the previous frames), and outside the lockout. Returns 0.0 or 1.0.
 #[unsafe(no_mangle)]
@@ -89,6 +109,21 @@ pub extern "C" fn strike(previous: f32, fired: f32, delta_seconds: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::util::testing::*;
+
+    #[test]
+    fn gap_rule_lowers_the_bar_only_after_a_gap() {
+        assert_eq!(strike_reference(0.2, 0.1), 0.2); // no gap: full ratio, wobble stays out
+        assert!((strike_reference(0.2, 0.0) - 0.2 * GAP_RATIO / ONSET_PEAK_RATIO).abs() < 1e-6);
+        assert_eq!(strike_reference(f32::NAN, f32::INFINITY), 0.0);
+        // Traced in the browser at 59 fps, 8 bursts/s: the last burst peaked at 0.266 0.118 s
+        // ago, the frame before was a gap (0.005), this burst is seen weaker (0.2123).
+        let peak = 0.266 * (-0.118 / PEAK_DECAY).exp();
+        assert_eq!(onset(0.2123, peak, 0.05, 0.118, 0.1), 0.0); // the plain rule missed it
+        assert_eq!(
+            onset(0.2123, strike_reference(peak, 0.005), 0.05, 0.118, 0.1),
+            1.0
+        );
+    }
 
     /// Feed a bass sequence through the detector the way the stepper will.
     fn count_onsets(bass: &[f32], rms: f32) -> u32 {
