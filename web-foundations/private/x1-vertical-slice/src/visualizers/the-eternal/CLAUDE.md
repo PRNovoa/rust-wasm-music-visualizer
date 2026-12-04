@@ -175,11 +175,11 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 10. **Presets:** aprobada la lista de 4 (Respiración, Ondulación, Pulso, Balanceo). Ninguno elegido todavía.
 11. **Rust A1:** aprobadas `envelope`, `shape`, `tentacle_wave` y `glow`. El plan de 8 pasos está aprobado.
 12. **Entorno:** Rust 1.100.1 instalado con rustup (más `wasm32-unknown-unknown` y clippy) y Chromium de Playwright. `npm test` del host en verde (Rust 4, unit 13, Wasm ABI, e2e 8).
+13. **Skills (Paso 0):** `ub-mode` e `i-have-adhd` instaladas el 2026-12-04 en `~/.claude/skills/`, en los commits fijados. Las cabeceras están verificadas y las he leído enteras. Choques con este archivo, donde **manda este archivo**: `ub-mode` pide "push to the main line" (no: no hay push sin que yo lo pida), crapper/dryer/mutator (no se instalan sin preguntar; se usan `cargo test`/`cargo clippy`/`npm test`) y "Worktree Cleanup… reclaim the disk" (no se borra nada sin preguntarme). En `i-have-adhd`, cuando pida una explicación del Rust, va completa.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
-2. Paso 0 (skills `ub-mode` / `i-have-adhd`): no están instaladas.
 
 ## Cómo trabajar conmigo
 
