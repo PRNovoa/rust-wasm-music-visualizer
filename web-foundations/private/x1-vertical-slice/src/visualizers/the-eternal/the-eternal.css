@@ -1,0 +1,56 @@
+/* Estética alienígena de The Eternal (decisión 3).
+   Se carga DESPUÉS de ../../style.css del host: reutiliza su maquetación y solo cambia
+   paleta, tipografía y brillos. Bioluminiscencia: cian y magenta sobre violeta-negro. */
+:root {
+  --bg: #05030d; --surface: #0c0819; --raised: #1a1233; --ink: #ece8ff;
+  --muted: #a99fcf; --mint: #5ef2e0; --amber: #ff6ad5; --line: #2e2457; --error: #ff8fa3;
+  --glow-cyan: 0 0 12px rgb(94 242 224 / 0.45);
+  --glow-magenta: 0 0 14px rgb(255 106 213 / 0.4);
+  --display: 'Avenir Next Condensed', 'Futura', ui-sans-serif, system-ui, sans-serif;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(120 60 220 / 0.18), transparent 60%),
+    radial-gradient(ellipse 60% 40% at 110% 30%, rgb(255 106 213 / 0.08), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+h1 {
+  font-family: var(--display);
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-weight: 600;
+  background: linear-gradient(90deg, var(--mint), #b48bff 55%, var(--amber));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: none;
+}
+h2 { font-family: var(--display); letter-spacing: 0.08em; text-transform: uppercase; font-size: 1rem; color: var(--mint); }
+
+/* Escenario: borde que brilla como una membrana. */
+.instrument { border-color: var(--line); box-shadow: 0 0 40px rgb(120 60 220 / 0.15); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+.stage { background: radial-gradient(circle at 50% 55%, #120a2a, var(--bg) 70%); }
+.controls { background: linear-gradient(180deg, var(--surface), #08051a); border-left-color: var(--line); }
+
+/* Botones: cápsulas que brillan al pasar o al enfocar. */
+button { border-radius: 999px; transition: box-shadow 0.2s, border-color 0.2s; }
+button:hover, button:focus-visible { box-shadow: var(--glow-cyan); border-color: var(--mint); background: var(--raised); }
+button.primary { box-shadow: var(--glow-cyan); }
+button.primary:hover { background: #a8fff4; }
+#thais { border-color: var(--amber); color: var(--amber); }
+#thais:hover { box-shadow: var(--glow-magenta); }
+
+/* Lecturas: barras degradadas cian → magenta. */
+meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--mint), var(--amber)); }
+meter::-moz-meter-bar { background: linear-gradient(90deg, var(--mint), var(--amber)); }
+.readings { border-bottom-color: var(--line); }
+output { text-shadow: var(--glow-cyan); }
+
+.correspondence th, .correspondence td, .view-controls, footer { border-color: var(--line); }
+.correspondence code { color: var(--amber); }
+kbd { color: var(--amber); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
+.model-credit a { color: var(--muted); }
+
+/* Movimiento reducido: sin transiciones de brillo. */
+@media (prefers-reduced-motion: reduce) { button { transition: none; } }
+@media (max-width: 720px) { .instrument { border-radius: 10px; } h1 { letter-spacing: 0.1em; } }

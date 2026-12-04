@@ -1,0 +1,88 @@
+<!doctype html>
+<!-- Copia adaptada de index.html del host: mismos ids de controles (main.js y los atajos dependen de ellos),
+     textos y tabla de correspondencias propios, créditos CC BY del modelo y CSS alienígena. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="The Eternal: a creature that breathes and ripples with your local music. Rust, WebAssembly and Three.js at UDIT." />
+    <link rel="icon" href="data:," />
+    <title>The Eternal — a listening creature</title>
+  </head>
+  <body>
+    <main class="app-shell eternal">
+      <header class="masthead">
+        <div><h1>The Eternal</h1><p>It sleeps in silence. Your music wakes it.</p></div>
+        <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help">How to play <kbd>?</kbd></button>
+      </header>
+      <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
+      <div class="instrument">
+        <section class="stage" aria-label="The Eternal creature">
+          <canvas id="scene" tabindex="0" aria-label="3D creature floating in space. Drag to orbit, scroll to zoom, or use the view angle control." aria-describedby="mapping-note"></canvas>
+          <div class="stage-top"><span>Designed creature · Measured sound</span><span id="fps-readout">Waiting for renderer</span></div>
+          <div class="stage-bottom"><span id="motion-note">Drag to orbit. Scroll to explore.</span><button id="stage-play" class="stage-play primary" type="button" disabled>Play</button><button id="view-reset" type="button">Center view</button></div>
+          <p id="render-error" role="alert" hidden></p>
+        </section>
+        <section class="controls" aria-labelledby="controls-heading">
+          <h2 id="controls-heading">Give it something to hear</h2>
+          <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
+          <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button></div></div>
+          <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
+          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+          <div class="transport-row">
+            <button class="primary" id="play" type="button" disabled>Play</button>
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <button id="reset" type="button">Reset</button>
+          </div>
+          <label for="seek">Position <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output></label>
+          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
+          <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
+          <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
+          <label for="smoothing">Release time <output id="smoothing-output" for="smoothing">0.50 s</output></label>
+          <input id="smoothing" type="range" min="0.08" max="1.5" step="0.02" value="0.5" />
+          <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
+          <details class="view-controls"><summary>Camera controls</summary>
+            <label for="angle">View angle <output id="angle-output" for="angle">24°</output></label>
+            <input id="angle" type="range" min="-180" max="180" step="1" value="24" />
+            <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+          </details>
+          <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
+        </section>
+      </div>
+      <section class="readings" aria-label="Measured audio features after the Rust envelope">
+        <div><label for="rms-meter">Energy <span>Measured → envelope</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
+        <div><label for="bass-meter">Bass <span>Measured → envelope</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
+        <div><label for="mid-meter">Mids <span>Measured → envelope</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
+        <div><label for="high-meter">Highs <span>Measured → envelope</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
+        <div class="bpm-readout"><span>Rhythm estimate (Computed)</span><output id="bpm-output" aria-live="off">— BPM</output></div>
+        <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </section>
+      <section class="correspondence" aria-labelledby="correspondence-heading">
+        <h2 id="correspondence-heading">Declared correspondence</h2>
+        <p>Every visual change names its source. Measured / Computed inputs pass through my Rust kernel into Designed, bounded values — not a simulation of a real creature.</p>
+        <table>
+          <thead><tr><th>Source</th><th>Kind</th><th>Rust</th><th>Designed result</th></tr></thead>
+          <tbody>
+            <tr><td>RMS, bass, mid, high</td><td>Measured</td><td><code>envelope</code></td><td>Fast attack (0.05 s), slow release (0.08–1.5 s): reacts at once, relaxes slowly</td></tr>
+            <tr><td>Enveloped feature</td><td>Designed curve</td><td><code>shape</code></td><td>Silent below a threshold, then a power curve: soft sound moves little, loud sound a lot</td></tr>
+            <tr><td>High band</td><td>Measured</td><td><code>tentacle_wave</code></td><td>Wave travelling from body to tentacle tip, ±0.6 rad</td></tr>
+            <tr><td>RMS energy</td><td>Measured</td><td><code>glow</code></td><td>Eye and sun glow 0.2–2.5; never fully dark</td></tr>
+            <tr><td>Silence</td><td>—</td><td>all</td><td>Rest pose: the creature sleeps</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section id="help" class="help" hidden aria-labelledby="help-heading">
+        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
+        <p>Choose an audio file, then press Play. The creature breathes slowly even in silence; the music swells its body, ripples its tentacles and lights its eyes. Reduce motion keeps it almost still while light still follows the sound. Reset pauses and rewinds the current track, restores controls, and centers the camera.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
+        <p>Focused form controls keep their native keys. Space activates a focused button.</p>
+      </section>
+      <footer>
+        <p id="mapping-note">Declared correspondence only — not a simulation. Graphics never own the audio clock.</p>
+        <p class="model-credit">Model: <a href="https://sketchfab.com/3d-models/the-eternal-stylized-animated-model-0e1cf5d115fe49eda318ffe0b2602c56" rel="noopener">“The Eternal - Stylized Animated model”</a> by <a href="https://sketchfab.com/Meleagors" rel="noopener">Meleagors</a>, <a href="http://creativecommons.org/licenses/by/4.0/" rel="license noopener">CC BY 4.0</a> · Template: Rubén Vega Balbás / UDIT</p>
+      </footer>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
