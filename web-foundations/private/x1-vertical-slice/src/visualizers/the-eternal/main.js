@@ -11,6 +11,7 @@ import { AudioTransport } from '../../audio.js';
 import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
+import { createHud } from './hud.js';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
 import fixtureUrl from '../../../public/audio/fixture-tone.wav?url';
@@ -31,7 +32,7 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, fatalError;
+let kernel, renderer, orbit, visualizer, hud, fatalError;
 let disposed = false;
 let contextLost = false;
 let smoothed = silence();
@@ -74,8 +75,6 @@ function renderTransport() {
   $('status').classList.toggle('error', Boolean(fatalError) || transport.state === 'error');
   $('play').disabled = !kernel || !renderer || contextLost || Boolean(fatalError);
   $('play').textContent = transport.pending ? 'Cancel' : transport.playing ? 'Pause' : 'Play';
-  $('stage-play').textContent = $('play').textContent;
-  $('stage-play').disabled = $('play').disabled;
   $('mute').setAttribute('aria-pressed', String(transport.muted));
   $('mute').textContent = transport.muted ? 'Unmute' : 'Mute';
   $('gain').value = String(transport.gain);
@@ -102,6 +101,15 @@ function placeCamera(offset) {
   camera.position.set(Math.sin(angle) * distance, 3.25, Math.cos(angle) * distance);
   camera.lookAt(0, 0.1, 0);
 }
+/** Centro y diámetro de cada planeta-botón, en píxeles del lienzo: hud.js dibuja ahí su planeta 3D. */
+function layoutPlanets() {
+  if (!hud) return;
+  const origin = canvas.getBoundingClientRect();
+  hud.layout([...document.querySelectorAll('[data-planet]')].map((button) => {
+    const box = button.getBoundingClientRect();
+    return { key: button.dataset.planet, x: box.left - origin.left + box.width / 2, y: box.top - origin.top + box.height / 2, size: Math.min(box.width, box.height) };
+  }));
+}
 function resize() {
   if (!renderer || disposed) return;
   const { width, height } = canvas.getBoundingClientRect();
@@ -113,6 +121,8 @@ function resize() {
   camera.updateProjectionMatrix();
   if ($('drift').checked) placeCamera(0);
   visualizer?.resize({ width, height, pixelRatio });
+  hud?.resize(width, height);
+  layoutPlanets();
 }
 
 try {
@@ -122,6 +132,7 @@ try {
   renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.info.autoReset = false; // dos pasadas por frame (escena + planetas): se reinicia a mano en animate
   $('fps-readout').textContent = 'WebGL2 ready';
   orbit = new OrbitControls(camera, canvas);
   orbit.enablePan = false;
@@ -132,6 +143,7 @@ try {
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus } });
+  hud = createHud({ THREE });
   centerCamera();
 } catch {
   fatalError = 'WebGL2 is unavailable. Try a browser with hardware acceleration, then reload.';
@@ -157,7 +169,6 @@ listen(canvas, 'webglcontextrestored', () => {
 });
 
 listen($('play'), 'click', () => void transport.toggle());
-listen($('stage-play'), 'click', () => void transport.toggle());
 listen($('file'), 'change', () => { transport.loadFile($('file').files?.[0]); $('file').value = ''; });
 listen($('fixture'), 'click', () => transport.useFixture());
 listen($('thais'), 'click', () => transport.useThaisTheme(thaisUrl));
@@ -191,20 +202,38 @@ function reset() {
   centerCamera();
 }
 listen($('reset'), 'click', reset);
-let helpReturnFocus;
-function toggleHelp() {
-  const opening = $('help').hidden;
-  if (opening) helpReturnFocus = document.activeElement;
-  $('help').hidden = !opening;
-  $('help-toggle').setAttribute('aria-expanded', String(opening));
-  if (opening) {
-    $('help-heading').focus({ preventScroll: true });
-    $('help-heading').scrollIntoView({ block: 'start', behavior: 'instant' });
-  } else {
-    helpReturnFocus?.focus();
-  }
+// Paneles de los planetas: uno abierto a la vez. Se cierran con Esc, con clic fuera o con su planeta,
+// y el foco vuelve al planeta que lo abrió. Info es el #help del host (atajo ?).
+const panelButtons = [...document.querySelectorAll('.planet[aria-controls]')];
+let openButton = null;
+function openPanel(button) {
+  if (openButton && openButton !== button) closePanel({ returnFocus: false });
+  if (!button) return;
+  openButton = button;
+  button.setAttribute('aria-expanded', 'true');
+  const panel = $(button.getAttribute('aria-controls'));
+  panel.hidden = false;
+  panel.querySelector('h2')?.focus({ preventScroll: true });
 }
-listen($('help-toggle'), 'click', toggleHelp);
+function closePanel({ returnFocus = true } = {}) {
+  if (!openButton) return;
+  const button = openButton;
+  openButton = null;
+  button.setAttribute('aria-expanded', 'false');
+  $(button.getAttribute('aria-controls')).hidden = true;
+  if (returnFocus) button.focus();
+}
+function togglePanel(button) { if (openButton === button) closePanel(); else openPanel(button); }
+function toggleHelp() { togglePanel($('help-toggle')); }
+for (const button of panelButtons) listen(button, 'click', () => togglePanel(button));
+listen(document, 'pointerdown', (event) => {
+  if (!openButton) return;
+  const panel = $(openButton.getAttribute('aria-controls'));
+  if (!panel.contains(event.target) && !openButton.contains(event.target)) closePanel({ returnFocus: false });
+});
+listen(document, 'keydown', (event) => {
+  if (event.key === 'Escape' && openButton) { event.preventDefault(); closePanel(); }
+});
 listen(document, 'keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const element = event.target;
@@ -273,7 +302,12 @@ function animate(now) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
   }
-  if (renderer) renderer.render(scene, camera);
+  if (renderer) {
+    renderer.info.reset();
+    renderer.render(scene, camera);
+    hud?.update({ glow: values.glow, motionTime, reducedMotion: $('motion').checked });
+    hud?.render(renderer);
+  }
   frameCount++;
   if (now - fpsStart >= 1000) {
     fps = Math.round(frameCount * 1000 / (now - fpsStart));
@@ -306,6 +340,7 @@ function dispose() {
   observer.disconnect();
   orbit?.dispose();
   visualizer?.dispose();
+  hud?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
@@ -319,6 +354,7 @@ if (new URLSearchParams(location.search).has('test')) {
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
     reducedMotion: $('motion').checked, camera: camera.position.toArray(),
+    openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
     clocks: transport.clocks(performance.now(), lastDisplayDelta),

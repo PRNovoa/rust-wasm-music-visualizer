@@ -1,60 +1,147 @@
-/* Estética alienígena de The Eternal (decisión 3).
-   Se carga DESPUÉS de ../../style.css del host: reutiliza su maquetación y solo cambia
-   paleta, tipografía y brillos. Bioluminiscencia: cian y magenta sobre violeta-negro. */
+/* The Eternal: la página entera es el espacio del modelo (decisiones 14-17).
+   Se carga DESPUÉS de ../../style.css del host: reutiliza sus estilos de controles (botones, sliders,
+   medidores, tabla) y cambia paleta, maquetación a pantalla completa y planetas-botón.
+   PRUEBA de paneles: .panel-glass (Track), .panel-holo (Settings), .panel-sheet (Info). */
 :root {
   --bg: #05030d; --surface: #0c0819; --raised: #1a1233; --ink: #ece8ff;
   --muted: #a99fcf; --mint: #5ef2e0; --amber: #ff6ad5; --line: #2e2457; --error: #ff8fa3;
   --glow-cyan: 0 0 12px rgb(94 242 224 / 0.45);
   --glow-magenta: 0 0 14px rgb(255 106 213 / 0.4);
   --display: 'Avenir Next Condensed', 'Futura', ui-sans-serif, system-ui, sans-serif;
-  background:
-    radial-gradient(ellipse 80% 50% at 20% -10%, rgb(120 60 220 / 0.18), transparent 60%),
-    radial-gradient(ellipse 60% 40% at 110% 30%, rgb(255 106 213 / 0.08), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  --planet: 64px;
+  --planet-play: 88px;
+  --edge: clamp(16px, 3vw, 36px);
 }
+html, body { height: 100%; overflow: hidden; background: var(--bg); }
 
+/* Lienzo a pantalla completa, detrás de todo. */
+#scene { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; z-index: 0; }
+
+/* Capa de interfaz: no captura el ratón salvo en sus controles, para poder orbitar la cámara. */
+.hud { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.hud button, .hud input, .hud a, .hud label, .hud summary, .panel { pointer-events: auto; }
+
+.masthead { position: absolute; top: var(--edge); left: var(--edge); margin: 0; display: block; }
 h1 {
-  font-family: var(--display);
-  text-transform: uppercase;
-  letter-spacing: 0.18em;
-  font-weight: 600;
+  font-family: var(--display); text-transform: uppercase; letter-spacing: 0.18em; font-weight: 600;
+  font-size: clamp(1.6rem, 3.4vw, 2.8rem);
   background: linear-gradient(90deg, var(--mint), #b48bff 55%, var(--amber));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  text-shadow: none;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-h2 { font-family: var(--display); letter-spacing: 0.08em; text-transform: uppercase; font-size: 1rem; color: var(--mint); }
+.masthead p { margin-top: 6px; color: var(--muted); font-size: 0.9rem; }
+h2, h3 { font-family: var(--display); letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.95rem; color: var(--mint); margin: 0 0 12px; }
+.fps { position: absolute; top: var(--edge); right: calc(var(--edge) + 96px); color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.model-status { position: absolute; inset: 45% 15% auto; text-align: center; color: var(--muted); letter-spacing: 0.08em; }
+.model-status.error { color: var(--error); }
+#render-error { position: absolute; inset: 35% 12% auto; padding: 24px; background: var(--surface); color: var(--error); pointer-events: auto; }
 
-/* Escenario: borde que brilla como una membrana. */
-.instrument { border-color: var(--line); box-shadow: 0 0 40px rgb(120 60 220 / 0.15); border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
-.stage { background: radial-gradient(circle at 50% 55%, #120a2a, var(--bg) 70%); }
-.controls { background: linear-gradient(180deg, var(--surface), #08051a); border-left-color: var(--line); }
+/* ---------- Planetas-botón ----------
+   El botón es un círculo transparente: el planeta 3D (hud.js) se dibuja detrás, en su centro.
+   La etiqueta va fuera del círculo para que el rectángulo del botón sea solo el planeta. */
+.planet {
+  position: absolute; width: var(--planet); height: var(--planet); min-height: 0; padding: 0;
+  border-radius: 50%; border: 1px solid transparent; background: transparent; color: var(--ink);
+}
+.planet:hover, .planet:focus-visible, .planet[aria-expanded=true] { background: transparent; border-color: var(--mint); box-shadow: var(--glow-cyan); }
+.planet-label {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; color: var(--muted);
+}
+/* .planet.planet-play: el host define button.primary (fondo cian, min-width 108px) con más prioridad que una sola clase. */
+.planet.planet-play {
+  width: var(--planet-play); height: var(--planet-play); min-width: 0;
+  background: transparent; border-color: transparent; color: #04121a; font-weight: 700;
+  letter-spacing: 0.06em; text-shadow: 0 0 6px rgb(255 255 255 / 0.6); box-shadow: none;
+}
+.planet.planet-play:hover { background: transparent; }
+.planet-play:disabled { color: var(--muted); }
+#planet-settings { left: var(--edge); top: 50%; translate: 0 -50%; }
+#planet-track { right: var(--edge); top: 50%; translate: 0 -50%; }
+#help-toggle { right: var(--edge); top: var(--edge); }
+.planet-play { left: 50%; bottom: 92px; translate: -50% 0; }
 
-/* Botones: cápsulas que brillan al pasar o al enfocar. */
-button { border-radius: 999px; transition: box-shadow 0.2s, border-color 0.2s; }
-button:hover, button:focus-visible { box-shadow: var(--glow-cyan); border-color: var(--mint); background: var(--raised); }
-button.primary { box-shadow: var(--glow-cyan); }
-button.primary:hover { background: #a8fff4; }
+/* ---------- Paneles (prueba de 3 estilos) ---------- */
+.panel { position: absolute; z-index: 2; color: var(--ink); max-height: calc(100dvh - 200px); overflow: auto; overscroll-behavior: contain; }
+.panel label { display: flex; justify-content: space-between; gap: 12px; font-size: 0.9rem; margin-top: 12px; }
+.panel .toggle-row label { margin-top: 0; }
+.panel .note, .panel .privacy, .panel .credit { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
+.transport-row { display: flex; gap: 8px; flex-wrap: wrap; }
+#fixture, #thais { padding: 5px 10px; min-height: 32px; font-size: 0.8rem; }
 #thais { border-color: var(--amber); color: var(--amber); }
-#thais:hover { box-shadow: var(--glow-magenta); }
 
-/* Lecturas: barras degradadas cian → magenta. */
+/* Los títulos reciben el foco al abrir el panel (para lectores de pantalla); sin marco visual. */
+.panel h2:focus { outline: none; }
+
+/* A) Cristal: tarjeta translúcida con desenfoque, junto a su planeta (Track, a la derecha). */
+.panel-glass {
+  right: calc(var(--edge) + var(--planet) + 24px); top: 50%; translate: 0 -50%; width: min(340px, 80vw);
+  padding: 20px; border-radius: 18px; border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(20 12 40 / 0.45); backdrop-filter: blur(14px) saturate(1.3); -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.4);
+}
+/* B) Holograma: sin fondo; solo texto y controles con brillo (Settings, a la izquierda). */
+.panel-holo {
+  left: calc(var(--edge) + var(--planet) + 24px); top: 50%; translate: 0 -50%; width: min(320px, 80vw);
+  padding: 4px 0 4px 16px; border-left: 1px solid rgb(94 242 224 / 0.5);
+  text-shadow: 0 0 8px rgb(94 242 224 / 0.55), 0 1px 2px #000;
+}
+.panel-holo h2 { text-shadow: var(--glow-cyan); }
+.panel-holo button { background: rgb(5 3 13 / 0.35); }
+/* C) Panel inferior: hoja que sube desde abajo, a todo lo ancho (Info). */
+.panel-sheet {
+  left: 0; right: 0; bottom: 0; max-height: 70dvh; padding: 24px var(--edge) 32px;
+  border-radius: 22px 22px 0 0; border-top: 1px solid var(--line);
+  background: linear-gradient(180deg, rgb(16 10 34 / 0.96), rgb(5 3 13 / 0.98));
+  box-shadow: 0 -12px 40px rgb(0 0 0 / 0.5);
+  animation: sheet-up 0.25s ease-out;
+}
+@keyframes sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.panel-sheet .readings { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 16px 0; border-bottom: 1px solid var(--line); }
+.panel-sheet .correspondence { padding: 16px 0; max-width: 1000px; border: 0; }
+.shortcuts { margin: 16px 0; }
+
+/* ---------- Barra inferior: estado, posición y créditos ---------- */
+.seekbar {
+  position: absolute; left: var(--edge); right: var(--edge); bottom: 14px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status status" "seek time" "credit credit";
+  gap: 2px 12px; align-items: center; padding: 0; border: 0;
+}
+.seekbar .status { grid-area: status; min-height: 0; margin: 0; font-size: 0.8rem; color: var(--muted); }
+.seekbar .status.error { color: var(--error); }
+#seek { grid-area: seek; height: 18px; margin: 0; accent-color: var(--mint); filter: drop-shadow(0 0 4px rgb(94 242 224 / 0.6)); }
+#seek-output { grid-area: time; font-size: 0.8rem; }
+.model-credit { grid-area: credit; font-size: 0.7rem; color: var(--muted); text-align: right; }
+.model-credit a { color: var(--muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Detalles visuales compartidos. */
+button { border-radius: 999px; transition: box-shadow 0.2s, border-color 0.2s; }
+button:not(.planet):hover, button:not(.planet):focus-visible { box-shadow: var(--glow-cyan); border-color: var(--mint); background: var(--raised); }
 meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, var(--mint), var(--amber)); }
 meter::-moz-meter-bar { background: linear-gradient(90deg, var(--mint), var(--amber)); }
-.readings { border-bottom-color: var(--line); }
 output { text-shadow: var(--glow-cyan); }
-
-.correspondence th, .correspondence td, .view-controls, footer { border-color: var(--line); }
+.correspondence th, .correspondence td { border-color: var(--line); }
 .correspondence code { color: var(--amber); }
 kbd { color: var(--amber); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
-.model-credit a { color: var(--muted); }
 
-/* Estado de carga del modelo, centrado en el escenario. */
-.model-status { position: absolute; inset: 45% 15% auto; text-align: center; color: var(--muted); letter-spacing: 0.08em; pointer-events: none; }
-.model-status.error { color: var(--error); }
+/* ---------- Móvil: planetas en fila sobre la barra de posición ---------- */
+@media (max-width: 720px) {
+  :root { --planet: 54px; --planet-play: 70px; }
+  .masthead p { display: none; }
+  #fps-readout { display: none; } /* con id: la regla del host (#fps-readout) tiene más prioridad que una clase */
+  #planet-settings, #planet-track, #help-toggle, .planet-play { top: auto; right: auto; translate: -50% 0; bottom: 128px; }
+  #planet-settings { left: 14%; }
+  #planet-track { left: 36%; }
+  .planet-play { left: 62%; bottom: 120px; }
+  #help-toggle { left: 86%; }
+  .panel-glass, .panel-holo {
+    left: 12px; right: 12px; top: auto; bottom: 214px; translate: none; width: auto; max-height: calc(100dvh - 320px);
+  }
+  .panel-holo { border-left: 0; border-top: 1px solid rgb(94 242 224 / 0.5); padding: 12px 4px 0; background: rgb(5 3 13 / 0.55); }
+  .panel-sheet .readings { grid-template-columns: minmax(0, 1fr); }
+  .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .model-credit { text-align: left; }
+}
 
-/* Movimiento reducido: sin transiciones de brillo. */
-@media (prefers-reduced-motion: reduce) { button { transition: none; } }
-@media (max-width: 720px) { .instrument { border-radius: 10px; } h1 { letter-spacing: 0.1em; } }
+/* Movimiento reducido: sin animaciones de la interfaz. */
+@media (prefers-reduced-motion: reduce) { button { transition: none; } .panel-sheet { animation: none; } }
