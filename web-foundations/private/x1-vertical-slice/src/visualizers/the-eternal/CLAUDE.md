@@ -179,10 +179,12 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 14. **Interfaz (2026-12-04):** se diseña **después** de ver la criatura (paso 5b, entre el 5 y el 6). Sin "ventanita" ni panel lateral: el canvas ocupa toda la pantalla y el espacio del modelo es la interfaz. Los controles son **planetas 3D fijos a la cámara (HUD)**, a una profundidad fija, con un **botón 2D real encima** de cada uno (accesible con teclado y lector de pantalla). **Todas** las funciones actuales se conservan (transporte, pista, ajustes, info/ayuda/medidores/correspondencias/créditos) y llaman a lo mismo: solo cambia la forma. Seek: barra 2D fina abajo. El CSS del paso 4 es provisional.
 15. **Criatura (paso 5):** aprobada tal cual (tamaño, luz, estrellas). Recordatorio firme: **nada de ventana**; la página entera es el espacio del modelo (ver 14).
 16. **Idioma:** la interfaz se queda en **inglés** (como `audio.js` del host). **Futuro, fuera de A1/A2/A3:** traducción al español si da tiempo; no se planifica dentro de ninguna fase.
+17. **Planetas (paso 5b):** 4 planetas por grupo. **Play/pausa** es el grande y no tiene panel. **Pista**: archivo, tono de prueba y Thais. **Ajustes**: volumen, mute, loop, caída, movimiento reducido, cámara y reset. **Info**: ayuda, medidores, correspondencias y créditos. Reacción: solo un brillo suave con `glow` y giro lento, sin moverse de sitio. Móvil: fila abajo, sobre la barra de seek. **Paneles: prueba con un estilo distinto en cada planeta** (cristal, holograma y panel inferior) y, tras mi feedback, me preguntas y elegimos uno.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
+2. Elegir el estilo de panel (cristal, holograma o panel inferior) tras probar el paso 5b.
 
 ## Cómo trabajar conmigo
 
