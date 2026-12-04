@@ -72,11 +72,15 @@ new Float32Array(k.memory.buffer, k.signal_waveform(signal), 2048).fill(NaN);
 new Float32Array(k.memory.buffer, k.signal_spectrum(signal), 1024).fill(Infinity);
 for (const a of hostile) {
   for (const b of hostile) {
-    const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a), 14);
+    const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a), 20);
     assert.ok(out.every(Number.isFinite), `signal_step(${a}, ${b}) = ${out}`);
   }
 }
 k.signal_free(signal);
+const fresh = k.signal_new();
+const jumped = (time) => new Float32Array(k.memory.buffer, k.signal_step(fresh, 48000, 2048, time, 1 / 60, 1, 0.22, 0), 20)[19];
+assert.deepEqual([jumped(100), jumped(100.02), jumped(3), jumped(3.02)], [0, 0, 1, 0], 'a loop wrap reports jumped once');
+k.signal_free(fresh);
 // Swarm ABI: null ignored, hostile time and values stay finite, count is clamped.
 assert.equal(k.swarm_step(0, 1, 0.5, 0.5, 0, 300), 0, 'null swarm returns null');
 k.swarm_free(0);

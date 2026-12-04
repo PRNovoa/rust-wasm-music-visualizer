@@ -9,7 +9,6 @@ import { createSignal, SIGNAL_EXPORTS } from './signal.js';
 import { createVisualizer } from './visualizers/night-sanctuary.js';
 import { createCameraRig } from './camera.js';
 import { $, renderTransport, resetSliders, settings, wireControls } from './controls.js';
-import { clamp } from './util.js';
 import './style.css';
 
 const BASE = import.meta.env.BASE_URL;
@@ -26,13 +25,13 @@ let gpu = '', software = false;
 let modelState = 'waiting for kernel', modelError = '';
 let disposed = false, contextLost = false;
 let values = null; // null = step once even while paused (after load or reset)
-let previousTime = 0;
 const flashTimes = [];
 let lastFrame = performance.now(), frameCount = 0, fpsStart = lastFrame, lastReadout = 0, fps = 0;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 120);
 
-// Forget every envelope and the strike lockout: seek, file change, loop wrap, reset.
+// Forget every envelope and the strike lockout: seek event, file change, reset. Rust also
+// resets itself when media time jumps (loop wrap) and reports it as values.jumped.
 function clearHistory() {
   signal?.reset();
   values = null;
@@ -152,12 +151,10 @@ function startScene() {
 function animate(now) {
   if (disposed) return;
   frameId = requestAnimationFrame(animate);
-  const delta = clamp((now - lastFrame) / 1000, 0, 0.1);
+  const delta = (now - lastFrame) / 1000; // raw: Rust caps it at 0.1 s
   lastFrame = now;
   if (document.hidden || contextLost || !signal) return;
   const time = transport.audio.currentTime || 0;
-  if (time < previousTime - 0.5) clearHistory(); // the loop wrapped: media time jumped back
-  previousTime = time;
   const { storm, release, reducedMotion } = settings();
   // Paused means frozen: the signal only advances while audio plays (or once after a reset).
   if (transport.playing || !values) {
@@ -166,6 +163,7 @@ function animate(now) {
       sampleRate: transport.context?.sampleRate ?? 48000, fftSize: transport.analyser?.fftSize ?? 2048,
       time, delta, storm, release, reducedMotion,
     });
+    if (values.jumped) flashTimes.length = 0;
     if (values.flash) { flashTimes.push(time); if (flashTimes.length > FLASH_LOG) flashTimes.shift(); }
   }
   visualizer?.update({ values, time, delta, reducedMotion });

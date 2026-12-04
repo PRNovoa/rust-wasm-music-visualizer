@@ -12,8 +12,9 @@ use crate::util::unit;
 /// Analyser buffer sizes: fftSize 2048 gives 2048 samples and 1024 bins.
 pub const WAVEFORM_LEN: usize = 2048;
 pub const SPECTRUM_LEN: usize = 1024;
-/// Output array order; src/signal.js mirrors it. `flash`, `fired` are 0 or 1; `onsets` counts.
-pub const OUTPUT: [&str; 19] = [
+/// Output array order; src/signal.js mirrors it. `flash`, `fired`, `jumped` are 0 or 1;
+/// `onsets` counts.
+pub const OUTPUT: [&str; 20] = [
     "rms",
     "bass",
     "mid",
@@ -33,6 +34,7 @@ pub const OUTPUT: [&str; 19] = [
     "moonbeam",
     "emissive",
     "fogCards",
+    "jumped",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
@@ -43,6 +45,11 @@ const ATTACK: f32 = 0.05;
 /// the scene mappings (Designed). The strike detector and the meters keep the raw values: the
 /// onset rule is relative to the song's own level.
 pub const SCENE_GAIN: [f32; 3] = [10.0, 8.0, 14.0];
+/// Media time running back more than this (seconds) is a loop wrap or a seek, not audio clock
+/// jitter: the signal forgets its history.
+pub const JUMP_BACK: f64 = 0.5;
+/// Media time running ahead more than this beyond the raw frame interval is a seek forward.
+pub const JUMP_AHEAD: f64 = 1.0;
 
 /// All per-frame state, plus the analyser buffers JS writes into and the output it reads.
 #[repr(C)]
@@ -62,6 +69,8 @@ pub struct Signal {
     /// Media times in f64: an f32 loses milliseconds after a few minutes of song.
     last_onset: f64,
     last_flash: f64,
+    /// Media time of the previous step; NaN before the first one.
+    last_time: f64,
 }
 
 impl Default for Signal {
@@ -87,6 +96,7 @@ impl Signal {
             onsets: 0,
             last_onset: f64::NEG_INFINITY,
             last_flash: f64::NEG_INFINITY,
+            last_time: f64::NAN,
         }
     }
 
@@ -126,7 +136,9 @@ impl Signal {
         self.advance(input, time, delta, storm, release, reduced >= 0.5)
     }
 
-    /// One frame from features `[rms, bass, mid, high]`; `time` is media time in seconds.
+    /// One frame from features `[rms, bass, mid, high]`; `time` is media time in seconds and
+    /// `delta` the raw frame interval (capped at 0.1 s inside). A loop wrap or seek, seen as
+    /// media time jumping, resets the history first and reports `jumped`.
     pub fn advance(
         &mut self,
         [rms, bass, mid, high]: [f32; 4],
@@ -137,6 +149,18 @@ impl Signal {
         reduced: bool,
     ) -> &[f32; OUTPUT_LEN] {
         let t = if time.is_finite() { time } else { 0.0 };
+        let moved = t - self.last_time;
+        let interval = if delta.is_finite() {
+            f64::from(delta.max(0.0))
+        } else {
+            0.0
+        };
+        // NaN `moved` (first step) compares false: not a jump.
+        let jumped = moved < -JUMP_BACK || moved > interval + JUMP_AHEAD;
+        if jumped {
+            self.reset();
+        }
+        self.last_time = t;
         let fired = onset(
             bass,
             self.peak,
@@ -200,6 +224,7 @@ impl Signal {
             moonbeam(glow),
             emissive(glow),
             fog_cards(fog),
+            if jumped { 1.0 } else { 0.0 },
         ];
         &self.output
     }
@@ -346,18 +371,74 @@ mod tests {
     }
 
     #[test]
-    fn signal_loop_wrap_rearms_the_detector() {
+    fn signal_loop_wrap_resets_itself_and_rearms_the_detector() {
         let mut s = Signal::new();
-        // The first quiet frame fires once from a zero baseline; count from after it.
-        let warm = at(&run(&mut s, 99.0, 0.5, 1.0, false, |_| QUIET), "onsets");
-        let before = at(s.advance(LOUD, 100.0, DT, 1.0, 0.22, false), "onsets");
-        assert_eq!(before, warm + 1.0);
-        run(&mut s, 1.5, 0.49, 1.0, false, |_| QUIET);
-        let after = *s.advance(LOUD, 2.0, DT, 1.0, 0.22, false);
+        run(&mut s, 99.0, 0.5, 1.0, false, |_| QUIET);
+        let before = *s.advance(LOUD, 100.0, DT, 1.0, 0.22, false);
+        assert_eq!((at(&before, "fired"), at(&before, "jumped")), (1.0, 0.0));
+        // Media time jumps back over JUMP_BACK: the signal resets on its own and says so.
+        let wrap = *s.advance(QUIET, 1.5, DT, 1.0, 0.22, false);
+        assert_eq!(at(&wrap, "jumped"), 1.0);
         assert_eq!(
-            (at(&after, "onsets"), at(&after, "fired")),
-            (before + 1.0, 1.0)
+            wrap,
+            {
+                let mut fresh = *Signal::new().advance(QUIET, 1.5, DT, 1.0, 0.22, false);
+                fresh[OUTPUT_LEN - 1] = 1.0;
+                fresh
+            },
+            "the wrap frame equals a fresh signal's first frame"
         );
+        // Half a second of quiet after the wrap, so only the re-armed detector is under test.
+        let quiet = run(&mut s, 1.5 + 1.0 / 60.0, 0.48, 1.0, false, |_| QUIET);
+        assert_eq!(at(&quiet, "jumped"), 0.0);
+        let after = *s.advance(LOUD, 2.0, DT, 1.0, 0.22, false);
+        assert_eq!((at(&after, "fired"), at(&after, "jumped")), (1.0, 0.0));
+    }
+
+    #[test]
+    fn signal_small_backward_step_is_jitter_not_a_jump() {
+        let mut s = Signal::new();
+        let warm = at(&run(&mut s, 10.0, 2.0, 1.0, false, |_| LOUD), "tension");
+        let o = *s.advance(LOUD, 11.5, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "jumped"), 0.0);
+        assert!(at(&o, "tension") >= warm, "history kept: {o:?}");
+    }
+
+    #[test]
+    fn signal_forward_seek_resets() {
+        let mut s = Signal::new();
+        run(&mut s, 0.0, 3.0, 1.0, false, |_| LOUD);
+        // 2 s of media time in one 1/60 s frame: a seek, not playback.
+        let o = *s.advance(LOUD, 3.0 + 2.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "jumped"), 1.0);
+        assert!(at(&o, "tension") < 0.01, "{o:?}");
+    }
+
+    #[test]
+    fn signal_normal_playback_never_jumps() {
+        let mut s = Signal::new();
+        for i in 0..3600 {
+            let time = i as f64 / 60.0;
+            let o = s.advance(click(2.0, 0.1, time), time, DT, 1.0, 0.22, false);
+            assert_eq!(at(o, "jumped"), 0.0, "frame {i}");
+        }
+    }
+
+    #[test]
+    fn signal_raw_long_frame_interval_advances_like_a_capped_frame() {
+        let (mut a, mut b) = (Signal::new(), Signal::new());
+        run(&mut a, 0.0, 5.0, 1.0, false, |_| LOUD);
+        run(&mut b, 0.0, 5.0, 1.0, false, |_| LOUD);
+        // A 30 s stall while the audio kept playing: media time moved 30 s too, so no jump.
+        let stalled = *a.advance(LOUD, 35.0, 30.0, 1.0, 0.22, false);
+        let capped = *b.advance(LOUD, 5.05, 0.1, 1.0, 0.22, false);
+        assert_eq!(at(&stalled, "jumped"), 0.0);
+        assert_eq!(
+            at(&stalled, "tension"),
+            at(&capped, "tension"),
+            "capped at 0.1 s"
+        );
+        assert_eq!(at(&stalled, "cloth"), at(&capped, "cloth"));
     }
 
     #[test]
@@ -399,8 +480,6 @@ mod tests {
             );
         }
         assert!((gap - steps).abs() < 1e-3, "{gap} vs {steps}");
-        let capped = at(a.advance(LOUD, 60.0, 30.0, 1.0, 0.22, false), "tension");
-        assert!(capped - gap < 0.01);
     }
 
     #[test]

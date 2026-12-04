@@ -3,7 +3,7 @@
 export const SIGNAL_EXPORTS = ['memory', 'signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset'];
 // Mirrors OUTPUT in rust/src/lib.rs.
 const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'lift', 'glow', 'fireflies', 'fogDensity', 'strike',
-  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards'];
+  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped'];
 const WAVEFORM_LEN = 2048;
 const SPECTRUM_LEN = 1024;
 const EVENT_LIMIT = 64;
@@ -26,11 +26,13 @@ export function createSignal(exports) {
     views();
   }
 
+  // `delta` is the raw frame interval in seconds; Rust caps it and detects media-time jumps.
   function step({ sampleRate, fftSize, time, delta, storm, release, reducedMotion }) {
     live();
     const at = exports.signal_step(pointer, sampleRate, fftSize, time, delta, storm, release, reducedMotion ? 1 : 0);
     const out = new Float32Array(memory.buffer, at, OUTPUT.length);
     const values = Object.fromEntries(OUTPUT.map((name, i) => [name, out[i]]));
+    if (values.jumped) events.length = 0; // Rust reset itself on a loop wrap or seek
     if (values.fired) {
       events.push({ mediaTime: Number.isFinite(time) ? time : 0 });
       if (events.length > EVENT_LIMIT) events.shift();

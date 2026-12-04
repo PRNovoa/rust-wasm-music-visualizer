@@ -63,16 +63,18 @@ test('reset clears every envelope, the detector and the events', () => {
   signal.dispose(); fresh.dispose();
 });
 
-test('negative elapsed time after a loop wrap re-arms the detector', () => {
+test('a loop wrap resets the signal by itself, reports jumped once and re-arms', () => {
   const signal = createSignal(exports);
   run(signal, { from: 99, seconds: 0.5, at: () => quiet });
-  const warm = signal.events.length; // the first quiet frame fires once from a zero baseline
-  const before = step(signal, loud, 100).onsets;
-  assert.equal(before, warm + 1);
-  // Half a second of quiet after the wrap, so only the negative elapsed time is under test.
-  run(signal, { from: 1.5, seconds: 0.49, at: () => quiet });
-  assert.equal(step(signal, loud, 2).onsets, before + 1);
-  assert.deepEqual(signal.events.slice(-2).map((e) => e.mediaTime), [100, 2]);
+  assert.equal(step(signal, loud, 100).jumped, 0);
+  const jumps = [];
+  for (let i = 0; i < 30; i++) jumps.push(step(signal, quiet, 1.5 + i * DT).jumped);
+  assert.deepEqual(jumps, [1, ...Array(29).fill(0)], 'jumped only on the wrap frame');
+  const after = run(signal, { from: 2, seconds: 0.5, at: () => quiet });
+  const strike = step(signal, loud, 2.5);
+  assert.equal(strike.onsets, after.onsets + 1, 'detector re-armed without reset()');
+  // Events restart at the wrap: the fresh baseline fires once on the first quiet frame.
+  assert.deepEqual(signal.events.map((e) => e.mediaTime), [1.5, 2.5]);
   signal.dispose();
 });
 
