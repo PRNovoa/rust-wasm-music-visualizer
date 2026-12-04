@@ -177,11 +177,12 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 12. **Entorno:** Rust 1.100.1 instalado con rustup (más `wasm32-unknown-unknown` y clippy) y Chromium de Playwright. `npm test` del host en verde (Rust 4, unit 13, Wasm ABI, e2e 8).
 13. **Skills (Paso 0):** `ub-mode` e `i-have-adhd` instaladas el 2026-12-04 en `~/.claude/skills/`, en los commits fijados. Las cabeceras están verificadas y las he leído enteras. Choques con este archivo, donde **manda este archivo**: `ub-mode` pide "push to the main line" (no: no hay push sin que yo lo pida), crapper/dryer/mutator (no se instalan sin preguntar; se usan `cargo test`/`cargo clippy`/`npm test`) y "Worktree Cleanup… reclaim the disk" (no se borra nada sin preguntarme). En `i-have-adhd`, cuando pida una explicación del Rust, va completa.
 14. **Interfaz (2026-12-04):** se diseña **después** de ver la criatura (paso 5b, entre el 5 y el 6). Sin "ventanita" ni panel lateral: el canvas ocupa toda la pantalla y el espacio del modelo es la interfaz. Los controles son **planetas 3D fijos a la cámara (HUD)**, a una profundidad fija, con un **botón 2D real encima** de cada uno (accesible con teclado y lector de pantalla). **Todas** las funciones actuales se conservan (transporte, pista, ajustes, info/ayuda/medidores/correspondencias/créditos) y llaman a lo mismo: solo cambia la forma. Seek: barra 2D fina abajo. El CSS del paso 4 es provisional.
+15. **Criatura (paso 5):** aprobada tal cual (tamaño, luz, estrellas). Recordatorio firme: **nada de ventana**; la página entera es el espacio del modelo (ver 14).
+16. **Idioma:** la interfaz se queda en **inglés** (como `audio.js` del host). **Futuro, fuera de A1/A2/A3:** traducción al español si da tiempo; no se planifica dentro de ninguna fase.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
-2. Idioma de la interfaz: inglés (como el `audio.js` del host) o español (exige copiar `audio.js`).
 
 ## Cómo trabajar conmigo
 
