@@ -1,0 +1,204 @@
+# CLAUDE.md — The Eternal (instrumento cinético)
+
+Este archivo vive en `src/visualizers/the-eternal/` y describe mi proyecto y las reglas de trabajo. Léelo entero antes de actuar.
+
+## Qué es esto
+
+Reto universitario "Hacer Visible el Sonido" (UDIT): un instrumento audiovisual en el que el audio local controla una escena 3D con prueba de profundidad. Cadena obligatoria:
+
+`audio local → Web Audio (analyser) → Rust/Wasm (mi kernel) → valores acotados → mi visualizador → Three.js/WebGL2`
+
+Trabajo en un **fork** del repo del profesor (`ruvebal/rust-wasm-music-visualizer`), en la carpeta `web-foundations/private/x1-vertical-slice`. El remoto `origin` es mi fork y `upstream` es el del profesor. Al final entrego por pull request.
+
+## Paso 0: instalar las skills (solo si faltan)
+
+Antes de nada, comprueba si existen `~/.claude/skills/ub-mode/SKILL.md` y `~/.claude/skills/i-have-adhd/SKILL.md`. Instala **solo las que falten**, a nivel de usuario (nunca dentro del repo, para que no se cuelen en `git status` ni en mi PR). Versiones fijadas a los commits que revisé:
+
+```sh
+mkdir -p ~/.claude/skills/ub-mode ~/.claude/skills/i-have-adhd
+curl -fsSL https://raw.githubusercontent.com/unclebob/ub-mode/3da62bf3fcfd2034de41f30d920d2739e566171f/SKILL.md \
+  -o ~/.claude/skills/ub-mode/SKILL.md
+curl -fsSL https://raw.githubusercontent.com/ayghri/i-have-adhd/08ef2113990e2578f5f3097763211f0d53dc0f87/skills/i-have-adhd/SKILL.md \
+  -o ~/.claude/skills/i-have-adhd/SKILL.md
+```
+
+Después, comprueba que cada archivo empieza por el bloque `---` con `name: ub-mode` / `name: i-have-adhd`. Si algo falla, dímelo y no insistas ni uses otra fuente.
+
+Las skills se cargan al **iniciar** la sesión, así que tras instalarlas dime: "Reinicia Claude Code y ejecuta `/ub-mode` y `/i-have-adhd`". No intentes ejecutarlas en la sesión en la que las instalas.
+
+Si una skill contradice este archivo, **manda este archivo**. En concreto:
+- `ub-mode` dice "push a la rama principal al final": **no**. Nunca hagas push ni abras PR sin que yo lo pida, y nunca trabajes en `main`.
+- `ub-mode` menciona herramientas externas (crapper, dryer, mutator): no las instales sin preguntarme. Aplica el principio con `cargo test`, `cargo clippy` y `npm test`.
+- `i-have-adhd` pide respuestas breves: cuando te pida que me expliques algo del Rust, explícalo completo (tengo que defenderlo oralmente).
+
+## Primer encargo: plan con preguntas, antes de escribir código
+
+La primera vez que trabajemos (y siempre que empiece una fase nueva, A1, A2 o A3) **no escribas ni crees nada todavía**. Haz esto en orden:
+
+1. **Investiga en solo lectura:** lee el host y mi carpeta (lista de archivos en el prompt de arranque), ejecuta `npm test` e inspecciona el GLB (huesos, animaciones, materiales, nº de mallas). Resúmelo en una tabla corta.
+2. **Pregúntame las decisiones de proyecto**, en grupos de hasta 4 preguntas, con 2-4 opciones cada una, tu recomendación primero y una línea de coste/riesgo por opción. Como mínimo, estas:
+   - Cómo se sirve y se construye mi `.wasm` sin tocar `package.json` ni `public/`.
+   - Cómo se elige mi punto de entrada en dev y en el build.
+   - Qué copiar del host y qué importar (por defecto: importar, copiar solo lo que cambie).
+   - Qué huesos o partes del modelo reaccionan a qué característica (graves, agudos, RMS), a la vista de lo que haya en el GLB.
+   - Qué funciones Rust escribir primero (envolvente, mapeos, muelle opcional).
+   - Cómo manejar la animación del modelo (mixer como base modulado por audio, o huesos directos).
+   - Cómo organizar commits y ramas (una por fase A1, A2, A3).
+   - Si algo del proyecto es ambiguo, pregúntalo en vez de elegir tú.
+3. **Presenta un plan por pasos** (pequeños y verificables) y espera mi OK explícito. No avances sin él.
+4. **Explica cada archivo antes de crearlo**, en tres líneas: **qué es**, **por qué hace falta** (qué requisito del reto cubre o qué problema evita) y **de dónde sale** (copia del host, o nuevo). Tabla sugerida:
+
+   | Archivo | Qué es | Por qué hace falta | Origen |
+   | --- | --- | --- | --- |
+
+   No crees un archivo cuyo porqué no sepas explicar. Cada archivo se crea solo después de que yo lo apruebe.
+5. **Después de crear cada archivo o módulo,** dime en dos frases qué hace y cómo se comprueba, para que pueda defenderlo oralmente.
+
+Cuando yo conteste las preguntas, **anota mis decisiones en la sección "Decisiones tomadas"** de este archivo (créala si no existe) y actualiza "Decisiones pendientes". Así quedan registradas para las siguientes sesiones y para mi `AI-USE.md`.
+
+## Concepto
+
+Una criatura estilizada y articulada ("The Eternal") que **respira, se balancea y ondula** con el sonido, flotando en un cosmos oscuro con estrellas.
+
+- Oyente: quien escucha música y quiere percibir su energía como un cuerpo vivo, no como un ecualizador.
+- Metáfora espacial: un ser que reposa en silencio y despierta con la música.
+
+### Tabla característica → propiedad → percepción (borrador, ajustar tras inspeccionar el GLB)
+
+| Característica (medida) | Propiedad visual (diseñada) | Percepción buscada |
+| --- | --- | --- |
+| Graves (bass) | Balanceo y respiración del cuerpo | Peso, presencia |
+| Agudos (high) | Ondulación de los tentáculos | Ligereza, vibración |
+| RMS | Intensidad: brillo o escala | Volumen, energía |
+| Silencio | Pose de reposo suave | Calma, el ser "duerme" |
+
+No llamar "beat" a la energía de una banda. Solo hay beat/onset si se implementa y valida una regla de detección.
+
+## Modelo 3D
+
+- "The Eternal - Stylized Animated model" de Meleagors, Sketchfab, licencia **CC Attribution** (hay que acreditar).
+- Usar el **GLB con textura de 1k (~8 MB)**. No añadir el de 4k. 37.3k triángulos, 16.6k vértices.
+- Ruta: `src/visualizers/the-eternal/assets/modelo3d.glb` (dentro de `assets/`, nombre `modelo3d`). Se importa con `import modelUrl from './assets/modelo3d.glb?url'`. Si el archivo real se llama distinto, confírmalo mirando la carpeta `assets/`.
+- Créditos visibles en la interfaz y en `CREDITS.md`: autor, enlace, licencia.
+- El clip animado del modelo NO se reproduce por su cuenta: el audio gobierna la criatura (ver reglas).
+
+## Estructura de esta carpeta
+
+```
+src/visualizers/the-eternal/
+├── CLAUDE.md            este archivo
+├── main.js              mi punto de entrada (copia adaptada del main.js del host)
+├── index.html           copia adaptada (main.js usa los ids de sus controles)
+├── the-eternal.js       mi createVisualizer (carga el GLB, escena, mapeos visuales)
+├── rust/                MI crate Rust (Cargo.toml + src/lib.rs, con tests)
+├── assets/              modelo3d.glb (el GLB de 1k)
+├── CREDITS.md
+├── AI-USE.md
+└── README.md            qué copié del host, por qué, cómo ejecutar y probar
+```
+
+## Regla principal: no tocar el host
+
+- **Todo mi código va en esta carpeta.** No edites archivos base del proyecto (`src/main.js`, `src/audio.js`, `src/features.js`, `src/rhythm.js`, `src/clocks.js`, `src/style.css`, `src/visualizers/tidal-orrery.js`, `rust/`, `index.html`, `package.json`, `vite.config.js`, `public/`, `test/`, `.github/`).
+- Si necesito cambiar algo del host: **cópialo aquí** y modifica la copia, ajustando las rutas de import.
+- Lo que no cambio se **importa** con rutas relativas (`../../audio.js`, `../../features.js`, `../../rhythm.js`, `../../clocks.js`, `../../style.css`), sin copiarlo.
+- Si algo parece exigir tocar un archivo fuera de esta carpeta, **para y pregúntame** antes.
+- Cada archivo copiado se anota en `README.md` con el motivo (es una pregunta posible en la defensa).
+
+## Contrato del visualizador (confirmado en la documentación del repo)
+
+```js
+export function createVisualizer({ scene, THREE, features, options }) {
+  // crea UN solo grupo raíz y lo añade a scene
+  return {
+    update({ values, time, motionTime, delta, reducedMotion }) {},
+    resize({ width, height, pixelRatio }) {},
+    dispose() {}, // idempotente: seguro llamarlo dos veces
+  };
+}
+```
+
+- `features`: rms, bass, mid, high en 0..1, más bpm y beatPulse. No mutarlo.
+- `time`: segundos de pista. `motionTime`: reloj de movimiento autoral. **Usar `motionTime` para el movimiento de reposo**, no `time` (que se para en pausa). `delta`: segundos por frame, acotado.
+- El host es dueño de: audio, `AudioContext`, bucle `requestAnimationFrame`, cámara, fondo, renderer, controles y transporte. **No** crear otro rAF, otro AudioContext, ni cambiar fondo o cámara.
+- `scene` es compartida: solo crear y retirar mi propio subárbol.
+- `dispose` libera geometrías, materiales, texturas, mixers y listeners propios una sola vez.
+
+## Reglas del Rust (mi kernel)
+
+El kernel del profesor usa funciones `extern "C"` con escalares `f32`, sin estado global y sin dependencias. Mantener ese estilo:
+
+- `#[unsafe(no_mangle)] pub extern "C" fn nombre(...) -> f32`.
+- Estado explícito: quien llama pasa el valor anterior.
+- Entradas NaN, infinito o fuera de rango se tratan como silencio. Salidas siempre finitas y acotadas.
+- Tiempo en **segundos**, no en frames: el mismo resultado a 30 y a 144 Hz.
+- Piezas previstas: `envelope(previous, input, delta, attack_s, release_s)` (sube rápido, baja despacio), mapeos acotados de la criatura y, opcionalmente, un muelle amortiguado para los tentáculos.
+- Silencio → reposo definido, sin saltos. Seek o reinicio → mi `main.js` reinicia también mis estados (como hace `clearHistory()` en el host).
+- Cada rango "Designed" se documenta en un comentario junto a la función.
+- Tests nativos obligatorios en el propio `lib.rs`: entradas hostiles, silencio, invariancia de frecuencia de refresco, sin sobreimpulso. Más un script de frontera Wasm propio (patrón de `test/wasm-boundary.mjs`).
+- Mi `main.js` carga **mi** `.wasm` y comprueba **mis** exports por nombre. Cómo se sirve y se construye mi `.wasm` es una decisión pendiente (ver abajo).
+
+## Reglas del 3D y la animación
+
+- Oclusión real por depth test; composición espacial propia: campo de estrellas instanciado con profundidad, niebla, iluminación.
+- El audio gobierna la criatura: usar el `AnimationMixer` solo como base y modular peso, velocidad o tiempo, o mover huesos directamente. Pausa, seek y reinicio deben dejar la pose reproducible.
+- El GLB se carga **de forma asíncrona**: `createVisualizer` devuelve el objeto enseguida y añade el modelo al cargar. Estado visible de "cargando" y de error. `dispose()` debe ser seguro aunque la carga no haya terminado.
+- Movimiento reducido: criatura casi quieta, luz y color responden al sonido, sin deriva de cámara ni ondulación fuerte.
+- Rendimiento: pixel ratio máximo 1.5 (ya lo impone el host). Presupuesto orientativo: p95 del intervalo de frame ≤33.3 ms a 1280×720. Fallback de rendimiento (menos estrellas, sin sombras, menor pixel ratio), automático y forzable. Crear geometría y materiales una sola vez, nunca por frame.
+
+## Accesibilidad y estados
+
+- Teclado, etiquetas, estado visible y errores legibles. Los controles y atajos del host (Espacio, L, M, flechas, R, ?) deben seguir funcionando en mi copia.
+- Si falla WebGL, Wasm, el audio o la carga del GLB, mostrar un mensaje claro. No dejar la consola con errores.
+
+## Pruebas (mínimo exigido)
+
+- Mapeo (Rust nativo y frontera Wasm).
+- Silencio.
+- Entrada inválida o caso de fallo (NaN, GLB que no carga).
+- La interacción más importante (transporte: play, pausa, seek, reinicio).
+- `dispose` doble y recursos liberados.
+
+Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundations/private/x1-vertical-slice`.
+
+## Decisiones tomadas (2026-12-04, fase A1)
+
+1. **Wasm:** script propio en mi carpeta que compila mi crate y copia el `.wasm` dentro de `the-eternal/`; `main.js` lo importa con `?url` de Vite. No se toca `package.json` ni `public/`.
+2. **Punto de entrada:** `vite.config.js` propio en mi carpeta (root = mi carpeta) para dev y build (`npx vite --config src/visualizers/the-eternal/vite.config.js`).
+3. **Copiar/importar:** copio `main.js` e `index.html`, y añado un CSS propio (estética alienígena, distinta del host) que se carga después de `../../style.css`. `audio.js`, `features.js`, `rhythm.js` y `clocks.js` se importan.
+4. **Ramas:** una por fase, encadenadas: `the-eternal-a1` → `the-eternal-a2` (desde a1) → `the-eternal-a3` (desde a2). Commits pequeños, uno por paso verificado.
+5. **Mapeo base:** graves → respiración y balanceo (Head_1..3 y raíz); agudos → ola en las cadenas `Tentacle.*`; RMS → brillo emisivo de ojos y `Sun`.
+6. **Animación:** antes de elegir, implementar 3-4 **presets** intercambiables en directo con un `<select>` nativo etiquetado y sin saltos al cambiar. Todos comparten la base (clip del autor lento + offsets de huesos) y son deterministas en pausa, seek y reinicio. Silencio → reposo; movimiento reducido → amplitud mínima. La tabla de presets va en pantalla o en el README. **Cuando elija uno, se borran los demás del código y se anota aquí cuál y por qué descarté el resto.**
+7. **Rust A1:** envolvente más mapeos, que **no** pueden ser simples estiramientos lineales como `aperture` o `core_scale`. Llevarán curvas no lineales (poca reacción con sonido suave y mucha con sonido fuerte) y una función de ola para los tentáculos con fase y distancia al cuerpo. El muelle se deja para A2. Antes de escribirlas, explicarme cada función en lenguaje sencillo y en qué se diferencia de las del profesor.
+8. **GLB:** renombrar `assets/mode3d.glb` → `assets/modelo3d.glb` (hecho) y versionarlo (8,9 MB).
+9. **PR:** destino `main` (del repo del profesor, desde mi fork). Sin push ni PR hasta que yo lo pida.
+10. **Presets:** aprobada la lista de 4 (Respiración, Ondulación, Pulso, Balanceo). Ninguno elegido todavía.
+11. **Rust A1:** aprobadas `envelope`, `shape`, `tentacle_wave` y `glow`. El plan de 8 pasos está aprobado.
+12. **Entorno:** Rust 1.100.1 instalado con rustup (más `wasm32-unknown-unknown` y clippy) y Chromium de Playwright. `npm test` del host en verde (Rust 4, unit 13, Wasm ABI, e2e 8).
+
+## Decisiones pendientes (no asumir, preguntarme)
+
+1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
+2. Paso 0 (skills `ub-mode` / `i-have-adhd`): no están instaladas.
+
+## Cómo trabajar conmigo
+
+- Idioma: comentarios y documentación en español; nombres técnicos en inglés.
+- Cambios pequeños y verificables. Tras cada paso, ejecuta los tests y cuéntame qué has comprobado.
+- **No hagas `git push` ni abras PR sin que yo lo pida.** Commits pequeños en mi rama de trabajo, nunca en `main`.
+- No inventes APIs del host: confírmalas leyendo el código.
+- Explícame el Rust (tipos, contrato acotado, test asociado) para que lo pueda defender oralmente en dos minutos.
+- Los números de línea de la guía del profesor pueden estar desfasados: confía en el código.
+
+## Declaración de uso de IA (AI-USE.md)
+
+Cada sugerencia tuya que yo **acepte, modifique o rechace** se registra en `AI-USE.md` con: herramienta, qué propusiste, qué decidí y cómo lo verifiqué. No vale "usé IA" a secas. No incluir credenciales, grabaciones privadas ni código de otras personas. No dar por buenas estadísticas de rendimiento ni citas sin verificarlas.
+
+## Defensa individual (dos minutos): lo que debo poder contar
+
+1. Qué experiencia quería crear (oyente, característica musical, metáfora espacial).
+2. Qué aportó Rust (función, tipos, contrato acotado, prueba).
+3. Quién gestiona interfaz, tiempo de audio y renderizado (archivos e interfaces concretos).
+4. Qué alternativa descarté (coste o riesgo): por ejemplo, textura 4k frente a 1k, o reproducir el clip del modelo frente a que lo gobierne el audio.
+5. Qué falla en un dispositivo débil y cuál es el respaldo.
+6. Qué sugerencia de IA modifiqué o rechacé, y cómo lo verifiqué.
