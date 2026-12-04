@@ -10,8 +10,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { AudioTransport } from '../../audio.js';
 import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
-// TEMPORAL (paso 4): la orrery del host sustituye a la criatura hasta el paso 5.
-import { createVisualizer } from '../tidal-orrery.js';
+import { createVisualizer } from './the-eternal.js';
+import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
 import fixtureUrl from '../../../public/audio/fixture-tone.wav?url';
 import thaisUrl from '../../../public/audio/thais_theme_owls_v2.mp3?url';
@@ -52,8 +52,14 @@ const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 40);
 
 /** Valores en silencio: lo que verá el visualizador antes de cargar el kernel o tras un seek. */
 function restValues() {
-  // TEMPORAL (paso 4): claves de la orrery. En el paso 5 pasan a ser las de la criatura.
-  return { aperture: 0.12, coreScale: 0.72, radiance: 0.2, assemblyTwist: 0, glow: 0.2 };
+  return { glow: 0.2 };
+}
+/** Estado de carga del GLB, visible en el escenario. Un error no bloquea la música. */
+function showModelStatus(state, message) {
+  const element = $('model-status');
+  element.textContent = message;
+  element.classList.toggle('error', state === 'error');
+  element.hidden = state === 'ready';
 }
 function clearHistory() { smoothed = silence(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
 const transport = new AudioTransport({
@@ -125,7 +131,7 @@ try {
   orbit.minPolarAngle = 0.35;
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
-  visualizer = createVisualizer({ scene, THREE, features, options: {} });
+  visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus } });
   centerCamera();
 } catch {
   fatalError = 'WebGL2 is unavailable. Try a browser with hardware acceleration, then reload.';
@@ -259,15 +265,8 @@ function animate(now) {
     }
     // El módulo solo recibe características envueltas (0..1) y valores Designed acotados.
     Object.assign(features, smoothed);
-    const glow = kernel.glow(features.rms, 0.1, 2);
-    // TEMPORAL (paso 4): adaptador para la orrery con mis curvas no lineales. Se borra en el paso 5.
-    values = {
-      aperture: 0.12 + 1.1 * kernel.shape(features.rms, 0.1, 2),
-      coreScale: 0.72 + 0.58 * kernel.shape(features.bass, 0.1, 2),
-      radiance: glow / 2,
-      assemblyTwist: 0.55 * kernel.shape(features.mid, 0.1, 2),
-      glow,
-    };
+    // RMS → brillo de ojos y Sun, con umbral 0,1 y curva cuadrática (Designed).
+    values = { glow: kernel.glow(features.rms, 0.1, 2) };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
   if ($('drift').checked && !$('motion').checked) {

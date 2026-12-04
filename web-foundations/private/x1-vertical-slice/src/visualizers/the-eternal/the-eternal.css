@@ -51,6 +51,10 @@ output { text-shadow: var(--glow-cyan); }
 kbd { color: var(--amber); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; }
 .model-credit a { color: var(--muted); }
 
+/* Estado de carga del modelo, centrado en el escenario. */
+.model-status { position: absolute; inset: 45% 15% auto; text-align: center; color: var(--muted); letter-spacing: 0.08em; pointer-events: none; }
+.model-status.error { color: var(--error); }
+
 /* Movimiento reducido: sin transiciones de brillo. */
 @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 @media (max-width: 720px) { .instrument { border-radius: 10px; } h1 { letter-spacing: 0.1em; } }
