@@ -8,58 +8,49 @@
     <title>Night Sanctuary — a forest that listens</title>
   </head>
   <body>
-    <main class="app-shell">
-      <header class="masthead">
-        <div><h1>Night Sanctuary</h1><p>Titania floats above the rock. The forest answers your music.</p></div>
-        <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help">How to play <kbd>?</kbd></button>
-      </header>
-      <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
-      <div class="instrument">
-        <section class="stage" aria-label="Night Sanctuary scene">
-          <canvas id="scene" tabindex="0" aria-label="3D night forest with Titania floating above a rock. Drag to look around, scroll to move closer." aria-describedby="mapping-note"></canvas>
-          <div class="stage-top"><span>Designed motion / computed sound</span><span id="fps-readout">Waiting for renderer</span></div>
-          <div class="stage-bottom"><span id="motion-note">Drag to look around. Scroll to move closer.</span><button id="stage-play" class="stage-play primary" type="button" disabled>Play</button><button id="view-reset" type="button">Center view</button></div>
-          <p id="render-error" role="alert" hidden></p>
-        </section>
-        <section class="controls" aria-labelledby="controls-heading">
-          <h2 id="controls-heading">Give the forest something to hear</h2>
-          <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
-          <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button><button id="walt" type="button">We All Lift Together</button></div></div>
-          <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
-          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
-          <div class="transport-row">
-            <button class="primary" id="play" type="button" disabled>Play</button>
-            <button id="mute" type="button" aria-pressed="false">Mute</button>
-            <button id="reset" type="button">Reset</button>
-          </div>
-          <label for="seek">Position <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output></label>
-          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
-          <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
-          <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
-          <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
-          <label for="intensity">Storm intensity <output id="intensity-output" for="intensity">1.00×</output></label>
-          <input id="intensity" type="range" min="0.25" max="1.5" step="0.05" value="1" />
-          <label for="smoothing">Response speed <output id="smoothing-output" for="smoothing">0.22 s</output></label>
-          <input id="smoothing" type="range" min="0.08" max="0.8" step="0.02" value="0.22" />
-          <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
-          <div class="toggle-row"><label for="quality-low">Low quality</label><input id="quality-low" type="checkbox" /></div>
-          <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
-        </section>
-      </div>
-      <section class="readings" aria-label="Computed audio features">
-        <div><label for="rms-meter">Energy <span>gates the strikes</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
-        <div><label for="bass-meter">Bass <span>strikes, lift, cloth, storm</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
-        <div><label for="mid-meter">Mids <span>warm glow, storm</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
-        <div><label for="high-meter">Highs <span>wake the fireflies</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
-        <div class="strikes-readout"><span>Strikes</span><output id="strikes-output" aria-live="off">0</output></div>
+    <main class="stage">
+      <canvas id="scene" tabindex="0" aria-label="3D night forest with Titania floating above a rock. She floats on the beat; the lights, fog and storm follow the music. Drag to look around." aria-describedby="mapping-note"></canvas>
+      <noscript><p class="noscript">This instrument needs JavaScript and WebGL2.</p></noscript>
+      <p id="render-error" role="alert" hidden></p>
+      <section id="hud" class="hud shown" aria-label="Player">
+        <h1>Night Sanctuary</h1>
+        <div class="hud-row">
+          <button class="play" id="play" type="button" disabled>Play</button>
+          <label class="sr-only" for="track">Song</label>
+          <select id="track">
+            <option value="thais">Thais Theme</option>
+            <option value="walt">We All Lift Together</option>
+            <option value="own" hidden>Your file</option>
+            <option value="fixture" hidden>Studio test tone</option>
+            <option value="load">Load your own…</option>
+          </select>
+          <button id="readings-toggle" class="bars" type="button" aria-pressed="false" aria-controls="readings" aria-label="Live audio readings" title="Live audio readings (B)"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></button>
+          <button id="info-toggle" class="info" type="button" aria-haspopup="dialog" aria-controls="info" aria-label="About, credits and shortcuts">i</button>
+        </div>
+        <label class="sr-only" for="progress">Position</label>
+        <input id="progress" type="range" min="0" max="1" step="0.1" value="0" disabled />
+        <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+        <input id="file" class="sr-only" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" tabindex="-1" aria-hidden="true" />
       </section>
-      <section id="help" class="help" hidden aria-labelledby="help-heading">
-        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
-        <p>Choose a track, then press Play. Each heavy low hit is a strike: the light under Titania flares and her cloth billows. Bass lifts her, the mids warm her glow, the highs wake the fireflies, and a sustained loud passage slowly gathers a storm of fog. Storm intensity scales that build; Response speed sets how quickly the scene settles. Reset pauses and rewinds the track, restores the controls and centres the view.</p>
-        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
-        <p>Focused form controls keep their native keys. Space activates a focused button. Reduce motion stills the bob, the fireflies and the cloth wave, and replaces strike flashes with a slow swell. Flashes never exceed three per second. You can still move the camera deliberately.</p>
+      <section id="readings" class="readings" aria-label="Live audio readings" hidden>
+        <h2>Computed in real time</h2>
+        <div><label for="rms-meter">Energy <span>RMS · gates strikes</span></label><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" for="rms-meter" aria-live="off">0%</output></div>
+        <div><label for="bass-meter">Bass <span>strikes, cloth, storm</span></label><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" for="bass-meter" aria-live="off">0%</output></div>
+        <div><label for="mid-meter">Mids <span>warm glow, storm</span></label><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" for="mid-meter" aria-live="off">0%</output></div>
+        <div><label for="high-meter">Highs <span>fireflies</span></label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" for="high-meter" aria-live="off">0%</output></div>
+        <div><label for="tension-meter">Storm <span>slow tension</span></label><meter id="tension-meter" min="0" max="1" value="0"></meter><output id="tension-output" for="tension-meter" aria-live="off">0%</output></div>
+        <dl class="readouts"><div><dt>Strikes</dt><dd><output id="strikes-output" aria-live="off">0</output></dd></div><div><dt>Tempo</dt><dd><output id="tempo-output" aria-live="off">—</output></dd></div></dl>
       </section>
-      <footer><p id="mapping-note">An artistic mapping, not an acoustic simulation. <a href="./architecture.html">See how it works</a></p><p>Titania Prime model by Annabel Colom (CC BY 4.0), design © Digital Extremes · Music: “Thais Theme · Owls” by Rubén Vega Balbás and Thais Vega Egido, rights cleared for this demo · Forest credits in <a href="./models/CREDITS.md">models/CREDITS.md</a></p></footer>
+      <dialog id="info" aria-labelledby="info-heading">
+        <h2 id="info-heading">Night Sanctuary</h2>
+        <p id="mapping-note">An artistic mapping, not an acoustic simulation. Titania floats on the beat: one slow rise and fall spans several beats and lands on the downbeat. Heavy low hits flash the light under her; the mids warm her glow; the highs wake the fireflies. A sustained loud passage gathers a storm: the fog thickens, the cloth billows, and at its peak blue lightning strikes far behind the trees. Flashes never exceed three per second. <a href="./architecture.html">See how it works</a></p>
+        <h3>Keys</h3>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Volume ±5%</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>B</kbd></dt><dd>Live readings</dd></div><div><dt><kbd>?</kbd></dt><dd>This panel</dd></div></dl>
+        <p>Your system's reduce-motion setting stills the float, the drift, the fireflies and the cloth wave, and turns flashes into slow swells. Audio stays on your device; nothing is uploaded.</p>
+        <h3>Credits</h3>
+        <p class="credits">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido, rights cleared for this demo · Titania Prime model by Annabel Colom (CC BY 4.0), design © Digital Extremes · “We All Lift Together” is the design reference and is not distributed · Forest credits in <a href="./models/CREDITS.md">models/CREDITS.md</a></p>
+        <form method="dialog"><button id="info-close" type="submit" autofocus>Close</button></form>
+      </dialog>
     </main>
     <script type="module" src="./src/main.js"></script>
   </body>

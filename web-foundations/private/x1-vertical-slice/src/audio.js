@@ -27,7 +27,7 @@ export class AudioTransport {
       this.generation++;
       this.pending = false;
       this.state = 'error';
-      this.message = 'Cannot decode this file. Choose another audio file or use the test tone.';
+      this.message = 'Cannot decode this file. Choose another audio file.';
       this.notify();
     });
     listen('seeking', () => this.onDiscontinuity());
@@ -137,7 +137,7 @@ export class AudioTransport {
     this.muted = false;
     this.audio.loop = false;
     this.state = this.audio.error ? 'error' : 'ready';
-    this.message = this.audio.error ? 'Choose another audio file or use the test tone.' : 'Reset. Press Play when ready.';
+    this.message = this.audio.error ? 'Choose another audio file.' : 'Reset. Press Play when ready.';
     this.applyGain();
     this.onDiscontinuity();
   }

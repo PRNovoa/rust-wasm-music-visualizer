@@ -5,11 +5,16 @@ import { patchCloth, clothUniforms } from './night/cloth.js';
 import { createFireflies } from './night/fireflies.js';
 import { createFogCards, createMoonbeam } from './night/atmosphere.js';
 import { layoutForest } from './night/forest.js';
+import { createLightning } from './night/lightning.js';
+import { createMist } from './night/mist.js';
 
 const SEED = 427;
 const HOVER = 0.5; // metres between the rock and her lowest point
 const BELOW_PELVIS = 0.8; // the posed mesh reaches this far under its origin (export_titania.py)
 const MOON_FROM = [-6, 14, -8];
+const SKY = '#05080f';
+const SKY_FLASH = '#1b2d66'; // the sky tint at full lightning
+const SKY_LIGHT = 0.35, SKY_LIGHT_FLASH = 2.2; // hemisphere intensity calm / at full lightning
 
 export function createVisualizer({ scene, THREE, features, options = {} }) {
   const { kernel, loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/' } = options;
@@ -19,11 +24,13 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   root.name = 'Night Sanctuary';
   scene.add(root);
   const previous = { fog: scene.fog, background: scene.background };
-  scene.fog = new THREE.FogExp2('#0a1020', 0.02);
-  scene.background = new THREE.Color('#05080f');
+  scene.fog = new THREE.FogExp2('#0b1622', 0.035);
+  scene.background = new THREE.Color(SKY);
+  const sky = [new THREE.Color(SKY), new THREE.Color(SKY_FLASH)];
 
   // ---------- lights
-  root.add(new THREE.HemisphereLight('#3a4a78', '#0b0f0a', 0.35));
+  const skyLight = new THREE.HemisphereLight('#3a4a78', '#0b0f0a', SKY_LIGHT);
+  root.add(skyLight);
   const moon = new THREE.DirectionalLight('#9fb8ff', 0.8);
   moon.position.set(...MOON_FROM);
   // Moonlight is the only shadow caster: Titania onto the rock and ground (the clearing).
@@ -46,14 +53,16 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
 
   // ---------- procedural layers: these render even if the models never arrive
   const fireflies = createFireflies(THREE, { kernel, seed: SEED });
-  const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights];
+  const lightning = createLightning(THREE);
+  const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights, lightning.fogLight];
   const fog = createFogCards(THREE, { lights, seed: SEED });
+  const mist = createMist(THREE);
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
-  root.add(fireflies.mesh, fog.mesh, beam.mesh);
+  root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects);
 
   // ---------- models
   const cloth = clothUniforms();
-  let titania = null, titaniaMaterials = [];
+  let titania = null, titaniaMaterials = [], pose = null;
   let disposed = false;
   const baseY = () => rockTop + HOVER + BELOW_PELVIS;
   const files = { forest: `${modelBase}forest.glb`, titania: `${modelBase}titania-${quality === 'low' ? '1k' : '2k'}.glb` };
@@ -75,6 +84,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     if (figure.value?.scene) {
       titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
       titania.position.y = baseY();
+      pose = titania.rotation.clone(); // tilt and sway are added to the exported pose
       titania.traverse((o) => { if (o.isMesh) { o.castShadow = true; titaniaMaterials.push(...[o.material].flat()); } });
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
@@ -88,9 +98,10 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   ready.catch(() => {}); // the host reads the rejection; never leave it unhandled
 
   // Rust's tier values (rust/src/quality.rs): counts and the shadow map size.
-  function setQuality({ fireflies: flies, fogCards, shadowSize }) {
+  function setQuality({ fireflies: flies, fogCards, shadowSize, mist: showMist }) {
     fireflies.setCount(flies);
     fog.setCount(fogCards);
+    mist.mesh.visible = Boolean(showMist);
     if (moon.shadow.mapSize.x !== shadowSize) {
       moon.shadow.mapSize.set(shadowSize, shadowSize);
       moon.shadow.map?.dispose(); // the renderer re-creates it at the new size
@@ -101,20 +112,25 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   return {
     ready,
     lights,
-    update({ values, time, reducedMotion }) {
+    // fogScale: Rust's loading reveal (rust/src/quality.rs), 1 once the scene is revealed.
+    update({ values, time, reducedMotion, fogScale = 1 }) {
       if (disposed) return;
       const t = Number.isFinite(time) ? time : 0;
       if (titania) {
         titania.position.y = baseY() + values.hover;
+        titania.rotation.set(pose.x + values.tilt, pose.y, pose.z + values.sway);
         for (const m of titaniaMaterials) if ('emissiveIntensity' in m) m.emissiveIntensity = values.emissive;
       }
       cloth.uTime.value = t;
       cloth.uCloth.value = values.cloth;
-      cloth.uStrike.value = values.strike;
       cloth.uWind.value = values.tension;
       cloth.uReduced.value = reducedMotion ? 1 : 0;
       glow.intensity = values.strikeLight; // Rust already swapped the flash for a swell if reduced
-      scene.fog.density = values.fogDensity;
+      scene.fog.density = values.fogDensity * fogScale;
+      scene.background.lerpColors(sky[0], sky[1], values.lightning);
+      lightning.update(values.lightning);
+      skyLight.intensity = SKY_LIGHT + SKY_LIGHT_FLASH * values.lightning;
+      mist.update({ values });
       beam.update({ values });
       fireflies.update({ time: t, fireflies: values.fireflies, tension: values.tension, reducedMotion });
       fog.update({ time: t, values, reducedMotion });

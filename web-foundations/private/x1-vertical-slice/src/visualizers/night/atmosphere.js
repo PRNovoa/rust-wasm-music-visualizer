@@ -1,8 +1,21 @@
-// Fog cards and the moonbeam: cheap additive layers instead of volumetric fog.
+// Fog cards and the moonbeam: cheap additive layers instead of volumetric fog. The cards
+// are blue-teal; nearby lights (the glow under Titania, fireflies, lightning) warm or cool them.
 import { CAMERA_XZ, random } from './random.js';
 
 // Cards allocated once; Rust's tier (rust/src/quality.rs) picks how many draw.
-export const FOG_CARD_MAX = 24;
+export const FOG_CARD_MAX = 36;
+// No card may stand between Titania (at the origin) and any camera the drift and the nudge
+// can reach: a wedge around the camera's azimuth, out to beyond the farthest camera.
+const KEEP_OUT = { azimuth: 0.75, radius: 9.5 }; // rust/src/camera.rs: drift 0.21 + nudge 0.5 rad, distance <= 9 m
+
+/** True if a card of `width` centred at (x, z) would cover Titania from some camera. */
+export function inKeepOut(x, z, width) {
+  const radius = Math.hypot(x, z);
+  if (radius > KEEP_OUT.radius) return false;
+  const camera = Math.atan2(CAMERA_XZ[0], CAMERA_XZ[1]);
+  const apart = Math.abs(((Math.atan2(x, z) - camera + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  return apart < KEEP_OUT.azimuth + Math.atan2(width / 2, radius);
+}
 
 const FOG_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -50,7 +63,7 @@ export function createFogCards(THREE, { lights, seed = 427 }) {
   const next = random(seed + 1);
   const max = FOG_CARD_MAX;
   const uniforms = {
-    uTime: { value: 0 }, uDensity: { value: 0 }, uGlow: { value: 0 }, uFogColor: { value: new THREE.Color('#6f86b8') },
+    uTime: { value: 0 }, uDensity: { value: 0 }, uGlow: { value: 0 }, uFogColor: { value: new THREE.Color('#5f8fa8') },
     uLightPos: { value: lights.map(() => new THREE.Vector3()) },
     uLightColor: { value: lights.map(() => new THREE.Color()) },
     uLightIntensity: { value: lights.map(() => 0) },
@@ -63,10 +76,11 @@ export function createFogCards(THREE, { lights, seed = 427 }) {
   mesh.frustumCulled = false; // the shader moves vertices; the CPU bounds are wrong
   const matrix = new THREE.Matrix4();
   for (let i = 0; i < max;) {
-    const angle = next() * Math.PI * 2, radius = 1.5 + next() * 12;
+    // Squared draw: more cards in the middle distance (3-9 m) than at the rim.
+    const angle = next() * Math.PI * 2, radius = 2.5 + 11 * next() ** 1.6;
     const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius;
-    const width = 3 + next() * 4, height = 0.8 + next() * 0.8, y = 0.15 + next() * 0.85;
-    if (Math.hypot(x - CAMERA_XZ[0], z - CAMERA_XZ[1]) < 2.5) continue;
+    const width = 3 + next() * 4, height = 0.8 + next() * 1.0, y = 0.15 + next() * 0.95;
+    if (Math.hypot(x - CAMERA_XZ[0], z - CAMERA_XZ[1]) < 2.5 || inKeepOut(x, z, width)) continue;
     mesh.setMatrixAt(i++, matrix.makeScale(width, height, 1).setPosition(x, y, z));
   }
 

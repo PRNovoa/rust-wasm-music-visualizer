@@ -166,3 +166,64 @@ export const SCENARIOS = [
     },
   },
 ];
+
+// Songs with a known tempo and downbeat, for the beat float (tools/offline/float-sync.mjs).
+// Kicks on every beat, the first of each bar louder; a choir pad underneath. `beats` and
+// `downbeats` are the true times.
+function beats(out, { bpm, from, to, accent = 0.9, other = 0.55, pattern = [0, 1, 2, 3] }) {
+  const beat = 60 / bpm;
+  const all = [], downbeats = [];
+  for (let bar = 0; from + bar * 4 * beat < to - 0.4; bar++) {
+    const start = from + bar * 4 * beat;
+    downbeats.push(start);
+    for (let n = 0; n < 4; n++) all.push(start + n * beat);
+    for (const position of pattern) {
+      const at = start + position * beat;
+      if (at < to - 0.4) kick(out, at, position === 0 ? accent : other);
+    }
+  }
+  return { beats: all.filter((t) => t < to - 0.4), downbeats };
+}
+
+const tempoSong = (samples, { beats: all, downbeats }) => ({ samples, sampleRate: RATE, beats: all, downbeats });
+
+export const TEMPO_SONGS = [
+  ...[70, 96, 120, 140, 174].map((bpm) => ({
+    name: `${bpm} BPM, accented downbeats`,
+    bpm,
+    build() {
+      const out = track(60);
+      pads(out, { bass: 0, choir: 0.1 });
+      return tempoSong(out, beats(out, { bpm, from: 0.5, to: 60 }));
+    },
+  })),
+  {
+    name: 'tempo change 120 to 96 BPM at 20 s',
+    bpm: 96,
+    build() {
+      const out = track(64);
+      pads(out, { bass: 0, choir: 0.1 });
+      const a = beats(out, { bpm: 120, from: 0.5, to: 20 });
+      const b = beats(out, { bpm: 96, from: 20, to: 64 });
+      return tempoSong(out, { beats: [...a.beats, ...b.beats], downbeats: [...a.downbeats, ...b.downbeats] });
+    },
+  },
+  {
+    name: 'syncopated 100 BPM (kicks on 1, 2.5, 3, 4)',
+    bpm: 100,
+    build() {
+      const out = track(60);
+      pads(out, { bass: 0, choir: 0.1 });
+      return tempoSong(out, beats(out, { bpm: 100, from: 0.5, to: 60, pattern: [0, 1.5, 2, 3] }));
+    },
+  },
+  {
+    name: 'beatless 10 s intro, then 110 BPM',
+    bpm: 110,
+    build() {
+      const out = track(60);
+      pads(out, { bass: 0.2, choir: 0.12 });
+      return tempoSong(out, beats(out, { bpm: 110, from: 10, to: 60 }));
+    },
+  },
+];

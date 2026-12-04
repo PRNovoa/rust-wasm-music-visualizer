@@ -1,32 +1,49 @@
-// The composed shot and how far the viewer may orbit away from it. No audio-driven camera:
-// the music moves the scene, never the lens.
-export const SHOT = { position: [-2.6, 2.4, 7.2], target: [0, 1.9, 0] };
-const NARROW = { aspect: 0.9, pullBack: 1.35 }; // portrait screens step back to fit Titania
-const AZIMUTH_RANGE = 0.9; // radians either side of the composed view
+// The camera: Rust (rust/src/camera.rs) computes the drifting composed shot and eases the
+// viewer's nudge back on release. This file forwards pointer and wheel input and copies the
+// position and target into the Three.js camera. The music never moves the lens.
+export const CAMERA_EXPORTS = ['camera_new', 'camera_free', 'camera_step'];
+const RADIANS_PER_PX = 0.005;
+const METRES_PER_WHEEL = 0.004; // per wheel delta unit (pixels)
+const WHEEL_HOLD_MS = 400; // a wheel turn counts as held this long, so the spring waits
 
-export function createCameraRig(THREE, OrbitControls, camera, canvas) {
-  const target = new THREE.Vector3(...SHOT.target);
-  const offset = new THREE.Vector3(...SHOT.position).sub(target);
-  const azimuth = Math.atan2(offset.x, offset.z);
-  const orbit = new OrbitControls(camera, canvas);
-  Object.assign(orbit, {
-    enablePan: false,
-    enableDamping: false, // deliberate input stops immediately; no frame-based inertia
-    minDistance: 5,
-    maxDistance: 11,
-    minPolarAngle: 0.9,
-    // The plan said 1.45, but the composed shot sits at 1.506 rad (nearly level with her);
-    // 1.52 keeps that shot reachable while still stopping the view going under the ground.
-    maxPolarAngle: 1.52,
-    minAzimuthAngle: azimuth - AZIMUTH_RANGE,
-    maxAzimuthAngle: azimuth + AZIMUTH_RANGE,
+export function createCameraRig(kernel, camera, canvas, listen) {
+  let pointer = kernel.camera_new();
+  const nudge = [0, 0, 0];
+  let dragging = null, wheelUntil = 0;
+  listen(canvas, 'pointerdown', (event) => {
+    dragging = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    canvas.setPointerCapture?.(event.pointerId);
   });
+  listen(canvas, 'pointermove', (event) => {
+    if (dragging?.id !== event.pointerId) return;
+    // Drag right: look from further right (azimuth up); drag up: look from higher (polar down).
+    nudge[0] -= (event.clientX - dragging.x) * RADIANS_PER_PX;
+    nudge[1] -= (event.clientY - dragging.y) * RADIANS_PER_PX;
+    dragging.x = event.clientX; dragging.y = event.clientY;
+  });
+  const release = (event) => { if (dragging?.id === event.pointerId) dragging = null; };
+  listen(canvas, 'pointerup', release);
+  listen(canvas, 'pointercancel', release);
+  listen(canvas, 'wheel', (event) => {
+    event.preventDefault();
+    nudge[2] += event.deltaY * METRES_PER_WHEEL;
+    wheelUntil = performance.now() + WHEEL_HOLD_MS;
+  }, { passive: false });
 
-  function center() {
-    const scale = camera.aspect < NARROW.aspect ? NARROW.pullBack : 1;
-    camera.position.copy(target).addScaledVector(offset, scale);
-    orbit.target.copy(target);
-    orbit.update();
-  }
-  return { orbit, center, dispose: () => orbit.dispose() };
+  return {
+    /** One frame: media time drives the drift, `delta` the ease-back; `aspect` is the drawn band. */
+    step({ time, delta, reducedMotion, aspect }) {
+      if (!pointer) return;
+      const held = dragging !== null || performance.now() < wheelUntil;
+      const at = kernel.camera_step(pointer, time, delta, nudge[0], nudge[1], nudge[2], held ? 1 : 0, reducedMotion ? 1 : 0, aspect);
+      const [x, y, z, tx, ty, tz] = new Float32Array(kernel.memory.buffer, at, 6);
+      nudge.fill(0);
+      camera.position.set(x, y, z);
+      camera.lookAt(tx, ty, tz);
+    },
+    dispose() {
+      if (pointer) kernel.camera_free(pointer);
+      pointer = 0;
+    },
+  };
 }

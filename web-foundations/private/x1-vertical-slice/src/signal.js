@@ -1,9 +1,11 @@
 // Thin wrapper over the Rust `Signal`: exposes its analyser buffers in Wasm memory and reads
 // one output array per frame. All signal maths and state live in Rust (rust/src/lib.rs).
 export const SIGNAL_EXPORTS = ['memory', 'signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset'];
-// Mirrors OUTPUT in rust/src/lib.rs.
-const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'lift', 'glow', 'fireflies', 'fogDensity', 'strike',
-  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped'];
+// Mirrors OUTPUT in rust/src/signal.rs.
+const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
+  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
+  'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
+  'lightning', 'mistDrift', 'mistOpacity'];
 const WAVEFORM_LEN = 2048;
 const SPECTRUM_LEN = 1024;
 const EVENT_LIMIT = 64;

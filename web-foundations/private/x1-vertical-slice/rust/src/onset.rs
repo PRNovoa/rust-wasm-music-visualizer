@@ -52,9 +52,13 @@ pub const ONSET_LOCKOUT: f32 = 0.1;
 /// kick never drops into a gap, so it still has to beat the full ratio; a fast click track
 /// (8/s) leaves the last peak at ~60% and a burst seen a little weaker than the last no
 /// longer misses. Swept with the benchmark (unchanged: no new false triggers) and 8/s clicks;
-/// a two-frame gap would also catch attacks that straddle frames, but lets snares fire.
+/// an unguarded two-frame gap also catches split attacks, but lets snares fire.
 pub const GAP: f32 = 0.075;
 pub const GAP_RATIO: f32 = 0.95;
+/// A split FFT attack may keep its gap for 50 ms, while rising and bass-dominant.
+pub const GAP_ATTACK: f32 = 0.05;
+/// Broadband snares must not inherit the extended gap.
+pub const GAP_BASS_RMS: f32 = 0.25;
 
 /// The recent peak the onset rule compares against, scaled down after a gap so that
 /// `onset`'s `ONSET_PEAK_RATIO` becomes `GAP_RATIO`. Output 0..1.

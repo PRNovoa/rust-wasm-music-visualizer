@@ -46,20 +46,24 @@ test('silence decays everything to rest', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 5, at: () => loud });
   const ten = run(signal, { from: 5, seconds: 10, at: () => silent });
-  assert.ok(ten.cloth - 0.25 * ten.tension < 0.01, JSON.stringify(ten));
+  assert.ok(ten.cloth - 0.45 * ten.tension < 0.01, JSON.stringify(ten)); // CLOTH_TENSION
   const twenty = run(signal, { from: 15, seconds: 10, at: () => silent });
   assert.ok(twenty.cloth < 0.01 && twenty.strike < 1e-3, JSON.stringify(twenty));
   signal.dispose();
 });
 
-test('reset clears every envelope, the detector and the events', () => {
+// The float (hover, tilt, sway, floatPhase) survives a reset on purpose: Titania glides on.
+const withoutFloat = ({ hover, tilt, sway, floatPhase, ...rest }) => rest;
+test('reset clears every envelope, the detector and the events, but not the float', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 3, at: clicks(2) });
   assert.ok(signal.events.length > 0);
   signal.reset();
   assert.equal(signal.events.length, 0);
   const fresh = createSignal(exports);
-  assert.deepEqual(step(signal, quiet, 0), step(fresh, quiet, 0));
+  const [after, first] = [step(signal, quiet, 0), step(fresh, quiet, 0)];
+  assert.deepEqual(withoutFloat(after), withoutFloat(first));
+  assert.notEqual(after.floatPhase, first.floatPhase, 'the float keeps its phase');
   signal.dispose(); fresh.dispose();
 });
 
