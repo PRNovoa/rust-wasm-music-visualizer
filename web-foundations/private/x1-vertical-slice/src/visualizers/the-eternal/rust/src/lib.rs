@@ -31,6 +31,20 @@ fn time_constant(seconds: f32, fallback: f32) -> f32 {
     if seconds.is_finite() { seconds.clamp(0.01, 2.0) } else { fallback }
 }
 
+/// Curva de respuesta no lineal (Designed, salida 0..1).
+/// Por debajo de `knee` (umbral, 0..0,9) no responde; por encima crece como potencia `gamma` (1..4).
+/// Efecto: sonido suave mueve poco, sonido fuerte mueve mucho. Sin saltos en el umbral.
+#[unsafe(no_mangle)]
+pub extern "C" fn shape(x: f32, knee: f32, gamma: f32) -> f32 {
+    let x = unit(x);
+    let knee = if knee.is_finite() { knee.clamp(0.0, 0.9) } else { 0.1 };
+    let gamma = if gamma.is_finite() { gamma.clamp(1.0, 4.0) } else { 2.0 };
+    if x <= knee {
+        return 0.0;
+    }
+    unit(((x - knee) / (1.0 - knee)).powf(gamma))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -90,5 +104,42 @@ mod tests {
             assert!(next <= prev && next >= 0.1);
             prev = next;
         }
+    }
+
+    #[test]
+    fn shape_hostile_inputs_stay_in_unit_range() {
+        for x in HOSTILE { for k in HOSTILE { for g in HOSTILE {
+            let v = shape(x, k, g);
+            assert!((0.0..=1.0).contains(&v), "shape({x},{k},{g}) = {v}");
+        }}}
+    }
+
+    #[test]
+    fn shape_is_silent_below_knee_and_full_at_top() {
+        assert_eq!(shape(0.0, 0.1, 2.0), 0.0);
+        assert_eq!(shape(0.1, 0.1, 2.0), 0.0);
+        assert_eq!(shape(f32::NAN, 0.1, 2.0), 0.0);
+        assert_eq!(shape(1.0, 0.1, 2.0), 1.0);
+        assert!(shape(0.1001, 0.1, 2.0) < 1e-3, "sin salto en el umbral");
+    }
+
+    #[test]
+    fn shape_reacts_little_to_soft_and_a_lot_to_loud() {
+        let step = 0.1;
+        let soft = shape(0.3, 0.1, 2.0) - shape(0.2, 0.1, 2.0);
+        let loud = shape(1.0, 0.1, 2.0) - shape(0.9, 0.1, 2.0);
+        assert!(soft < step && loud > step, "soft {soft} loud {loud}");
+        assert!(loud > 3.0 * soft);
+    }
+
+    #[test]
+    fn shape_is_monotonic() {
+        let mut prev = 0.0;
+        for i in 0..=100 {
+            let v = shape(i as f32 / 100.0, 0.15, 2.5);
+            assert!(v >= prev);
+            prev = v;
+        }
+        assert_eq!(prev, 1.0, "debe recorrer todo el rango");
     }
 }
