@@ -6,13 +6,14 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { AudioTransport } from './audio.js';
 import { createSignal, SIGNAL_EXPORTS } from './signal.js';
+import { createQuality, createRenderer, QUALITY_EXPORTS } from './render.js';
 import { createVisualizer } from './visualizers/night-sanctuary.js';
 import { createCameraRig } from './camera.js';
 import { $, renderTransport, resetSliders, settings, wireControls } from './controls.js';
 import './style.css';
 
 const BASE = import.meta.env.BASE_URL;
-const KERNEL_EXPORTS = [...SIGNAL_EXPORTS, 'swarm_new', 'swarm_step', 'swarm_free'];
+const KERNEL_EXPORTS = [...SIGNAL_EXPORTS, ...QUALITY_EXPORTS, 'swarm_new', 'swarm_step', 'swarm_free'];
 const FLASH_LOG = 32;
 const canvas = $('scene');
 const events = new AbortController();
@@ -20,7 +21,8 @@ const listen = (target, type, callback) => target.addEventListener(type, callbac
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
 
-let kernel, signal, renderer, rig, visualizer, fatalError, frameId;
+let kernel, signal, quality, renderer, rig, visualizer, fatalError, frameId;
+let manualQuality = -1, qualityNote = ''; // -1 automatic, 0 force high, 1 force low
 let gpu = '', software = false;
 let modelState = 'waiting for kernel', modelError = '';
 let disposed = false, contextLost = false;
@@ -40,7 +42,7 @@ function clearHistory() {
 const transport = new AudioTransport({ fixtureUrl: `${BASE}audio/fixture-tone.wav`, onChange: showTransport, onDiscontinuity: clearHistory });
 
 function showTransport() {
-  const status = fatalError || (!kernel ? 'Loading Rust/Wasm…' : [transport.message, modelError].filter(Boolean).join(' · '));
+  const status = fatalError || (!kernel ? 'Loading Rust/Wasm…' : [transport.message, modelError, qualityNote].filter(Boolean).join(' · '));
   renderTransport(transport, {
     status,
     error: Boolean(fatalError) || transport.state === 'error',
@@ -52,23 +54,18 @@ function resize() {
   if (!renderer || disposed) return;
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return;
-  const pixelRatio = Math.min(devicePixelRatio, 1.5);
-  renderer.setPixelRatio(pixelRatio);
-  renderer.setSize(width, height, false);
+  renderer.setSize(width, height);
   const narrowChanged = (camera.aspect < 0.9) !== (width / height < 0.9);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   if (narrowChanged) rig?.center();
-  visualizer?.resize({ width, height, pixelRatio });
+  visualizer?.resize({ width, height, pixelRatio: renderer.renderer.getPixelRatio() });
 }
 
 try {
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer = createRenderer({ canvas, scene, camera, THREE });
   $('fps-readout').textContent = 'WebGL2 ready';
-  gpu = gpuName(renderer.getContext());
+  gpu = gpuName(renderer.renderer.getContext());
   software = /swiftshader|llvmpipe|softpipe|software/i.test(gpu);
   rig = createCameraRig(THREE, OrbitControls, camera, canvas);
   rig.center();
@@ -99,7 +96,22 @@ function motionChanged() {
   $('motion-note').textContent = $('motion').checked ? 'Still scene. Sound changes the light.' : 'Drag to look around. Scroll to move closer.';
   if ($('motion').checked) rig?.center();
 }
+// Copy Rust's tier into the renderer and the visualizer, and keep the checkbox in step.
+function applyQuality(tier) {
+  if (renderer.setQuality(tier)) {
+    visualizer?.setQuality(tier);
+    $('quality-low').checked = !tier.high;
+  }
+  const note = tier.announce ? 'Low-quality mode for smoother playback' : '';
+  if (note !== qualityNote) { qualityNote = note; showTransport(); }
+}
+const stepQuality = (interval) => quality.step({
+  interval, playing: transport.playing, width: innerWidth, pixelRatio: devicePixelRatio, manual: manualQuality,
+});
+listen($('quality-low'), 'change', () => { manualQuality = $('quality-low').checked ? 1 : 0; });
+
 function reset() {
+  manualQuality = -1;
   transport.reset();
   resetSliders();
   $('motion').checked = motionPreference.matches;
@@ -120,6 +132,7 @@ async function loadKernel() {
     for (const name of KERNEL_EXPORTS) if (!(name in instance.exports)) throw Error(`Missing kernel export: ${name}`);
     kernel = instance.exports;
     signal = createSignal(kernel);
+    quality = createQuality(kernel);
     if (renderer) startScene();
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run npm run build, serve over HTTP, and reload.`;
@@ -136,10 +149,12 @@ function gpuName(gl) {
 
 function startScene() {
   const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(`${BASE}draco/`));
+  const tier = stepQuality(0); // decides the starting tier (narrow screens start low)
   visualizer = createVisualizer({
     scene, THREE, features: null,
-    options: { kernel, models: !software, loadModel: (url) => loader.loadAsync(url), quality: 'high', modelBase: `${BASE}models/` },
+    options: { kernel, models: !software, loadModel: (url) => loader.loadAsync(url), quality: tier.high ? 'high' : 'low', modelBase: `${BASE}models/` },
   });
+  applyQuality(tier);
   modelState = software ? 'skipped' : 'loading';
   if (software) modelError = 'No graphics card in use: showing a lighter scene without the forest and Titania.';
   visualizer.ready.then(
@@ -154,6 +169,7 @@ function animate(now) {
   const delta = (now - lastFrame) / 1000; // raw: Rust caps it at 0.1 s
   lastFrame = now;
   if (document.hidden || contextLost || !signal) return;
+  if (renderer) applyQuality(stepQuality(delta));
   const time = transport.audio.currentTime || 0;
   const { storm, release, reducedMotion } = settings();
   // Paused means frozen: the signal only advances while audio plays (or once after a reset).
@@ -167,7 +183,7 @@ function animate(now) {
     if (values.flash) { flashTimes.push(time); if (flashTimes.length > FLASH_LOG) flashTimes.shift(); }
   }
   visualizer?.update({ values, time, delta, reducedMotion });
-  if (renderer) renderer.render(scene, camera);
+  renderer?.render();
   frameCount++;
   if (now - fpsStart >= 1000) {
     fps = Math.round(frameCount * 1000 / (now - fpsStart));
@@ -193,6 +209,7 @@ function dispose() {
   rig?.dispose();
   visualizer?.dispose();
   signal?.dispose();
+  quality?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.orreryTest;
@@ -219,10 +236,10 @@ if (new URLSearchParams(location.search).has('test')) {
     features: { ...(values?.features ?? { rms: 0, bass: 0, mid: 0, high: 0 }) },
     values: values && Object.fromEntries(Object.entries(values).filter(([key]) => key !== 'features')),
     onsets: values?.onsets ?? 0, events: signal?.events.map((e) => e.mediaTime) ?? [], flashTimes: [...flashTimes],
-    quality: 'high', modelState, sceneHash: sceneHash(), gpu, software,
+    quality: renderer?.quality, composer: renderer?.composer, renderedFrames: renderer?.info.frames, modelState, sceneHash: sceneHash(), gpu, software,
     outputLatency: transport.context?.outputLatency ?? null, baseLatency: transport.context?.baseLatency ?? null,
     reducedMotion: $('motion').checked, camera: camera.position.toArray(),
-    drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
+    drawCalls: renderer?.info.drawCalls, geometries: renderer?.info.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
   });
 }

@@ -2,8 +2,8 @@
 // from Rust: the host passes the Signal's values, and the firefly swarm runs in the kernel
 // (options.kernel). This module only applies them to Three.js objects. No audio or DOM here.
 import { patchCloth, clothUniforms } from './night/cloth.js';
-import { createFireflies, FIREFLY_COUNT } from './night/fireflies.js';
-import { createFogCards, createMoonbeam, FOG_CARD_COUNT } from './night/atmosphere.js';
+import { createFireflies } from './night/fireflies.js';
+import { createFogCards, createMoonbeam } from './night/atmosphere.js';
 import { layoutForest } from './night/forest.js';
 
 const SEED = 427;
@@ -26,7 +26,18 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   root.add(new THREE.HemisphereLight('#3a4a78', '#0b0f0a', 0.35));
   const moon = new THREE.DirectionalLight('#9fb8ff', 0.8);
   moon.position.set(...MOON_FROM);
+  // Moonlight is the only shadow caster: Titania onto the rock and ground (the clearing).
+  moon.castShadow = true;
+  Object.assign(moon.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 40 });
+  moon.shadow.bias = -0.0005;
   root.add(moon, moon.target);
+  // The moon is behind her as the camera sees her: a narrow cool fill from the camera side
+  // lights Titania and the rock only (Designed; without it she reads as a silhouette).
+  const fill = new THREE.SpotLight('#b8c8ff', 120, 14, 0.26, 0.6, 2);
+  fill.name = 'TitaniaFill';
+  fill.position.set(-2.2, 3.4, 6.2);
+  fill.target.position.set(0, 2.1, 0);
+  root.add(fill, fill.target);
   let rockTop = 0.55;
   const glow = new THREE.PointLight('#ffc27a', 0, 8, 1.5);
   glow.name = 'StrikeGlow';
@@ -56,13 +67,15 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     }
     if (forest.value?.scene) {
       ({ rockTop } = layoutForest(THREE, forest.value.scene));
+      // Instanced trees (most of the triangles) skip shadows: they cost the Intel GPU its 30 fps.
+      forest.value.scene.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true; });
       glow.position.y = rockTop + 0.3;
       root.add(forest.value.scene);
     }
     if (figure.value?.scene) {
       titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
       titania.position.y = baseY();
-      titania.traverse((o) => { if (o.isMesh) titaniaMaterials.push(...[o.material].flat()); });
+      titania.traverse((o) => { if (o.isMesh) { o.castShadow = true; titaniaMaterials.push(...[o.material].flat()); } });
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
@@ -74,12 +87,16 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   });
   ready.catch(() => {}); // the host reads the rejection; never leave it unhandled
 
-  function setQuality(q) {
-    const tier = q === 'low' ? 'low' : 'high';
-    fireflies.setCount(FIREFLY_COUNT[tier]);
-    fog.setCount(FOG_CARD_COUNT[tier]);
+  // Rust's tier values (rust/src/quality.rs): counts and the shadow map size.
+  function setQuality({ fireflies: flies, fogCards, shadowSize }) {
+    fireflies.setCount(flies);
+    fog.setCount(fogCards);
+    if (moon.shadow.mapSize.x !== shadowSize) {
+      moon.shadow.mapSize.set(shadowSize, shadowSize);
+      moon.shadow.map?.dispose(); // the renderer re-creates it at the new size
+      moon.shadow.map = null;
+    }
   }
-  setQuality(quality);
 
   return {
     ready,
@@ -112,6 +129,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       scene.remove(root);
       fireflies.dispose();
       release(root);
+      moon.dispose(); // its shadow map
       scene.fog = previous.fog;
       scene.background = previous.background;
     },

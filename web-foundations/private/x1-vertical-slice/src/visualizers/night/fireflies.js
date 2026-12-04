@@ -2,7 +2,6 @@
 // brightest (which light the fog) all come from rust/src/swarm.rs; this file only copies them.
 import { createSwarm, SWARM_MAX } from './swarm.js';
 
-export const FIREFLY_COUNT = { high: SWARM_MAX, low: 120 };
 const COLOR = '#d8ff9a';
 
 export function createFireflies(THREE, { kernel, seed = 427 }) {
@@ -36,5 +35,5 @@ export function createFireflies(THREE, { kernel, seed = 427 }) {
     });
   }
 
-  return { mesh, lights, update, setCount(n) { mesh.count = n; }, dispose: swarm.dispose };
+  return { mesh, lights, update, setCount(n) { mesh.count = Math.min(n, SWARM_MAX); }, dispose: swarm.dispose };
 }

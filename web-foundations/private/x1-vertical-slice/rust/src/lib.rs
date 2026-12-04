@@ -18,6 +18,7 @@ pub mod envelopes;
 pub mod features;
 pub mod mappings;
 pub mod onset;
+pub mod quality;
 pub mod signal;
 pub mod swarm;
 mod util;

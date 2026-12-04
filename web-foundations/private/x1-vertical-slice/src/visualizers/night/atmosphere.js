@@ -1,7 +1,8 @@
 // Fog cards and the moonbeam: cheap additive layers instead of volumetric fog.
 import { CAMERA_XZ, random } from './random.js';
 
-export const FOG_CARD_COUNT = { high: 24, low: 10 };
+// Cards allocated once; Rust's tier (rust/src/quality.rs) picks how many draw.
+export const FOG_CARD_MAX = 24;
 
 const FOG_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -47,7 +48,7 @@ const FOG_FRAGMENT = /* glsl */ `
 
 export function createFogCards(THREE, { lights, seed = 427 }) {
   const next = random(seed + 1);
-  const max = FOG_CARD_COUNT.high;
+  const max = FOG_CARD_MAX;
   const uniforms = {
     uTime: { value: 0 }, uDensity: { value: 0 }, uGlow: { value: 0 }, uFogColor: { value: new THREE.Color('#6f86b8') },
     uLightPos: { value: lights.map(() => new THREE.Vector3()) },
@@ -79,7 +80,7 @@ export function createFogCards(THREE, { lights, seed = 427 }) {
       uniforms.uLightIntensity.value[i] = light.intensity();
     });
   }
-  return { mesh, update, setCount(n) { mesh.count = n; } };
+  return { mesh, update, setCount(n) { mesh.count = Math.min(n, max); } };
 }
 
 const BEAM_VERTEX = /* glsl */ `

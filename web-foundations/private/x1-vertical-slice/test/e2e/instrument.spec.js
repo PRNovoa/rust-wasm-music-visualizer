@@ -183,8 +183,27 @@ test('professor track is credited and selectable', async ({ page }) => {
 });
 
 
+test('quality toggle switches tier and keeps rendering', async ({ page }) => {
+  await ready(page);
+  await page.locator('#play').click();
+  await expect.poll(async () => (await diagnostic(page)).drawCalls).toBeGreaterThan(0);
+  const before = await diagnostic(page);
+  // The checkbox mirrors the tier Rust chose; flipping it forces the other tier.
+  await expect(page.locator('#quality-low')).toBeChecked({ checked: before.quality === 'low' });
+  await page.locator('#quality-low').setChecked(before.quality === 'high');
+  const other = before.quality === 'high' ? 'low' : 'high';
+  await expect.poll(async () => (await diagnostic(page)).quality).toBe(other);
+  expect((await diagnostic(page)).composer).toBe(other === 'high');
+  const frames = (await diagnostic(page)).renderedFrames;
+  await expect.poll(async () => (await diagnostic(page)).renderedFrames).toBeGreaterThan(frames + 2);
+  expect((await diagnostic(page)).drawCalls).toBeGreaterThan(0);
+});
+
 test('WebGL context loss pauses audio and recovers without a new graph', async ({ page }) => {
   await ready(page);
+  // Force the high tier, so the composer and its render targets go through the loss.
+  await page.locator('#quality-low').check();
+  await page.locator('#quality-low').uncheck();
   await page.locator('#play').click();
   await expect.poll(async () => (await diagnostic(page)).playing).toBe(true);
   await page.locator('#scene').evaluate((canvas) => {
@@ -199,6 +218,10 @@ test('WebGL context loss pauses audio and recovers without a new graph', async (
   await expect(page.locator('#play')).toBeEnabled();
   await page.locator('#play').click();
   await expect.poll(async () => (await diagnostic(page)).features.rms).toBeGreaterThan(0.05);
+  const restored = await diagnostic(page);
+  expect(restored.composer).toBe(true);
+  await expect.poll(async () => (await diagnostic(page)).renderedFrames).toBeGreaterThan(restored.renderedFrames + 2);
+  expect((await diagnostic(page)).drawCalls).toBeGreaterThan(0);
 });
 
 test('record local playback frame timing without a hardware-independent performance claim', async ({ page }, testInfo) => {

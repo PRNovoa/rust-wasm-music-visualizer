@@ -181,19 +181,22 @@ test('model resolving after dispose adds nothing to the scene', async () => {
   visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false });
 });
 
-test("setQuality('low') reduces firefly and fog card counts without leaking resources", async () => {
+const LOW = { fireflies: 120, fogCards: 10, shadowSize: 1024 };
+const HIGH = { fireflies: 300, fogCards: 24, shadowSize: 2048 };
+
+test("setQuality with Rust's low tier reduces firefly and fog card counts without leaking resources", async () => {
   const { scene, visualizer } = await setup();
   const count = () => ({ flies: fireflies(scene).count, cards: scene.getObjectByName('FogCards').count });
   assert.deepEqual(count(), { flies: 300, cards: 24 });
   const before = new Set();
   scene.traverse((o) => { if (o.geometry) before.add(o.geometry); });
-  visualizer.setQuality('low');
+  visualizer.setQuality(LOW);
   visualizer.update({ values: values(), time: 2, delta: 1 / 60, reducedMotion: false });
   assert.deepEqual(count(), { flies: 120, cards: 10 });
   const after = new Set();
   scene.traverse((o) => { if (o.geometry) after.add(o.geometry); });
   assert.deepEqual([...after].filter((g) => !before.has(g)), [], 'no new geometry');
-  visualizer.setQuality('high');
+  visualizer.setQuality(HIGH);
   assert.deepEqual(count(), { flies: 300, cards: 24 });
   visualizer.dispose();
 });

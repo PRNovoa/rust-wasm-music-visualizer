@@ -6,7 +6,7 @@ const { instance } = await WebAssembly.instantiate(bytes);
 const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'strike', 'tension',
   'intensity', 'cloth', 'lift', 'glow', 'fireflies', 'fog_density', 'hover', 'strike_light', 'moonbeam', 'emissive', 'fog_cards'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step'];
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step'];
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -90,4 +90,13 @@ for (const a of hostile) {
   assert.ok(out.every(Number.isFinite), `swarm_step(${a})`);
 }
 k.swarm_free(swarm);
+// Quality ABI: null ignored, hostile arguments stay finite, pixel ratio stays in 0.5..1.5.
+assert.equal(k.quality_step(0, 0.016, 1, 1280, 1, -1), 0, 'null quality returns null');
+k.quality_free(0);
+const stats = k.quality_new();
+for (const a of hostile) {
+  const out = new Float32Array(k.memory.buffer, k.quality_step(stats, a, a, a, a, a), 12);
+  assert.ok(out.every(Number.isFinite) && out[2] >= 0.5 && out[2] <= 1.5, `quality_step(${a}) = ${out}`);
+}
+k.quality_free(stats);
 console.log(`Wasm ABI: ${names.length + signalNames.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);
