@@ -186,13 +186,13 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 21. **Cabina:** HUD holográfico (imagen 1) y HUD de caza minimalista (imagen 3), los dos de momento (prueba, se elige uno después), más la cabina 3D **"Spacefighter Cockpit (Wasp Interdictor)"** de Comrade1280, CC BY 4.0, 4,5 MB, ~28k triángulos (`assets/spacefighter_cockpit_wasp_interdictor.glb`). Descartada la "New Futuristic Combat Jet Cockpit (Wip-1)" de 3DHaupt: CC BY-NC, 19,5 MB, ~453k triángulos y vidrio con transmisión (riesgo de rendimiento); se movió a la Papelera y no se versiona.
 22. **Impacto:** sacudida del cuerpo, latigazo de los tentáculos y destello en el punto del impacto; se recupera en ~0,4 s con la envolvente de Rust. **Con barra de vida**, que baja con los impactos y se regenera en silencio.
 23. **Fases:** **A1** = base (lo que ya hay) + presets de movimiento: la criatura reacciona sola a la música. **A2** = modo nave completo (cabina, WASD, disparos en onsets, impactos y vida). **A3** = pulido, rendimiento y, si da tiempo, apuntar a partes del cuerpo.
+24. **Interfaz de A1 = HUD de cabina sin nave.** Se **descartan los planetas** (commit local `8355296`, nunca subido; motivo: el concepto pasa a ser una cabina). A1 usa el HUD a pantalla completa (holográfico y de caza, en prueba) con todos los controles y medidores del host, sin cabina 3D, WASD ni disparos. En A2 la nave se monta sobre el mismo HUD. Se reutiliza del paso 5b lo que sirva (pantalla completa, lógica de paneles, barra de posición).
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
-2. Interfaz de A1: ¿se quedan los planetas (commit local `8355296`, sin subir) hasta que llegue la cabina en A2, o la interfaz de A1 ya es el HUD de cabina sin nave? Si se quedan los planetas, falta elegir el estilo de panel.
-3. Barra de vida (A2): qué pasa cuando llega a 0.
-4. HUD de cabina: elegir entre holográfico y caza minimalista tras probarlos.
+2. Barra de vida (A2): qué pasa cuando llega a 0.
+3. HUD de cabina: elegir entre holográfico y caza minimalista tras probarlos.
 
 ## Cómo trabajar conmigo
 
