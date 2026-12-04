@@ -180,11 +180,19 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 15. **Criatura (paso 5):** aprobada tal cual (tamaño, luz, estrellas). Recordatorio firme: **nada de ventana**; la página entera es el espacio del modelo (ver 14).
 16. **Idioma:** la interfaz se queda en **inglés** (como `audio.js` del host). **Futuro, fuera de A1/A2/A3:** traducción al español si da tiempo; no se planifica dentro de ninguna fase.
 17. **Planetas (paso 5b):** 4 planetas por grupo. **Play/pausa** es el grande y no tiene panel. **Pista**: archivo, tono de prueba y Thais. **Ajustes**: volumen, mute, loop, caída, movimiento reducido, cámara y reset. **Info**: ayuda, medidores, correspondencias y créditos. Reacción: solo un brillo suave con `glow` y giro lento, sin moverse de sitio. Móvil: fila abajo, sobre la barra de seek. **Paneles: prueba con un estilo distinto en cada planeta** (cristal, holograma y panel inferior) y, tras mi feedback, me preguntas y elegimos uno.
+18. **Modo nave (2026-12-04, fase A2):** el usuario está dentro de una nave. Cuando suena la música, la nave dispara sola a la criatura; cada impacto la sacude "como si le doliera", así que se mueve con el ritmo. El modo se puede **desactivar** para ver solo a la criatura reaccionando a la música. El HUD de la cabina muestra los parámetros del host (energía, graves, medios, agudos, BPM, relojes). **Futuro (A3, si da tiempo):** apuntar a una parte del cuerpo para que esos disparos afecten más.
+19. **Disparo:** en cada **onset de graves** del `BeatTracker` del host (`rhythm.js`: subida brusca de graves, ≥ 0,2 s entre onsets). Se llama "onset", nunca "beat", y se valida con un test. **Arma: ambos**: láser instantáneo que impacta en el mismo frame del onset, más balas decorativas con la energía (RMS). El daño se aplica siempre en el onset.
+20. **Movimiento:** WASD orbita apuntando (A/D rodean, W/S acercan y alejan, la nave siempre mira a la criatura). **Space sube y Shift baja, solo en modo nave**; en ese modo Play/Pausa pasa a **P** (y al botón). Sin modo nave, Space vuelve a ser Play como en el host. **Excepción justificada** a la regla de conservar los atajos del host: solo aplica con el modo nave activo.
+21. **Cabina:** HUD holográfico (imagen 1) y HUD de caza minimalista (imagen 3), los dos de momento (prueba, se elige uno después), más la cabina 3D **"Spacefighter Cockpit (Wasp Interdictor)"** de Comrade1280, CC BY 4.0, 4,5 MB, ~28k triángulos (`assets/spacefighter_cockpit_wasp_interdictor.glb`). Descartada la "New Futuristic Combat Jet Cockpit (Wip-1)" de 3DHaupt: CC BY-NC, 19,5 MB, ~453k triángulos y vidrio con transmisión (riesgo de rendimiento); se movió a la Papelera y no se versiona.
+22. **Impacto:** sacudida del cuerpo, latigazo de los tentáculos y destello en el punto del impacto; se recupera en ~0,4 s con la envolvente de Rust. **Con barra de vida**, que baja con los impactos y se regenera en silencio.
+23. **Fases:** **A1** = base (lo que ya hay) + presets de movimiento: la criatura reacciona sola a la música. **A2** = modo nave completo (cabina, WASD, disparos en onsets, impactos y vida). **A3** = pulido, rendimiento y, si da tiempo, apuntar a partes del cuerpo.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
-2. Elegir el estilo de panel (cristal, holograma o panel inferior) tras probar el paso 5b.
+2. Interfaz de A1: ¿se quedan los planetas (commit local `8355296`, sin subir) hasta que llegue la cabina en A2, o la interfaz de A1 ya es el HUD de cabina sin nave? Si se quedan los planetas, falta elegir el estilo de panel.
+3. Barra de vida (A2): qué pasa cuando llega a 0.
+4. HUD de cabina: elegir entre holográfico y caza minimalista tras probarlos.
 
 ## Cómo trabajar conmigo
 
