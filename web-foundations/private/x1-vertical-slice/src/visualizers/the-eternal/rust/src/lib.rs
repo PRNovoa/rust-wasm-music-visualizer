@@ -63,6 +63,19 @@ pub extern "C" fn tentacle_wave(phase: f32, distance: f32, amplitude: f32) -> f3
     (reach * (phase - WAVE_NUMBER * distance).sin()).clamp(-WAVE_MAX_ANGLE, WAVE_MAX_ANGLE)
 }
 
+/// Brillo mínimo en silencio: la criatura "duerme" pero no se apaga (Designed).
+const GLOW_FLOOR: f32 = 0.2;
+/// Brillo máximo con energía plena (Designed).
+const GLOW_CEILING: f32 = 2.5;
+
+/// Intensidad emisiva de ojos y `Sun` (Designed, salida 0,2..2,5).
+/// `energy` 0..1 pasa por `shape(energy, knee, gamma)`: poco brillo extra con sonido suave,
+/// mucho con sonido fuerte. Equivale a `radiance` del host, pero con curva y umbral.
+#[unsafe(no_mangle)]
+pub extern "C" fn glow(energy: f32, knee: f32, gamma: f32) -> f32 {
+    (GLOW_FLOOR + (GLOW_CEILING - GLOW_FLOOR) * shape(energy, knee, gamma)).clamp(GLOW_FLOOR, GLOW_CEILING)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +218,27 @@ mod tests {
             let p = i as f32 * 0.3;
             assert!((tentacle_wave(p, 0.7, 0.8) - tentacle_wave(p + TAU, 0.7, 0.8)).abs() < 1e-4);
         }
+    }
+
+    #[test]
+    fn glow_hostile_inputs_stay_in_designed_range() {
+        for e in HOSTILE { for k in HOSTILE { for g in HOSTILE {
+            let v = glow(e, k, g);
+            assert!((GLOW_FLOOR..=GLOW_CEILING).contains(&v), "glow({e},{k},{g}) = {v}");
+        }}}
+    }
+
+    #[test]
+    fn glow_silence_keeps_the_floor_and_full_energy_hits_the_ceiling() {
+        assert_eq!(glow(0.0, 0.1, 2.0), GLOW_FLOOR);
+        assert_eq!(glow(f32::NAN, 0.1, 2.0), GLOW_FLOOR);
+        assert_eq!(glow(1.0, 0.1, 2.0), GLOW_CEILING);
+    }
+
+    #[test]
+    fn glow_stays_below_a_straight_line_for_soft_energy() {
+        let linear = GLOW_FLOOR + (GLOW_CEILING - GLOW_FLOOR) * 0.3;
+        let soft = glow(0.3, 0.1, 2.0);
+        assert!(soft > GLOW_FLOOR && soft < linear, "soft {soft} linear {linear}");
     }
 }
