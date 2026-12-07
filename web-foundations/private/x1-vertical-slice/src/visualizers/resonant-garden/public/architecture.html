@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>From sound to garden — Resonant Garden</title><link rel="icon" href="data:,"><style>
+:root{color-scheme:dark;background:#090f10;color:#eef5ef;font:17px/1.65 system-ui,sans-serif}*{box-sizing:border-box}body{max-width:76ch;margin:auto;padding:32px 24px 64px}h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;font-weight:500}h2{margin-top:2em;font-size:1.3rem}a{color:#8fe9b7;text-underline-offset:4px}code{color:#e5b778;font-size:.9em;overflow-wrap:anywhere}li{margin:.6em 0}:focus-visible{outline:3px solid #e5b778;outline-offset:4px}table{width:100%;border-collapse:collapse}td,th{padding:12px 6px;text-align:left;border-bottom:1px solid #38524a}p{color:#c0d1c8}footer{margin-top:3em;font-size:.85rem}pre{overflow-x:auto}
+</style></head><body>
+<a href="./">Return to the instrument</a>
+<h1>From sound to garden</h1>
+<p>Resonant Garden bends a plant with your recording and lets you watch it settle. The mappings are <strong>Designed</strong>; feature readings are <strong>Computed</strong>. It does not simulate real plants, wind or acoustics.</p>
+<h2>Follow one frame</h2>
+<ol>
+<li><strong>The browser decodes your file.</strong> A local Blob URL gives an <code>HTMLAudioElement</code> access to the selected recording. There is no upload.</li>
+<li><strong>Web Audio measures the sound.</strong> The element feeds a gain node, then an analyser, then your speakers. Gain affects what you hear and what the garden sees. Mute sets gain to zero.</li>
+<li><strong>JavaScript normalizes four features.</strong> RMS measures overall waveform energy. Low sums frequency-bin power from 35–250 Hz, mid from 250–2000 Hz, and high from 2–10 kHz. Each becomes a number between zero and one. The readings are relative, not calibrated decibels, and bass energy is not a beat.</li>
+<li><strong>Rust moves a spring.</strong> Each stem is a damped spring. JavaScript keeps the stem's position and velocity and passes them to Rust with the new target and the elapsed seconds; Rust returns the next position and velocity. Rust owns no browser resources and remembers nothing between calls.</li>
+<li><strong>The sound travels as wind.</strong> The page keeps the last few seconds of the four features. A stem further downwind is handed the sound from a moment earlier, as if a gust took that long to reach it, so the plants upwind bend first. Wind direction sets which way that is.</li>
+<li><strong>Three.js renders the result.</strong> Each stem leans by its position, the way the wind blows. The grass and flowers around the bed, the pale streaks in the air, the pennants, the windmill's sails, the birds, the butterflies and the smoke over the chimneys follow the same wind, and rest when it does. The overall level brightens the key light and the high band lights the tips of the stalks. A perspective camera, lit materials, depth testing and shadows make the space readable.</li>
+</ol>
+<p>The garden has 160 stems in three species. Tall reeds at the back listen to the bass and sway slowly (about 0.8 times a second); grasses in the middle listen to the mids (1.6); short stalks in front listen to the highs (3) and carry glowing tips. Every stem is planted from a fixed seed, so the garden is the same each time. Each species is one shape (a cattail, a tuft of leaves, an arching stalk with a bud) drawn as one instanced mesh, which keeps the whole garden to a handful of draw calls. A plant leans from its base as a whole. If frames stay slow, the garden first drops its shadows and then draws fewer plants, so it stays usable without a fast graphics card. Resilience sets the damping of every spring: low values ring for longer, high values settle at once.</p>
+<h2>Every Rust function</h2>
+<table><thead><tr><th>Function</th><th>Plain explanation</th></tr></thead><tbody>
+<tr><td><code>unit(value)</code></td><td>Internal guard: keep a number in 0–1. Invalid numbers become zero.</td></tr>
+<tr><td><code>smooth(previous, input, delta_seconds, tau_seconds)</code></td><td>Move toward the new value gently. Tau is the time to cover about 63% of the remaining distance. Used for the meters and the light. From the course host.</td></tr>
+<tr><td><code>bend_target(energy)</code></td><td>Turn a feature into the bend a stem is pushed toward, 0–1. A curve (power 0.6) lifts quiet passages so they still move the stem.</td></tr>
+<tr><td><code>spring_position(position, velocity, target, delta_seconds, frequency_hz, damping_ratio)</code></td><td>Where the stem is after the elapsed time, between −2 and 2. It can pass its target and swing back.</td></tr>
+<tr><td><code>spring_velocity(…same arguments…)</code></td><td>How fast the stem is moving after the same step, needed for the next call.</td></tr>
+</tbody></table>
+<p>The spring uses the exact formula for a damped oscillator over the whole step, so one second of sound gives the same result at 30 or 144 frames per second while the target holds still. A frame gap is capped at 0.1 seconds so a stalled tab is not replayed as one jump. Native Rust tests and a test of the compiled Wasm file exercise the same functions.</p>
+<h2>Time, silence and motion</h2>
+<p>In silence the target is zero, so a bent stem swings back and comes to rest; a stem already at rest stays exactly at rest, with no idle animation. A slower stem (lower frequency) keeps swaying longer than a faster one. Seeking, resetting, choosing a new track and returning from a hidden tab clear the position and velocity, so the garden never shows energy from sound that is no longer playing. Live analyser samples differ across browser schedules, so this is not sample-accurate synchronization. Reduced motion keeps the stem upright and retains slowly smoothed lighting.</p>
+<h2>How the code is split</h2>
+<table><thead><tr><th>File</th><th>Owns</th></tr></thead><tbody>
+<tr><td><code>src/audio.js</code>, <code>src/features.js</code>, <code>src/clocks.js</code>, <code>src/main.js</code></td><td>Course host: playback, analysis, the labelled clocks, controls, renderer, camera and the frame loop.</td></tr>
+<tr><td><code>rust/src/lib.rs</code></td><td>The bend curve and the spring; no state.</td></tr>
+<tr><td><code>src/kernel.ts</code></td><td>Loading the compiled kernel and checking its exports.</td></tr>
+<tr><td><code>src/garden/simulation.ts</code></td><td>Position and velocity of every stem; reset.</td></tr>
+<tr><td><code>src/garden/layout.ts</code></td><td>Which stems exist, where, how tall and how fast each sways, from a seed.</td></tr>
+<tr><td><code>src/visualizers/plants.ts</code></td><td>The shape of each species, built by sweeping a profile along a curve.</td></tr>
+<tr><td><code>src/visualizers/resonant-garden.ts</code></td><td>The 3D scene: it draws the values it is given and disposes what it created.</td></tr>
+<tr><td><code>src/visualizers/surroundings.ts</code> and the files it puts together</td><td>Everything around the bed: land, grass and flowers, the country and what lives in it, the sky, and the wind drawn in the air.</td></tr>
+</tbody></table>
+<p>The visualizer follows the host's module contract: <code>createVisualizer({ scene, THREE, features, options })</code> returns <code>update</code>, <code>resize</code> and <code>dispose</code>, adds only its own group to the shared scene, and never starts a second animation loop or audio graph.</p>
+<footer>Resonant Garden by nbfrodri. Built on the UDIT course host “Tidal Orrery” by Rubén Vega Balbás, PhD; see the repository's CREDITS.md.</footer>
+</body></html>
