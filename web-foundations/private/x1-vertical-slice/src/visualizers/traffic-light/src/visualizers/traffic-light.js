@@ -175,6 +175,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       figure.position.set(0, y, 0.158);
       figure.castShadow = false;
     }
+    return housing;
   };
   // One light per corner, between the corner and that corner's crosswalk. Each faces a
   // different approach (+z, -x, +x, -z), so every road into the intersection has a light
@@ -184,10 +185,10 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   const nearZ = curbFront - cornerInset, farZ = farCurb + cornerInset;
   const eastX = curbLeft + cornerInset, westX = sideStreetX - cornerInset;
   const toPlusZ = 0, toPlusX = Math.PI / 2, toMinusZ = Math.PI, toMinusX = -Math.PI / 2;
-  buildLight('Traffic light A', eastX, nearZ, toPlusZ, toPlusX, true); // the main light, unchanged
+  buildLight('Traffic light A', eastX, nearZ, toPlusZ, toPlusX, true); // the main light
   buildLight('Traffic light B', westX, nearZ, toMinusX, toMinusX, false);
   buildLight('Traffic light D', eastX, farZ, toPlusX, toPlusX, false);
-  buildLight('Traffic light E', westX, farZ, toMinusZ, toMinusX, false);
+  const oppositeHousing = buildLight('Traffic light E', westX, farZ, toMinusZ, toMinusX, false); // carries the decal
 
   // A pigeon perched on top of the main light's housing (Designed, not audio-driven). Low-poly
   // primitives, forward = local +x so the default camera sees it side-on. It is parented to
@@ -694,22 +695,24 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     benchPart(backPost, benchMetal, x, 1.15, -0.45, -0.15);
   }
 
-  // Decal: the pancake sticker (options.decalUrl, an SVG) on the side-street wall of the far-left
-  // corner building (B), facing east across the side street towards light A. It sits on the
-  // ground floor between the door (z −8.95) and the corner (z −5), 2.4 tall (width from the
-  // image's proportions), 0.06 off the wall (in front of the base band). The SVG is drawn once
-  // onto a canvas (1024 on its longer side); the plane stays hidden until it has loaded, and
-  // without a URL (unit tests, Node) it never loads.
-  const DECAL_SIZE = 2.4, DECAL_PIXELS = 1024;
+  // Decal: the pancake sticker (options.decalUrl, an SVG) on the back of the housing of light E,
+  // diagonally opposite the main light, facing away from its lamps (world +z). The camera orbits
+  // light A, so it rarely sees this face: the sticker is found by looking from behind light E. In
+  // housing units (drawn at HOUSING_SCALE) it is 0.55 tall, centred across the box with its bottom
+  // 0.17 above the box bottom (y −1.2), 0.01 off its back face (z −0.3); the width follows the
+  // image's proportions and must stay inside the box's 0.95. The SVG is drawn once onto a canvas (1024 on its longer
+  // side); the plane stays hidden until it has loaded, and without a URL (unit tests, Node) it
+  // never loads.
+  const DECAL_SIZE = 0.55, DECAL_PIXELS = 1024;
   const decalMaterial = new THREE.MeshStandardMaterial({
     transparent: true, roughness: 0.85,
     emissive: '#ffffff', emissiveIntensity: 0.12, // painted, but readable at night
   });
-  const decal = addMesh(new THREE.PlaneGeometry(DECAL_SIZE, DECAL_SIZE), decalMaterial, street);
+  const decal = addMesh(new THREE.PlaneGeometry(DECAL_SIZE, DECAL_SIZE), decalMaterial, oppositeHousing);
   decal.name = 'Pancake decal';
   decal.castShadow = false;
-  decal.position.set(sideStreetX - walkSide + 0.06, groundY + 3, curbFront - walkFront - 1.9);
-  decal.rotation.y = Math.PI / 2; // faces +x, out of the wall (one-sided, like the windows)
+  decal.position.set(0, -1.2 + 0.17 + DECAL_SIZE / 2, -0.31);
+  decal.rotation.y = Math.PI; // faces the housing's back (one-sided, like the windows)
   decal.visible = false;
   let decalTexture = null;
   if (options.decalUrl && typeof Image !== 'undefined') {
@@ -726,7 +729,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       decal.scale.x = aspect;
       decalTexture = new THREE.CanvasTexture(canvas);
       decalTexture.colorSpace = THREE.SRGBColorSpace;
-      decalTexture.anisotropy = 4; // seen at a slant from the street
+      decalTexture.anisotropy = 4; // often seen at a slant
       decalMaterial.map = decalMaterial.emissiveMap = decalTexture;
       decalMaterial.needsUpdate = true;
       decal.visible = true;

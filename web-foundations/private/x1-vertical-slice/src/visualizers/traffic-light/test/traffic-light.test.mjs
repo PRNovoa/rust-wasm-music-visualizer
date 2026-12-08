@@ -230,19 +230,23 @@ test('window boxes hang from their frames and drop as the windows grow, never ov
   visualizer.dispose();
 });
 
-test('pancake decal faces east across the side street, beside the door, hidden until its image loads', () => {
+test('pancake decal sits low on the back of light E, opposite the main light, hidden until its image loads', () => {
   const scene = new THREE.Scene();
   const visualizer = createVisualizer({ scene, THREE, features: { rms: 0, bass: 0, mid: 0, high: 0 }, options: {} });
   const decal = scene.getObjectByName('Pancake decal');
   assert.equal(decal.visible, false, 'no URL (Node): nothing to show, and no request made');
-  const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(decal.getWorldQuaternion(new THREE.Quaternion()));
-  assert.ok(facing.x > 0.999, 'faces +x, towards traffic light A');
-  const doors = scene.getObjectByName('Door frames'), m = new THREE.Matrix4(), door = new THREE.Vector3();
-  const centre = decal.getWorldPosition(new THREE.Vector3());
-  for (let i = 0; i < doors.count; i++) {
-    doors.getMatrixAt(i, m); door.setFromMatrixPosition(m);
-    if (Math.abs(door.x - centre.x) < 0.2) assert.ok(Math.abs(door.z - centre.z) > decal.geometry.parameters.width / 2 + 2.1 / 2, `clear of the door at z ${door.z}`);
-  }
+  let light = decal.parent;
+  while (light && !light.name.startsWith('Traffic light ')) light = light.parent;
+  assert.equal(light?.name, 'Traffic light E');
+  const housing = decal.parent.children.find((child) => child.geometry?.type === 'BoxGeometry');
+  const box = housing.geometry.parameters;
+  assert.ok(decal.position.z < -box.depth / 2 && decal.position.z > -box.depth / 2 - 0.02, 'just behind the back face');
+  const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(decal.quaternion);
+  assert.ok(facing.z < -0.999, 'faces away from the lamps');
+  // The pancake SVG is 660 × 692; even a square image fits the back.
+  assert.ok(decal.geometry.parameters.width <= box.width && decal.geometry.parameters.height <= box.height);
+  const { height } = decal.geometry.parameters;
+  assert.ok(decal.position.y - height / 2 > -box.height / 2 && decal.position.y < 0, 'low on the box, not past its bottom');
   visualizer.dispose();
 });
 

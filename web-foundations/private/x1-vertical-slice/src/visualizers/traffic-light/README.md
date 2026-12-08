@@ -146,14 +146,15 @@ audio-driven:
   wall plane (inside the building), the vertex shader collapses that instance to a point, so no
   box floats in front of a camera that has clipped into a building. They use their own copy of
   the leaf material, so the trees are unaffected.
-- a pancake decal (`public/decals/pan3.svg`, a sticker with a white outline) on the side-street
-  wall of building B, the far-left corner, facing east across the side street towards light A:
-  ground floor, between the door and the corner, 2.4 tall (about 1.3 m; width from the image's
-  proportions, 2.29 for this one), 0.06 off the wall. `main.js` passes its URL as
+- a pancake decal (`public/decals/pan3.svg`, a sticker with a white outline) on the back of
+  light E's housing, the light diagonally opposite light A, facing away from its lamps. The
+  camera orbits light A, so it rarely faces this side: it is a find for whoever looks from
+  behind light E. Low on the box, 0.55 housing units tall (0.41 in the scene, about 17 cm; width
+  from the image's proportions, 0.52 housing units for this one, inside the box's 0.95), its
+  bottom 0.17 above the box bottom, 0.01 off its back face. `main.js` passes its URL as
   `options.decalUrl`; the SVG is drawn once onto a canvas (1024 on its longer side;
   `CanvasTexture`, sRGB, a faint emissive so it reads at night) and the plane stays hidden until
-  then. Without a URL (the Node unit tests) it never loads. One-sided, like the windows, so it
-  disappears from inside the building. The SVG copy has `width`/`height` added: with only a
+  then. Without a URL (the Node unit tests) it never loads. One-sided, like the windows. The SVG copy has `width`/`height` added: with only a
   `viewBox`, some browsers load it at 0 × 0
 - scale is taken from the signal: its 2.4-unit housing is about 1 m, so a storey is 5 units, a
   door 2.1 × 3.75 and a window 1.75 × 2.4 (columns every 3.2, centred on each wall). Buildings
@@ -232,9 +233,11 @@ The copied `src/main.js` changes the host's framing to show the whole intersecti
 - Camera controls has two sliders: View angle turns the camera around the scene (−180…180°) and
   Height angle tilts it from 70° below the light (looking up) to 70° above (looking down), the
   same limits as dragging (`MAX_ELEVATION`). Below the light the camera comes in along its line
-  of sight so it stays 0.4 above the sidewalk (`CAMERA_FLOOR`), for the slider and for drags
-  (an orbit `change` listener), so at −70° it looks up the post from beside it. After a drag or
-  zoom both sliders, and the zoom distance, pick up the new view, so nothing jumps back
+  of sight so it stays 0.4 above the sidewalk (`CAMERA_FLOOR`), so at −70° it looks up the post
+  from beside it. Drags use the same limits (`cameraOffset`, from an orbit `change` listener):
+  a drag that dips to the street or over building A comes in, then goes back out to the chosen
+  distance once the view is clear. Only scrolling or pinching changes that distance. After a
+  drag or zoom both sliders, and the zoom distance, pick up the new view, so nothing jumps back
 - dragging does not turn the audio-driven camera off: it pauses while the mouse is held, then
   carries on turning from the dragged view at the same height angle and zoom
 - the camera starts over the side street, between buildings D and E, so it is never inside

@@ -4,7 +4,7 @@ import { AudioTransport } from './audio.js';
 import { clamp, formatTime, silence } from './features.js';
 import { BeatTracker } from './rhythm.js';
 import { createVisualizer } from './visualizers/traffic-light.js';
-import { CAMERA_FLOOR, VIEW_TARGET as VIEW_TARGET_POINT, cameraOffset } from './camera.js';
+import { VIEW_TARGET as VIEW_TARGET_POINT, cameraOffset } from './camera.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
@@ -77,7 +77,8 @@ const VIEW_TARGET = new THREE.Vector3(...VIEW_TARGET_POINT);
 let cameraElevation = DEFAULT_ELEVATION * Math.PI / 180;
 let cameraDistance = null; // straight-line distance to the target; null = the default framing
 let dragging = false; // the audio-driven camera pauses while the viewer drags
-let dragStartDistance = 0; // to tell a zoom (distance changed) from a plain drag or click
+let wantedDistance = 17.3; // during a drag: the distance the viewer wants, before the limits pull it in
+let shownDistance = 0; // the distance the camera was last placed at, to spot a scroll or pinch zoom
 // Writes both camera angles to their sliders.
 function showCameraAngles() {
   const angle = Math.round(cameraAngle * 180 / Math.PI), elevation = Math.round(cameraElevation * 180 / Math.PI);
@@ -86,22 +87,26 @@ function showCameraAngles() {
   $('elevation').value = String(elevation);
   $('elevation-output').textContent = `${elevation}°`;
 }
-// After a drag or zoom, so the sliders and the audio-driven camera continue from that view.
-// The distance is kept only when the viewer zoomed: a plain drag or click must not save a
-// distance the building-A or street limit had pulled in, or the orbit would stay that close.
+const defaultDistance = () => (camera.aspect < 0.9 ? 20 : 17.3);
+// Reads the camera's turn and height angle (after a drag, so the sliders and the audio-driven
+// camera continue from that view).
 function readCameraAngles() {
   const offset = camera.position.clone().sub(orbit.target);
   cameraAngle = Math.atan2(offset.x, offset.z);
   cameraElevation = Math.atan2(offset.y, Math.hypot(offset.x, offset.z));
-  const onStreet = camera.position.y <= CAMERA_FLOOR + 1e-3; // held up by keepAboveStreet, not zoomed
-  if (Math.abs(offset.length() - dragStartDistance) > 1e-3 && !onStreet) cameraDistance = offset.length();
   showCameraAngles();
 }
-// Below the light, a dragged camera comes in along its line of sight to stay above the street.
-function keepAboveStreet() {
-  const offset = camera.position.clone().sub(orbit.target);
-  const floor = CAMERA_FLOOR - orbit.target.y;
-  if (offset.y < floor) camera.position.copy(orbit.target).addScaledVector(offset, floor / offset.y);
+// On every drag or zoom step: the same limits as the sliders (cameraOffset), so a drag that dips
+// to the street or into building A comes in, and goes back out once the view is clear. Only a
+// scroll or pinch changes the distance the viewer wants: zooming in takes the new distance,
+// zooming out never asks for less than before (a pulled-in camera cannot go further out anyway).
+function keepInView() {
+  const length = camera.position.distanceTo(orbit.target);
+  if (length < shownDistance - 1e-3) wantedDistance = length;
+  else if (length > shownDistance + 1e-3) wantedDistance = Math.max(wantedDistance, length);
+  readCameraAngles();
+  camera.position.set(...cameraOffset(cameraAngle, cameraElevation, wantedDistance)).add(orbit.target);
+  shownDistance = camera.position.distanceTo(orbit.target);
 }
 function centerCamera() {
   cameraAngle = DEFAULT_ANGLE * Math.PI / 180;
@@ -115,7 +120,7 @@ function centerCamera() {
 function placeCamera(offset) {
   // Pulled back to frame the whole intersection (17.3 straight-line, 20 on narrow screens, or
   // the viewer's own zoom); cameraOffset keeps it out of building A and above the street.
-  const distance = cameraDistance ?? (camera.aspect < 0.9 ? 20 : 17.3);
+  const distance = cameraDistance ?? defaultDistance();
   camera.position.set(...cameraOffset(cameraAngle + offset, cameraElevation, distance)).add(VIEW_TARGET);
   camera.lookAt(VIEW_TARGET);
 }
@@ -143,14 +148,21 @@ try {
   orbit = new OrbitControls(camera, canvas);
   orbit.enablePan = false;
   orbit.enableDamping = false; // Deliberate input stops immediately; no frame-based inertia.
-  orbit.minDistance = 4; // under the light the street limit brings it in to ~5.3
+  orbit.minDistance = 4; // under the light the street limit brings it in to ~5.3 (cameraOffset)
   orbit.maxDistance = 20;
   orbit.minPolarAngle = Math.PI / 2 - MAX_ELEVATION * Math.PI / 180; // 70° above …
   orbit.maxPolarAngle = Math.PI / 2 + MAX_ELEVATION * Math.PI / 180; // … to 70° below the light
   // Dragging pauses the audio-driven camera (it stays on) and it carries on from the new view.
-  orbit.addEventListener('start', () => { dragging = true; dragStartDistance = camera.position.distanceTo(orbit.target); });
-  orbit.addEventListener('change', keepAboveStreet);
-  orbit.addEventListener('end', () => { dragging = false; readCameraAngles(); });
+  orbit.addEventListener('start', () => {
+    dragging = true;
+    wantedDistance = cameraDistance ?? defaultDistance();
+    shownDistance = camera.position.distanceTo(orbit.target);
+  });
+  orbit.addEventListener('change', keepInView);
+  orbit.addEventListener('end', () => {
+    dragging = false;
+    if (wantedDistance !== (cameraDistance ?? defaultDistance())) cameraDistance = wantedDistance; // the viewer zoomed
+  });
   visualizer = createVisualizer({ scene, THREE, features, options: { decalUrl: `${import.meta.env.BASE_URL}decals/pan3.svg` } });
   centerCamera();
 } catch {
