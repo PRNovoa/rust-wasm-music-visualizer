@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Traffic Light: a local audio-driven signal whose lamps follow the tone bands being played, built with Rust, WebAssembly and Three.js at UDIT." />
+    <link rel="icon" href="data:," />
+    <title>Traffic Light — a listening signal</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="masthead">
+        <div><h1>Traffic Light</h1><p>A listening signal. Bass stops, mids wait, highs go.</p></div>
+        <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help">How to play <kbd>?</kbd></button>
+      </header>
+      <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
+      <div class="instrument">
+        <section class="stage" aria-label="Traffic light">
+          <canvas id="scene" tabindex="0" aria-label="3D traffic light. Drag to orbit, scroll to zoom, or use the view angle control." aria-describedby="mapping-note"></canvas>
+          <div class="stage-top"><span>Designed signal · Measured sound</span><span id="fps-readout">Waiting for renderer</span></div>
+          <div class="stage-bottom"><span id="motion-note">Drag to orbit. Scroll to explore.</span><button id="stage-play" class="stage-play primary" type="button" disabled>Play</button><button id="view-reset" type="button">Center view</button></div>
+          <p id="render-error" role="alert" hidden></p>
+        </section>
+        <section class="controls" aria-labelledby="controls-heading">
+          <h2 id="controls-heading">Give it something to hear</h2>
+          <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
+          <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button></div></div>
+          <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
+          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+          <div class="transport-row">
+            <button class="primary" id="play" type="button" disabled>Play</button>
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <button id="reset" type="button">Reset</button>
+          </div>
+          <label for="seek">Position <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output></label>
+          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
+          <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
+          <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
+          <label for="smoothing">Response time <output id="smoothing-output" for="smoothing">0.08 s</output></label>
+          <input id="smoothing" type="range" min="0.08" max="0.8" step="0.02" value="0.08" />
+          <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
+          <details class="view-controls"><summary>Camera controls</summary>
+            <label for="angle">View angle <output id="angle-output" for="angle">-8°</output></label>
+            <input id="angle" type="range" min="-180" max="180" step="1" value="-8" />
+            <label for="elevation">Height angle <output id="elevation-output" for="elevation">22°</output></label>
+            <input id="elevation" type="range" min="-70" max="70" step="1" value="22" />
+            <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" /></div>
+          </details>
+          <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
+        </section>
+      </div>
+      <section class="readings" aria-label="Measured audio features and Designed visual mappings">
+        <div><label for="rms-meter">Energy <span>Measured → Designed lamp brightness</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
+        <div><label for="bass-meter">Bass <span>Measured → red lamp</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
+        <div><label for="mid-meter">Mids <span>Measured → amber lamp</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
+        <div><label for="high-meter">Highs <span>Measured → green lamp</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
+        <div class="bpm-readout"><span>Rhythm estimate (Computed)</span><output id="bpm-output" aria-live="off">— BPM</output></div>
+        <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </section>
+      <section class="correspondence" aria-labelledby="correspondence-heading">
+        <h2 id="correspondence-heading">Declared correspondence</h2>
+        <p>Every visual change names its source. Labels follow studio instrument practice: Measured / Computed inputs, Designed mappings — not acoustic simulation.</p>
+        <table>
+          <thead><tr><th>Source</th><th>Kind</th><th>Rust map</th><th>Scene effect</th></tr></thead>
+          <tbody>
+            <tr><td>Bass / mid / high bands</td><td>Measured</td><td><code>select_lamps</code></td><td>Each band comparable to the loudest lights its lamp (red / amber / green); several tones light several lamps. On at 40 %, off below 30 % of the loudest, so lamps don't flicker</td></tr>
+            <tr><td>Beat onset</td><td>Computed</td><td>—</td><td>Pedestrian signal flips wait / cross, at most every 0.34 s</td></tr>
+            <tr><td>Beat onset</td><td>Computed</td><td>—</td><td>Street lights flare and fade, at most every 0.34 s</td></tr>
+            <tr><td>Silence (loudest band &lt; 0.002)</td><td>Measured</td><td><code>select_lamps</code></td><td>Every lamp dark</td></tr>
+            <tr><td>Each band vs its recent peak</td><td>Measured</td><td><code>follow_peak</code>, <code>relative_level</code></td><td>Lit lamp brightness and coloured spill light: stronger tone, brighter lamp</td></tr>
+            <tr><td>Bass band vs its recent peak</td><td>Measured</td><td><code>relative_level</code></td><td>Tree canopies swell up to 15% with the bass, like the red lamp; held at rest by Reduce motion</td></tr>
+            <tr><td>Green lamp (high band)</td><td>Measured</td><td><code>select_lamps</code>, <code>relative_level</code></td><td>Street lights bend towards the road with the green lamp's brightness, tip up to ~8.6°; straight when green is off or under Reduce motion</td></tr>
+            <tr><td>Amber lamp (mid band)</td><td>Measured</td><td><code>select_lamps</code>, <code>relative_level</code></td><td>Windows grow with the amber lamp's brightness, up to 20%; normal size when amber is off or under Reduce motion</td></tr>
+            <tr><td>Beat onset + tempo</td><td>Computed</td><td>—</td><td>The pigeon bobs its head once every two beats; frozen by Reduce motion</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section id="help" class="help" hidden aria-labelledby="help-heading">
+        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
+        <p>Choose an audio file, then press Play. The pigeon on the signal bobs its head in half time with the beat; each tone band that is playing lights its lamp (bass red, mids amber, highs green), and loudness sets how bright they burn. Silence turns every lamp off. The pedestrian crossing below flips between wait and cross on the beat. Reduce motion freezes the spatial movement. Reset pauses and rewinds the current track, restores controls, and centers the camera.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
+        <p>Focused form controls keep their native keys. Space activates a focused button. Reduced motion stops the pigeon's bob and fixes the camera; the lamps still change colour. You can still move the camera deliberately.</p>
+      </section>
+      <footer><p id="mapping-note">Declared correspondence only — not pitch detection: three frequency bands only. Graphics never own the audio clock. <a href="./architecture.html">See how it works</a></p><p>Rubén Vega Balbás / UDIT · Track rights cleared for this demo</p></footer>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
