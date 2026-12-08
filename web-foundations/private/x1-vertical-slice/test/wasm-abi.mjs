@@ -4,10 +4,11 @@ import { readFile } from 'node:fs/promises';
 const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(bytes);
 const k = instance.exports;
-const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'strike', 'tension',
+const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'tension',
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step'];
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues'];
+const OUTPUT_LEN = 32;
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -33,9 +34,8 @@ for (const a of hostile) {
     for (const c of hostile) {
       inRange(k.onset_baseline(a, b, c), 0, 1, 'onset_baseline');
       inRange(k.bass_peak(a, b, c), 0, 1, 'bass_peak');
-      inRange(k.strike(a, b, c), 0, 1, 'strike');
       inRange(k.tension(a, b, c), 0, 1, 'tension');
-      inRange(k.strike_light(a, b, c, a), 0, 14.8, 'strike_light');
+      inRange(k.strike_light(a, b, c), 0, 7.3, 'strike_light');
       for (const d of hostile) {
         inRange(k.smooth(a, b, c, d), 0, 1, 'smooth');
         for (const e of hostile) {
@@ -66,7 +66,7 @@ assert.equal(k.onset(0.6, 0.05, 0.05, 1, 0), 0, 'silence never fires');
 assert.equal(k.flash_allowed(0.33), 0);
 assert.equal(k.glow(0), k.glow(NaN));
 // Signal ABI: null pointers are ignored, hostile buffers and arguments stay finite.
-assert.equal(k.signal_step(0, 48000, 2048, 0, 0.016, 1, 0.22, 0), 0, 'null signal returns null');
+assert.equal(k.signal_step(0, 48000, 2048, 0, 0.016, 1, 0.22, 0, 0), 0, 'null signal returns null');
 k.signal_reset(0);
 k.signal_free(0);
 const signal = k.signal_new();
@@ -74,14 +74,36 @@ new Float32Array(k.memory.buffer, k.signal_waveform(signal), 2048).fill(NaN);
 new Float32Array(k.memory.buffer, k.signal_spectrum(signal), 1024).fill(Infinity);
 for (const a of hostile) {
   for (const b of hostile) {
-    const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a), 30);
+    const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a, b), OUTPUT_LEN);
     assert.ok(out.every(Number.isFinite), `signal_step(${a}, ${b}) = ${out}`);
   }
 }
 k.signal_free(signal);
 const fresh = k.signal_new();
-const jumped = (time) => new Float32Array(k.memory.buffer, k.signal_step(fresh, 48000, 2048, time, 1 / 60, 1, 0.22, 0), 30)[18];
+const jumped = (time) => new Float32Array(k.memory.buffer, k.signal_step(fresh, 48000, 2048, time, 1 / 60, 1, 0.22, 0, 0), OUTPUT_LEN)[18];
 assert.deepEqual([jumped(100), jumped(100.02), jumped(3), jumped(3.02)], [0, 0, 1, 0], 'a loop wrap reports jumped once');
+// Cue timeline ABI: null ignored, impossible lengths and contents refused, a valid one used,
+// and stepping with it does not grow memory.
+assert.equal(k.signal_cues_input(0, 10), 0, 'null signal');
+assert.equal(k.signal_cues(0), 0);
+assert.equal(k.prescan_cues(0), 0);
+assert.equal(k.prescan_cues_len(0), 0);
+assert.equal(k.signal_cues_input(fresh, 2), 0, 'shorter than the header');
+assert.equal(k.signal_cues_input(fresh, 0xffffffff), 0, 'over the one-hour limit');
+const timeline = (data) => {
+  const at = k.signal_cues_input(fresh, data.length);
+  new Float32Array(k.memory.buffer, at, data.length).set(data);
+  return k.signal_cues(fresh);
+};
+const frames = 600, curve = Array(4 * frames).fill(0.5);
+assert.equal(timeline([0, 1 / 60, frames, 1, ...curve, 2, 0.8]), 1, 'a valid timeline is used');
+for (const bad of [[NaN, 1 / 60, frames, 1, ...curve, 2, 0.8], [0, 1 / 60, frames, 1, ...curve, 2, 1.5], [0, 1 / 60, frames, 2, ...curve, 3, 2, 0.5, 0.5]]) {
+  assert.equal(timeline(bad), 0, `refused: ${bad.slice(0, 4)}`);
+}
+assert.equal(timeline([0, 1 / 60, frames, 1, ...curve, 2, 0.8]), 1);
+const pages = k.memory.buffer.byteLength;
+for (let i = 0; i < 10000; i++) k.signal_step(fresh, 48000, 2048, (i % 600) / 60, 1 / 60, 1, 0.22, 0, 0.03);
+assert.equal(k.memory.buffer.byteLength, pages, 'signal steps with a timeline do not grow Wasm memory');
 k.signal_free(fresh);
 // Swarm ABI: null ignored, hostile time and values stay finite, count is clamped.
 assert.equal(k.swarm_step(0, 1, 0.5, 0.5, 0, 300), 0, 'null swarm returns null');
@@ -92,25 +114,38 @@ for (const a of hostile) {
   assert.ok(out.every(Number.isFinite), `swarm_step(${a})`);
 }
 k.swarm_free(swarm);
-// Quality ABI: null ignored, hostile arguments stay finite, pixel ratio stays in 0.5..1.5.
-assert.equal(k.quality_step(0, 0.016, 1, 1280, 1, -1, 720, 1, 0), 0, 'null quality returns null');
+// Quality ABI: null ignored, hostile arguments stay finite; 12 values (the authored scene and
+// the view), pixel ratio in 0.5..1.5, letterbox 0..0.5, reveal 0..1.
+assert.equal(k.quality_step(0, 0.016, 1280, 720, 1, 1, 0), 0, 'null quality returns null');
 k.quality_free(0);
 const stats = k.quality_new();
 for (const a of hostile) {
-  const out = new Float32Array(k.memory.buffer, k.quality_step(stats, a, a, a, a, a, a, a, a), 17);
-  assert.ok(out.every(Number.isFinite) && out[2] >= 0.5 && out[2] <= 1.5, `quality_step(${a}) = ${out}`);
-  assert.ok(out[13] >= 0 && out[13] <= 0.5 && out[14] >= 0 && out[14] <= 1, `letterbox/reveal(${a}) = ${out}`);
+  const out = new Float32Array(k.memory.buffer, k.quality_step(stats, a, a, a, a, a, a), 12);
+  assert.ok(out.every(Number.isFinite) && out[0] >= 0.5 && out[0] <= 1.5, `quality_step(${a}) = ${out}`);
+  assert.ok(out[8] >= 0 && out[8] <= 0.5 && out[9] >= 0 && out[9] <= 1, `letterbox/reveal(${a}) = ${out}`);
 }
 k.quality_free(stats);
-// Camera ABI: null ignored, hostile time, nudge and aspect stay finite.
-assert.equal(k.camera_step(0, 0, 0.016, 0, 0, 0, 0, 0, 1.5), 0, 'null camera returns null');
+// Camera ABI: null ignored, hostile time, nudge, aspect and tension stay finite; six floats.
+assert.equal(k.camera_step(0, 0, 0.016, 0, 0, 0, 0, 0, 1.5, 0), 0, 'null camera returns null');
 k.camera_free(0);
 const camera = k.camera_new();
 for (const a of hostile) {
   for (const b of hostile) {
-    const out = new Float32Array(k.memory.buffer, k.camera_step(camera, a, b, a, b, a, b, a, b), 6);
+    const out = new Float32Array(k.memory.buffer, k.camera_step(camera, a, b, a, b, a, b, a, b, a), 6);
     assert.ok(out.every(Number.isFinite), `camera_step(${a}, ${b}) = ${out}`);
+    assert.ok(Math.hypot(out[0] - out[3], out[1] - out[4], out[2] - out[5]) <= 9 * 1.35 + 1e-3, `camera distance ${out}`);
+    assert.deepEqual([...out.slice(3)].map((x) => Math.round(x * 1e4) / 1e4), [0, 1.9, 0], 'the target is Titania');
   }
 }
+// The same input sequence replays the same path, and 10,000 steps do not grow memory.
+const path = () => {
+  const c = k.camera_new(), out = [];
+  for (let i = 0; i < 10000; i++) out.push(...new Float32Array(k.memory.buffer, k.camera_step(c, i / 60, 1 / 60, 0, 0, 0, 0, 0, 1.5, (i % 600) / 600), 6));
+  k.camera_free(c);
+  return out;
+};
+const cameraPages = k.memory.buffer.byteLength;
+assert.deepEqual(path(), path(), 'camera replay');
+assert.equal(k.memory.buffer.byteLength, cameraPages, 'camera steps do not grow Wasm memory');
 k.camera_free(camera);
 console.log(`Wasm ABI: ${names.length + signalNames.length} exports, finite bounds, binary onset, replay and frame-rate invariance passed`);

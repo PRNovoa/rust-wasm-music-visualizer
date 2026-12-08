@@ -6,3 +6,17 @@ export function formatTime(seconds) {
   const value = Math.floor(clamp(seconds, 0, Number.MAX_SAFE_INTEGER));
   return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
 }
+
+/** Wrap `load` (url → promise) so `idle` runs each time every load it started has really
+ *  finished, timed out on the caller's side or not: the Draco decoder's workers are freed only
+ *  after the last decode, even one that ends after the scene gave up waiting. */
+export function trackLoads(load, idle) {
+  let running = 0;
+  const finished = () => { if (--running === 0) idle(); };
+  return (url) => {
+    running++;
+    const work = load(url);
+    work.then(finished, finished);
+    return work;
+  };
+}

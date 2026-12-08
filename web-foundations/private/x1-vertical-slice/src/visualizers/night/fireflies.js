@@ -1,5 +1,5 @@
 // Draws the Rust firefly swarm as one InstancedMesh. Positions, size, colour and the four
-// brightest (which light the fog) all come from rust/src/swarm.rs; this file only copies them.
+// that light the fog (always the same four) all come from rust/src/swarm.rs; this file only copies them.
 import { createSwarm, SWARM_MAX } from './swarm.js';
 
 const COLOR = '#d8ff9a';

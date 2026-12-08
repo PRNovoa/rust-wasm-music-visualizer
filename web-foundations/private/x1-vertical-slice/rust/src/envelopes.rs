@@ -32,14 +32,19 @@ pub extern "C" fn envelope(
     approach(previous, input, delta_seconds, tau)
 }
 
-/// Storm tension: a slow simulation that builds toward `drive` with tau 12 s and
-/// calms with tau 6 s, so it follows the song's build rather than single hits. Output 0..1.
+/// Storm rise and calm time constants (seconds). `drive` is the song's overall intensity,
+/// already smoothed over a second (cues.rs), so the storm follows loud and quiet passages
+/// promptly without pumping on single hits; the fog and wind settle behind it (Designed).
+pub const STORM_RISE: f32 = 0.35;
+pub const STORM_CALM: f32 = 0.8;
+
+/// Storm tension: follows `drive` with tau STORM_RISE up and STORM_CALM down. Output 0..1.
 #[unsafe(no_mangle)]
 pub extern "C" fn tension(previous: f32, drive: f32, delta_seconds: f32) -> f32 {
     let tau = if unit(drive) > unit(previous) {
-        12.0
+        STORM_RISE
     } else {
-        6.0
+        STORM_CALM
     };
     approach(previous, drive, delta_seconds, tau)
 }
@@ -94,14 +99,22 @@ mod tests {
     }
 
     #[test]
-    fn tension_rises_slowly_and_decays() {
-        let run = |start: f32, drive: f32, seconds: u32| {
-            (0..seconds * 60).fold(start, |v, _| tension(v, drive, DT))
+    fn tension_follows_the_level_promptly_and_calms_more_slowly() {
+        let run = |start: f32, drive: f32, frames: u32| {
+            (0..frames).fold(start, |v, _| tension(v, drive, DT))
         };
+        // A third of a second reaches most of a new level; one frame is a small step.
         assert!(run(0.0, 1.0, 1) < 0.1);
-        let built = run(0.0, 1.0, 12);
-        assert!(built > 0.55, "{built}");
-        assert!(run(built, 0.0, 6) < 0.4);
+        let built = run(0.0, 1.0, 20);
+        assert!((0.55..0.75).contains(&built), "{built}");
+        assert!(run(0.0, 1.0, 120) > 0.99);
+        // Calming takes longer than building.
+        assert!(
+            run(1.0, 0.0, 20) > 1.0 - built + 0.1,
+            "{}",
+            run(1.0, 0.0, 20)
+        );
+        assert!(run(1.0, 0.0, 240) < 0.01);
     }
 
     #[test]

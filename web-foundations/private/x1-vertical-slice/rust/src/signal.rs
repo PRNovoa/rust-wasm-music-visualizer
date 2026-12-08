@@ -1,17 +1,26 @@
 //! `Signal`: the whole path after the FFT in one call per frame. JS writes the analyser
 //! arrays into its buffers in Wasm memory; `signal_step` returns the visual values.
+//!
+//! With a scanned song's cue timeline (cues.rs) the music is read at the playing position:
+//! overall intensity drives the storm, the mid and high curves the glow and fireflies, and the
+//! scanned bass attacks the accents. Without one (no scan yet, a failed or over-long scan) the
+//! live analyser drives the same responses. The live onset detector always runs: it refines
+//! the beat clock.
 
+use crate::cues::{Cues, absolute_intensity};
 use crate::envelopes::{envelope, intensity, tension};
 use crate::features::features;
 use crate::float::Float;
 use crate::mappings::{
-    LIGHTNING_GAP, LIGHTNING_TENSION, MIST_SPEED, cloth, emissive, fireflies, fog_cards,
-    fog_density, glow, lightning, mist_opacity, moonbeam, strike_light,
+    ACCENT_DECAY, ACCENT_RISE, ATMOSPHERE, GLOW_STORM, LIGHTNING_GAP, LIGHTNING_STRENGTH,
+    LIVE_LEVEL, MIST_SPEED, cloth, emissive, fireflies, fog_cards, fog_density, glow, lightning,
+    mist_opacity, moonbeam, strike_light,
 };
 use crate::onset::{
-    GAP, GAP_ATTACK, GAP_BASS_RMS, bass_peak, flash_allowed, onset, onset_baseline, strike,
+    GAP, GAP_ATTACK, GAP_BASS_RMS, bass_peak, flash_allowed, onset, onset_baseline,
     strike_reference,
 };
+use crate::prescan::{SONG_LEN, Song};
 use crate::tempo::Tempo;
 use crate::util::{approach, frame, unit};
 
@@ -21,8 +30,11 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// Output array order; src/signal.js mirrors it. `flash`, `fired`, `jumped` are 0 or 1;
 /// `onsets` counts; `downbeat` is 0..3. Ranges: hover -0.2..0.2 m, tilt and sway radians
 /// (float.rs), beatPeriod 0.3..1.5 s, the phases, confidences and lightning 0..1,
-/// mistDrift metres (grows with media time), mistOpacity 0.12..0.32.
-pub const OUTPUT: [&str; 30] = [
+/// mistDrift metres (grows with media time), mistOpacity 0.12..0.32. `fired` is a bass accent
+/// (a scanned attack reached, or the live detector without a timeline) and `strike` the
+/// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
+/// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow.
+pub const OUTPUT: [&str; 32] = [
     "rms",
     "bass",
     "mid",
@@ -53,12 +65,18 @@ pub const OUTPUT: [&str; 30] = [
     "lightning",
     "mistDrift",
     "mistOpacity",
+    "intensity",
+    "atmosphere",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
 const ATTACK: f32 = 0.05;
-/// Mid and high envelopes attack this fast: the lights may jump with the music.
+/// The high envelope attacks this fast: the fireflies may jump with the music.
 const LIGHT_ATTACK: f32 = 0.03;
+/// The mids (the warm glow around Titania) swell and fade slowly: phrases, not hits. Bass
+/// strikes keep the quick accents (Designed, Task 12c).
+const MID_ATTACK: f32 = 0.45;
+const MID_RELEASE: f32 = 1.4;
 /// The cloth's slow bass envelope: attack and release in seconds.
 const CLOTH_ATTACK: f32 = 0.6;
 const CLOTH_RELEASE: f32 = 1.5;
@@ -68,17 +86,44 @@ const CLOTH_RELEASE: f32 = 1.5;
 /// the scene mappings (Designed). The strike detector and the meters keep the raw values: the
 /// onset rule is relative to the song's own level.
 pub const SCENE_GAIN: [f32; 3] = [10.0, 8.0, 14.0];
+/// The playback gain every level constant was tuned at (the default volume). The analyser
+/// hears the recording before the volume control, so the volume never changes the scene: live
+/// features are scaled by this (or by the scan's gain) instead.
+pub const TUNED_GAIN: f32 = 0.7;
 /// Media time running back more than this (seconds) is a loop wrap or a seek, not audio clock
 /// jitter: the signal forgets its history.
 pub const JUMP_BACK: f64 = 0.5;
 /// Media time running ahead more than this beyond the raw frame interval is a seek forward.
 pub const JUMP_AHEAD: f64 = 1.0;
+/// The largest output latency the presentation correction trusts (seconds).
+pub const LATENCY_MAX: f32 = 0.5;
+
+/// How far behind media time a frame should show the song: the audio still on its way to the
+/// listener (the browser's `outputLatency` estimate), less the one frame the drawing takes to
+/// appear. `Signal::step` smooths it so the position never runs backwards. Measured on the RTX 2060 with tools/browser/av-sync.mjs: uncorrected, the accent
+/// was drawn about 20 ms before the browser's estimate of when the kick is heard; the rest of
+/// the output path (driver, speaker, Bluetooth) is not measured. Missing or hostile latency
+/// means none.
+pub fn presentation(latency: f32, delta: f32) -> f64 {
+    let latency = if latency.is_finite() {
+        latency.clamp(0.0, LATENCY_MAX)
+    } else {
+        0.0
+    };
+    f64::from((latency - frame(delta)).max(0.0))
+}
+
+/// The beat grid drives only where the song keeps it: local rhythm (cues.rs) at least this,
+/// twice the chance share of the flux on the beats (the scan's own minimum for a grid).
+pub const GRID_RHYTHM: f32 = 0.5;
 
 /// All per-frame state, plus the analyser buffers JS writes into and the output it reads.
 #[repr(C)]
 pub struct Signal {
     pub waveform: [f32; WAVEFORM_LEN],
     pub spectrum: [f32; SPECTRUM_LEN],
+    /// Where JS copies a finished scan's SONG values (`signal_song` reads them).
+    pub song_input: [f32; SONG_LEN],
     output: [f32; OUTPUT_LEN],
     bass_env: f32,
     /// Slow bass envelope for the cloth.
@@ -104,9 +149,33 @@ pub struct Signal {
     bolt_age: f32,
     /// Media time of the last bolt: the gap is counted like the flash cap, in media time.
     last_bolt: f64,
+    /// Seconds of real frame time this signal has advanced (raw deltas), and its value at the
+    /// last flash and the last bolt. Kept through resets, seeks and loop wraps: media time
+    /// starts over there, so a short loop would otherwise reopen the flash cap at every wrap.
+    clock: f64,
+    flash_clock: f64,
+    bolt_clock: f64,
     tempo: Tempo,
     /// Kept through resets and jumps: Titania must not snap to a new height.
     float: Float,
+    /// The pre-scanned song (levels, lightning rule, grid), kept through resets and jumps.
+    song: Song,
+    /// Scan gain over analyser gain: live features times this are on the scan's scale.
+    ratio: f32,
+    /// The song's cue timeline; empty without a scan. Kept through resets and jumps.
+    cues: Cues,
+    /// Live fallback: smoothed power of the RMS, for the overall intensity.
+    power: f32,
+    /// Bass accent: its decaying target and the light following it.
+    accent_target: f32,
+    /// Presentation delay (seconds behind media time) and the media time it was set at.
+    delay: f64,
+    media: f64,
+    /// Media time of a live frame's audio minus its presentation position: the analyser
+    /// measures the window centre, before the presentation delay.
+    lag: f64,
+    /// The slow storm (fog, mist, wind) following the tension.
+    atmosphere: f32,
 }
 
 impl Default for Signal {
@@ -120,6 +189,7 @@ impl Signal {
         Signal {
             waveform: [0.0; WAVEFORM_LEN],
             spectrum: [f32::NEG_INFINITY; SPECTRUM_LEN],
+            song_input: [0.0; SONG_LEN],
             output: [0.0; OUTPUT_LEN],
             bass_env: 0.0,
             slow_bass: 0.0,
@@ -138,24 +208,93 @@ impl Signal {
             last_time: f64::NAN,
             bolt_age: f32::INFINITY,
             last_bolt: f64::NEG_INFINITY,
+            clock: 0.0,
+            flash_clock: f64::NEG_INFINITY,
+            bolt_clock: f64::NEG_INFINITY,
             tempo: Tempo::new(),
             float: Float::new(),
+            song: Song::DEFAULT,
+            ratio: 1.0,
+            cues: Cues::default(),
+            power: 0.0,
+            accent_target: 0.0,
+            delay: f64::NAN,
+            media: f64::NAN,
+            lag: 0.0,
+            atmosphere: 0.0,
         }
     }
 
+    /// Use a pre-scanned song whose analyser hears the recording at `gain` (1 in the app: the
+    /// analyser sits before the volume). The grid's live fit is kept. Without a scan the
+    /// features are brought to the tuned gain.
+    pub fn use_song(&mut self, song: Song, gain: f32) {
+        self.song = song;
+        let reference = if song.scan_gain > 0.0 {
+            song.scan_gain
+        } else {
+            TUNED_GAIN
+        };
+        self.ratio = if gain.is_finite() && gain > 0.0 {
+            reference / gain
+        } else {
+            1.0
+        };
+        self.tempo.set_grid(song.grid);
+    }
+
+    /// Room for a song's cue timeline of `len` floats; the old one is dropped. See cues.rs.
+    pub fn cues_input(&mut self, len: usize) -> Option<&mut [f32]> {
+        self.cues.input(len)
+    }
+
+    /// Use the timeline written into `cues_input`; false (live analysis) if it is invalid.
+    pub fn use_cues(&mut self) -> bool {
+        let valid = self.cues.commit();
+        self.last_time = f64::NAN; // the next step puts the cursor at the playing position
+        valid
+    }
+
+    /// A band feature on the scene's 0..1 scale: the song's floor maps to 0, its loud level to 1.
+    /// `x` is already on the scan's scale (`advance` applies the ratio).
+    fn level(&self, band: usize, x: f32) -> f32 {
+        unit((x - self.song.floor[band]) * self.song.gain[band])
+    }
+
     /// Forget every envelope, the baseline, the peak, the lockout, the tempo and the onset
-    /// count. The float keeps its phase and height so Titania glides on instead of snapping.
+    /// count. The float keeps its phase and height so Titania glides on instead of snapping;
+    /// the song, its timeline (the cursor moves at the next step) and the real-time flash and
+    /// bolt limits are kept too. A visible bolt goes out: a paused scene steps once after a
+    /// reset and must not freeze a lit sky.
     pub fn reset(&mut self) {
         let (waveform, spectrum, float) = (self.waveform, self.spectrum, self.float);
+        let (song_input, song, ratio) = (self.song_input, self.song, self.ratio);
+        let cues = core::mem::take(&mut self.cues);
+        let (clock, flash_clock, bolt_clock) = (self.clock, self.flash_clock, self.bolt_clock);
+        // The presentation delay is the output path's, not the song's: a jump keeps it, so the
+        // shown position cannot rewind on the frames after a wrap or seek.
+        let (delay, media, lag) = (self.delay, self.media, self.lag);
         *self = Signal {
             waveform,
             spectrum,
+            song_input,
             float,
+            song,
+            ratio,
+            clock,
+            flash_clock,
+            bolt_clock,
+            cues,
+            delay,
+            media,
+            lag,
             ..Signal::new()
         };
+        self.tempo.set_grid(song.grid);
     }
 
-    /// Read the buffers (`fft_size` samples, `fft_size / 2` bins) and advance one frame.
+    /// Read the buffers (`fft_size` samples, `fft_size / 2` bins) and advance one frame at the
+    /// presentation position of media `time` (see `presentation`).
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -166,6 +305,7 @@ impl Signal {
         storm: f32,
         release: f32,
         reduced: f32,
+        latency: f32,
     ) -> &[f32; OUTPUT_LEN] {
         let n = if fft_size.is_finite() && fft_size >= 1.0 {
             (fft_size as usize).min(WAVEFORM_LEN)
@@ -178,7 +318,32 @@ impl Signal {
             sample_rate,
             fft_size,
         );
-        self.advance(input, time, delta, storm, release, reduced >= 0.5)
+        // The delay may shrink at once but grows by at most half the media time that passed,
+        // so the shown position never runs backwards with uneven frame intervals.
+        let wanted = presentation(latency, delta);
+        let passed = time - self.media;
+        self.delay = if self.delay.is_nan() || !passed.is_finite() {
+            wanted
+        } else {
+            self.delay + (wanted - self.delay).min(0.5 * passed.max(0.0))
+        };
+        if time.is_finite() {
+            self.media = time;
+        }
+        let centre = if sample_rate.is_finite() && sample_rate > 0.0 {
+            n as f64 / 2.0 / f64::from(sample_rate)
+        } else {
+            0.0
+        };
+        self.lag = self.delay - centre;
+        self.advance(
+            input,
+            time - self.delay,
+            delta,
+            storm,
+            release,
+            reduced >= 0.5,
+        )
     }
 
     /// One frame from features `[rms, bass, mid, high]`; `time` is media time in seconds and
@@ -186,7 +351,7 @@ impl Signal {
     /// media time jumping, resets the history first and reports `jumped`.
     pub fn advance(
         &mut self,
-        [rms, bass, mid, high]: [f32; 4],
+        raw: [f32; 4],
         time: f64,
         delta: f32,
         storm: f32,
@@ -205,7 +370,13 @@ impl Signal {
         if jumped {
             self.reset();
         }
+        // Live features on the scan's (or the tuned) scale; the meters keep the raw ones.
+        let [rms, bass, mid, high] = raw.map(|x| x * self.ratio);
+        // First step after a reset, a jump or a new timeline: the cursor moves to the playing
+        // position (cues.rs `seek`: nothing older than LATE is replayed).
+        let fresh = self.last_time.is_nan();
         self.last_time = t;
+        self.clock += interval;
         let dt = frame(delta);
         self.gap_left = (self.gap_left - dt).max(0.0);
         let rising = unit(bass) > self.last_bass;
@@ -223,65 +394,113 @@ impl Signal {
             self.gap_left = GAP_ATTACK;
         }
         let mut flash = 0.0;
-        self.bolt_age += dt;
+        // Transient lights age by the real time that passed (a stall must not hold them lit).
+        let elapsed = interval as f32;
+        self.bolt_age += elapsed;
+        let live = t + self.lag; // when the live frame's audio plays, in media time
+        let timeline = self.cues.is_active();
+        self.tempo
+            .support(!timeline || self.cues.rhythm(t) >= GRID_RHYTHM);
         self.tempo.advance(delta, t);
-        self.tempo.hear(bass, t);
+        self.tempo.hear(bass, live);
         if fired == 1.0 {
             self.last_onset = t;
+            if !timeline {
+                self.tempo.onset(live, bass);
+            }
+        }
+        // The accent: a scanned attack at this position, or the live strike without a timeline.
+        // Its light fades with ACCENT_DECAY s and rises in ACCENT_RISE s, at any frame rate.
+        self.accent_target *= (-elapsed / ACCENT_DECAY).exp();
+        let accent = if !timeline {
+            (fired == 1.0).then(|| self.level(0, bass))
+        } else {
+            if fresh {
+                self.cues.seek(t);
+            }
+            // The beat clock hears the scanned attacks at their own times.
+            self.cues.take(t).map(|(when, strength)| {
+                self.tempo.onset(when, strength);
+                strength
+            })
+        };
+        let fired = if accent.is_some() { 1.0 } else { 0.0 };
+        if let Some(strength) = accent {
             self.onsets += 1;
-            self.tempo.onset(t, bass);
-            let allowed = flash_allowed((t - self.last_flash) as f32) == 1.0;
+            // The cap holds in media time and in real time (across loop wraps and seeks).
+            let allowed = flash_allowed((t - self.last_flash) as f32) == 1.0
+                && flash_allowed((self.clock - self.flash_clock) as f32) == 1.0;
+            if allowed {
+                // Reduced motion keeps the accent as a slow swell (below), never a flash.
+                self.accent_target = self.accent_target.max(unit(strength));
+            }
             if !reduced && allowed {
                 flash = 1.0;
                 self.last_flash = t;
+                self.flash_clock = self.clock;
             }
-            // Lightning rides on a strike flash (so it stays inside the flash cap); with
-            // reduced motion it is a slow swell instead of a flash.
+            // Lightning rides on a strong accent's flash (so it stays inside the flash cap);
+            // with reduced motion it is a slow swell instead of a flash.
             // A bolt waits for the previous one to fade (the slow swell outlasts the gap).
             let faded = lightning(self.bolt_age, if reduced { 1.0 } else { 0.0 }) < 0.05;
             if (flash == 1.0 || reduced && allowed)
-                && self.tension >= LIGHTNING_TENSION
+                && strength >= LIGHTNING_STRENGTH
+                && self.tension >= self.song.lightning
                 && t - self.last_bolt >= f64::from(LIGHTNING_GAP)
+                && self.clock - self.bolt_clock >= f64::from(LIGHTNING_GAP)
                 && faded
             {
                 self.bolt_age = 0.0;
                 self.last_bolt = t;
+                self.bolt_clock = self.clock;
             }
         }
         self.baseline = onset_baseline(self.baseline, bass, delta);
         self.peak = bass_peak(self.peak, bass, delta);
         self.last_bass = unit(bass);
-        let [bass_gain, mid_gain, high_gain] = SCENE_GAIN;
-        self.bass_env = envelope(
-            self.bass_env,
-            unit(bass * bass_gain),
-            delta,
-            ATTACK,
-            release,
-        );
+        let scene_bass = self.level(0, bass);
+        self.bass_env = envelope(self.bass_env, scene_bass, delta, ATTACK, release);
         self.slow_bass = approach(
             self.slow_bass,
-            unit(bass * bass_gain),
+            scene_bass,
             delta,
-            if unit(bass * bass_gain) > self.slow_bass {
+            if scene_bass > self.slow_bass {
                 CLOTH_ATTACK
             } else {
                 CLOTH_RELEASE
             },
         );
         let light = |previous, input| envelope(previous, input, delta, LIGHT_ATTACK, release);
-        self.mid = light(self.mid, unit(mid * mid_gain));
-        self.high = light(self.high, unit(high * high_gain));
-        self.pulse = strike(self.pulse, fired, delta);
-        // Reduced motion: the strike becomes a slow swell following the pulse.
+        // The music at this position: the timeline, or the live analyser without one.
+        let (scene_mid, scene_high, level) = if self.cues.is_active() {
+            (self.cues.mid(t), self.cues.high(t), self.cues.intensity(t))
+        } else {
+            self.power = approach(self.power, unit(rms) * unit(rms), delta, LIVE_LEVEL);
+            (
+                self.level(1, mid),
+                self.level(2, high),
+                absolute_intensity(f64::from(self.power)),
+            )
+        };
+        self.mid = envelope(self.mid, scene_mid, delta, MID_ATTACK, MID_RELEASE);
+        self.high = light(self.high, scene_high);
+        // Falling follows the target at once (it decays on its own, and a stall has aged it).
+        self.pulse = if self.accent_target < self.pulse {
+            self.accent_target
+        } else {
+            approach(self.pulse, self.accent_target, delta, ACCENT_RISE)
+        };
+        // Reduced motion: the accent becomes a slow swell following the pulse.
         self.swell = envelope(self.swell, self.pulse, delta, 0.4, 1.5);
         let strike = if reduced { self.swell } else { self.pulse };
-        let drive = intensity(
-            (0.6 * f64::from(self.bass_env) + 0.4 * f64::from(self.mid)) as f32,
-            storm,
-        );
-        self.tension = tension(self.tension, drive, delta);
-        let (glow, fog) = (glow(self.mid), fog_density(self.tension));
+        // The storm follows the song's overall level here; the fog, mist and wind settle
+        // more slowly behind it.
+        self.tension = tension(self.tension, intensity(level, storm), delta);
+        self.atmosphere = approach(self.atmosphere, self.tension, delta, ATMOSPHERE);
+        let glow = glow(unit(
+            (1.0 - GLOW_STORM) * self.mid + GLOW_STORM * self.tension,
+        ));
+        let fog = fog_density(self.atmosphere);
         let [hover, tilt, sway] = self.float.step(delta, &self.tempo, self.tension, reduced);
         let drift = if reduced {
             0.0
@@ -290,11 +509,11 @@ impl Signal {
         };
         let reduced = if reduced { 1.0 } else { 0.0 };
         self.output = [
-            rms,
-            bass,
-            mid,
-            high,
-            cloth(self.slow_bass, self.tension),
+            raw[0],
+            raw[1],
+            raw[2],
+            raw[3],
+            cloth(self.slow_bass, self.atmosphere),
             glow,
             fireflies(self.high),
             fog,
@@ -304,7 +523,7 @@ impl Signal {
             self.onsets as f32,
             fired,
             hover,
-            strike_light(glow, flash, strike, reduced),
+            strike_light(glow, strike, reduced),
             moonbeam(glow),
             emissive(glow),
             fog_cards(fog),
@@ -319,7 +538,9 @@ impl Signal {
             self.float.phase(),
             lightning(self.bolt_age, reduced),
             drift,
-            mist_opacity(self.tension),
+            mist_opacity(self.atmosphere),
+            level,
+            self.atmosphere,
         ];
         &self.output
     }
@@ -361,7 +582,8 @@ pub unsafe extern "C" fn signal_spectrum(signal: *mut Signal) -> *mut f32 {
 }
 
 /// Advance one frame from the buffers. Returns the OUTPUT array (null for a null signal).
-/// `reduced >= 0.5` means reduced motion. Hostile numbers are treated as silence.
+/// `reduced >= 0.5` means reduced motion; `latency` is the browser's output latency in
+/// seconds (0 if unknown). Hostile numbers are treated as silence.
 ///
 /// # Safety
 /// `signal` is null or a live pointer from `signal_new`.
@@ -376,11 +598,67 @@ pub unsafe extern "C" fn signal_step(
     storm: f32,
     release: f32,
     reduced: f32,
+    latency: f32,
 ) -> *const f32 {
     unsafe { signal.as_mut() }.map_or(core::ptr::null(), |s| {
-        s.step(sample_rate, fft_size, time, delta, storm, release, reduced)
-            .as_ptr()
+        s.step(
+            sample_rate,
+            fft_size,
+            time,
+            delta,
+            storm,
+            release,
+            reduced,
+            latency,
+        )
+        .as_ptr()
     })
+}
+
+/// Where JS copies a finished scan's SONG values (SONG_LEN floats). Null for a null signal.
+///
+/// # Safety
+/// `signal` is null or a live pointer from `signal_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_song_input(signal: *mut Signal) -> *mut f32 {
+    unsafe { signal.as_mut() }.map_or(core::ptr::null_mut(), |s| s.song_input.as_mut_ptr())
+}
+
+/// Use the song in the song input at playback `gain` (0..1); call again when the gain changes.
+/// Zeros, or values no scan produces, restore the defaults (fixed gains and lightning rule,
+/// no grid).
+///
+/// # Safety
+/// `signal` is null or a live pointer from `signal_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_song(signal: *mut Signal, gain: f32) {
+    if let Some(s) = unsafe { signal.as_mut() } {
+        let song = Song::from_values(&s.song_input).unwrap_or(Song::DEFAULT);
+        s.use_song(song, gain);
+    }
+}
+
+/// Room for a song's cue timeline of `len` floats (cues.rs layout), dropping the old one; JS
+/// writes it there and calls `signal_cues`. Null for a null signal or a length no scan
+/// produces (the signal then has no timeline: live analysis).
+///
+/// # Safety
+/// `signal` is null or a live pointer from `signal_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_cues_input(signal: *mut Signal, len: u32) -> *mut f32 {
+    unsafe { signal.as_mut() }
+        .and_then(|s| s.cues_input(len as usize))
+        .map_or(core::ptr::null_mut(), |input| input.as_mut_ptr())
+}
+
+/// Check and use the timeline written into `signal_cues_input`. 1 if it is used, 0 if it was
+/// invalid (or the signal is null): playback then uses live analysis.
+///
+/// # Safety
+/// `signal` is null or a live pointer from `signal_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn signal_cues(signal: *mut Signal) -> u32 {
+    unsafe { signal.as_mut() }.map_or(0, |s| u32::from(s.use_cues()))
 }
 
 /// Clear the signal's state (not its buffers).
@@ -398,7 +676,8 @@ pub unsafe extern "C" fn signal_reset(signal: *mut Signal) {
 mod tests {
     use super::*;
     use crate::float::{AMP_MAX, AMP_MIN};
-    use crate::mappings::{CLOTH_TENSION, MIST_MAX, MIST_MIN};
+    use crate::mappings::LIGHTNING_TENSION;
+    use crate::mappings::{ACCENT_LIGHT, CLOTH_TENSION, GLOW_STORM, MIST_MAX, MIST_MIN};
     use crate::util::testing::*;
 
     const LOUD: [f32; 4] = [0.4, 0.7, 0.6, 0.5];
@@ -448,7 +727,7 @@ mod tests {
         run(&mut s, 0.0, 5.0, 1.0, false, |_| LOUD);
         let ten = run(&mut s, 5.0, 10.0, 1.0, false, |_| [0.0; 4]);
         assert!(
-            at(&ten, "cloth") - CLOTH_TENSION * at(&ten, "tension") < 0.01,
+            at(&ten, "cloth") - CLOTH_TENSION * at(&ten, "atmosphere") < 0.01,
             "{ten:?}"
         );
         let twenty = run(&mut s, 15.0, 10.0, 1.0, false, |_| [0.0; 4]);
@@ -458,7 +737,7 @@ mod tests {
         );
         assert_eq!(
             at(&twenty, "fogDensity"),
-            fog_density(at(&twenty, "tension"))
+            fog_density(at(&twenty, "atmosphere"))
         );
     }
 
@@ -467,6 +746,7 @@ mod tests {
         let mut s = Signal::new();
         run(&mut s, 0.0, 3.0, 1.0, false, click_fn(2.0));
         s.reset();
+        // Everything starts over, a lit bolt included (only the float glides on).
         let fresh = *Signal::new().advance(QUIET, 0.0, DT, 1.0, 0.22, false);
         assert_eq!(
             no_float(*s.advance(QUIET, 0.0, DT, 1.0, 0.22, false)),
@@ -555,14 +835,22 @@ mod tests {
         // Media time jumps back over JUMP_BACK: the signal resets on its own and says so.
         let wrap = *s.advance(QUIET, 1.5, DT, 1.0, 0.22, false);
         assert_eq!(at(&wrap, "jumped"), 1.0);
+        // Its strike may not flash or light up: the real-time flash cap outlives the reset.
+        assert_eq!((at(&wrap, "fired"), at(&wrap, "flash")), (1.0, 0.0));
+        let no_flash = |mut o: [f32; OUTPUT_LEN]| {
+            for name in ["flash", "strikeLight", "strike"] {
+                o[OUTPUT.iter().position(|n| *n == name).unwrap()] = 0.0;
+            }
+            no_float(o)
+        };
         assert_eq!(
-            no_float(wrap),
+            no_flash(wrap),
             {
                 let mut fresh = *Signal::new().advance(QUIET, 1.5, DT, 1.0, 0.22, false);
                 fresh[OUTPUT.iter().position(|n| *n == "jumped").unwrap()] = 1.0;
-                no_float(fresh)
+                no_flash(fresh)
             },
-            "the wrap frame equals a fresh signal's first frame"
+            "apart from the flash, the wrap frame equals a fresh signal's first frame"
         );
         // Half a second of quiet after the wrap, so only the re-armed detector is under test.
         let quiet = run(&mut s, 1.5 + 1.0 / 60.0, 0.48, 1.0, false, |_| QUIET);
@@ -587,7 +875,7 @@ mod tests {
         // 2 s of media time in one 1/60 s frame: a seek, not playback.
         let o = *s.advance(LOUD, 3.0 + 2.0, DT, 1.0, 0.22, false);
         assert_eq!(at(&o, "jumped"), 1.0);
-        assert!(at(&o, "tension") < 0.01, "{o:?}");
+        assert!(at(&o, "tension") < 0.05, "{o:?}");
     }
 
     #[test]
@@ -672,7 +960,8 @@ mod tests {
                 peak_r = peak_r.max(at(&r, "strike"));
             }
         }
-        assert_eq!((flashes, peak_n), (0.0, 1.0));
+        assert_eq!(flashes, 0.0);
+        assert!(peak_n > 0.8, "a full-strength click: {peak_n}");
         assert!(peak_r < 0.3, "{peak_r}");
         assert_eq!(
             at(
@@ -699,7 +988,7 @@ mod tests {
         s.spectrum[3] = f32::INFINITY;
         for a in HOSTILE {
             for b in HOSTILE {
-                let o = *s.step(a, b, a as f64, b, a, b, a);
+                let o = *s.step(a, b, a as f64, b, a, b, a, b);
                 assert!(o.iter().all(|v| v.is_finite()), "{a} {b}: {o:?}");
             }
         }
@@ -736,7 +1025,7 @@ mod tests {
             let r = if reduced { 1.0 } else { 0.0 };
             assert_eq!(
                 at(&o, "strikeLight"),
-                strike_light(at(&o, "glow"), at(&o, "flash"), at(&o, "strike"), r)
+                strike_light(at(&o, "glow"), at(&o, "strike"), r)
             );
             assert_eq!(at(&o, "moonbeam"), moonbeam(at(&o, "glow")));
             assert_eq!(at(&o, "emissive"), emissive(at(&o, "glow")));
@@ -796,7 +1085,9 @@ mod tests {
         }
         assert!(bolts.len() >= 5, "{bolts:?}");
         assert!(
-            bolts.windows(2).all(|w| w[1] - w[0] >= 1.0 - 1e-9),
+            bolts
+                .windows(2)
+                .all(|w| w[1] - w[0] >= f64::from(LIGHTNING_GAP) - 1e-9),
             "{bolts:?}"
         );
         for start in &flashes {
@@ -837,7 +1128,9 @@ mod tests {
         }
         assert!(bolts.len() >= 5, "{bolts:?}");
         assert!(
-            bolts.windows(2).all(|w| w[1] - w[0] >= 1.0 - 1e-9),
+            bolts
+                .windows(2)
+                .all(|w| w[1] - w[0] >= f64::from(LIGHTNING_GAP) - 1e-9),
             "{bolts:?}"
         );
     }
@@ -909,8 +1202,587 @@ mod tests {
         let mut s = Box::new(Signal::new());
         s.waveform = [0.2; WAVEFORM_LEN];
         s.spectrum = spectrum_with(48000.0, 140.0, -12.0).try_into().unwrap();
-        let o = *s.step(48000.0, 2048.0, 1.0, DT, 1.0, 0.22, 0.0);
+        let o = *s.step(48000.0, 2048.0, 1.0, DT, 1.0, 0.22, 0.0, 0.0);
         assert_eq!(at(&o, "rms"), 0.4);
         assert!(at(&o, "bass") > 0.4 && at(&o, "fired") == 1.0, "{o:?}");
+    }
+
+    #[test]
+    fn a_song_scales_the_bands_survives_resets_and_follows_the_gain() {
+        use crate::tempo::Grid;
+        let song = Song {
+            floor: [0.02, 0.0, 0.0],
+            gain: [20.0, 8.0, 14.0],
+            scan_gain: 0.7,
+            lightning: 0.3,
+            grid: Some(Grid {
+                period: 0.5,
+                offset: 0.0,
+                fit: 0.9,
+                downbeat_confidence: 0.5,
+            }),
+        };
+        let mut s = Signal::new();
+        s.use_song(song, 0.7);
+        assert_eq!(s.level(0, 0.02), 0.0);
+        assert!((s.level(0, 0.045) - 0.5).abs() < 1e-6);
+        // An analyser hearing the music at another gain: the ratio brings it to the scan's.
+        s.use_song(song, 0.35);
+        assert_eq!(s.ratio, 2.0);
+        s.use_song(song, 1.0);
+        assert!((s.ratio - 0.7).abs() < 1e-6);
+        // A seek resets the history, not the song: the grid drives the clock at once.
+        let o = *s.advance([0.1, 0.0, 0.0, 0.0], 30.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "jumped"), 0.0);
+        let o = *s.advance([0.1, 0.0, 0.0, 0.0], 90.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "jumped"), 1.0);
+        assert_eq!(at(&o, "tempoConfidence"), 0.9);
+        assert_eq!(at(&o, "beatPeriod"), 0.5);
+        assert_eq!(s.song, song);
+        // Zeros in the song input restore the defaults.
+        unsafe { signal_song(&mut s, 0.7) };
+        assert_eq!((s.song, s.ratio), (Song::DEFAULT, 1.0));
+        // Without a scan the app's full-scale analyser is brought to the tuned gain.
+        unsafe { signal_song(&mut s, 1.0) };
+        assert_eq!(s.ratio, TUNED_GAIN);
+    }
+
+    #[test]
+    fn a_short_loop_cannot_reopen_the_flash_cap() {
+        // A 0.2 s loop with a strike at its start, played for 5 s of real time at 60 fps:
+        // media time wraps 25 times, and the page resets the signal at each wrap (the audio
+        // element fires `seeking`).
+        let mut s = Signal::new();
+        let mut flashes = Vec::new();
+        for i in 0..300 {
+            let clock = f64::from(i) / 60.0;
+            let media = clock % 0.2;
+            if i > 0 && media < (clock - 1.0 / 60.0) % 0.2 {
+                s.reset();
+            }
+            let strike = media < 1.0 / 60.0;
+            let input = if strike {
+                [0.5, 0.9, 0.2, 0.1]
+            } else {
+                [0.5, 0.02, 0.2, 0.1]
+            };
+            let o = *s.advance(input, media, DT, 1.0, 0.22, false);
+            if at(&o, "flash") == 1.0 {
+                flashes.push(clock);
+            }
+        }
+        assert!(flashes.len() >= 5, "{flashes:?}");
+        for w in flashes.windows(2) {
+            assert!(w[1] - w[0] >= 1.0 / 3.0 - 1e-9, "{flashes:?}");
+        }
+        // A seek (JS reset) does not reopen it either.
+        let mut s = Signal::new();
+        let o = *s.advance([0.5, 0.9, 0.2, 0.1], 10.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "flash"), 1.0);
+        s.reset();
+        // Strikes every 100 ms for the next 0.25 s of real time: they fire, none flashes.
+        let (mut fired, mut flashed) = (0.0, 0.0);
+        for i in 0..15 {
+            let input = if i % 6 == 0 {
+                [0.5, 0.9, 0.2, 0.1]
+            } else {
+                [0.5, 0.02, 0.2, 0.1]
+            };
+            let o = *s.advance(input, 3.0 + f64::from(i) / 60.0, DT, 1.0, 0.22, false);
+            fired += at(&o, "fired");
+            flashed += at(&o, "flash");
+        }
+        assert!(fired > 0.0);
+        assert_eq!(flashed, 0.0);
+    }
+
+    #[test]
+    fn the_glow_follows_mids_slowly_while_bass_accents_stay_quick() {
+        // One frame of loud mids barely warms the glow; sustained mids do within 2 s.
+        let mut s = Signal::new();
+        run(&mut s, 0.0, 5.0, 1.0, false, |_| [0.1, 0.0, 0.0, 0.0]);
+        let rest = at(
+            s.advance([0.1, 0.0, 0.0, 0.0], 5.0, DT, 1.0, 0.22, false),
+            "glow",
+        );
+        let spike = at(
+            s.advance([0.1, 0.0, 0.2, 0.0], 5.0 + 1.0 / 60.0, DT, 1.0, 0.22, false),
+            "glow",
+        );
+        let full = glow(1.0);
+        assert!(spike - rest < 0.25 * (full - rest), "{rest} -> {spike}");
+        let held = run(&mut s, 5.1, 2.0, 1.0, false, |_| [0.1, 0.0, 0.2, 0.0]);
+        let target = glow(1.0 - GLOW_STORM + GLOW_STORM * at(&held, "tension"));
+        assert!(
+            at(&held, "glow") > rest + 0.85 * (target - rest),
+            "{} vs {target}",
+            at(&held, "glow")
+        );
+        // A bass strike still lights up on its own frame, scaled by its strength and bounded:
+        // a weak hit gives a small accent, a strong one at most ACCENT_LIGHT.
+        let hit = |bass: f32| {
+            let mut s = Signal::new();
+            run(&mut s, 0.0, 2.0, 1.0, false, |_| [0.3, 0.002, 0.1, 0.1]);
+            let base = at(&s.output, "strikeLight");
+            let o = *s.advance([0.5, bass, 0.1, 0.1], 2.0, DT, 1.0, 0.22, false);
+            assert_eq!((at(&o, "fired"), at(&o, "flash")), (1.0, 1.0), "{bass}");
+            let peak = run(&mut s, 2.0 + 1.0 / 60.0, 0.05, 1.0, false, |_| {
+                [0.3, 0.002, 0.1, 0.1]
+            });
+            (
+                at(&o, "strikeLight") - base,
+                at(&peak, "strikeLight") - base,
+            )
+        };
+        let (weak, strong) = (hit(0.03), hit(0.9));
+        assert!(strong.0 > 0.5 * ACCENT_LIGHT, "prompt: {strong:?}");
+        assert!(strong.0.max(strong.1) <= ACCENT_LIGHT + 1e-3, "{strong:?}");
+        assert!(
+            weak.0.max(weak.1) < 0.4 * strong.0,
+            "{weak:?} vs {strong:?}"
+        );
+    }
+
+    #[test]
+    fn a_quiet_steady_pad_never_accumulates_a_storm() {
+        let pad = |t: f64| [0.05, 0.004, 0.006 + 0.002 * (t * 0.6).sin() as f32, 0.002];
+        let mut s = Signal::new();
+        let early = run(&mut s, 0.0, 120.0, 1.0, false, pad);
+        let late = run(&mut s, 120.0, 240.0, 1.0, false, pad);
+        let (a, b) = (at(&early, "tension"), at(&late, "tension"));
+        assert!(b < 0.15 && (b - a).abs() < 0.01, "{a} -> {b}");
+        assert_eq!(at(&late, "lightning"), 0.0);
+    }
+
+    #[test]
+    fn beatless_music_makes_no_accents_and_no_lightning() {
+        // A swelling pad that fades in (mids and highs move slowly, no bass attacks), as in
+        // ambient music. (A pad that starts abruptly from silence is one real onset.)
+        let mut s = Signal::new();
+        let mut accents = 0.0;
+        for i in 0..120 * 60 {
+            let t = f64::from(i) / 60.0;
+            let fade = (t / 4.0).min(1.0) as f32;
+            let swell = fade * (0.5 + 0.5 * (t * 0.2).sin()) as f32;
+            let pad = [0.2 * fade, 0.01 * fade, 0.05 * swell, 0.02 * swell];
+            let o = *s.advance(pad, t, DT, 1.0, 0.22, false);
+            accents += at(&o, "flash") + at(&o, "lightning");
+        }
+        assert_eq!(accents, 0.0);
+    }
+
+    #[test]
+    fn a_build_releases_back_to_calm() {
+        let mut s = Signal::new();
+        let peak = at(&run(&mut s, 0.0, 60.0, 1.0, false, |_| LOUD), "tension");
+        let calm = at(
+            &run(&mut s, 60.0, 30.0, 1.0, false, |_| [0.02, 0.0, 0.0, 0.0]),
+            "tension",
+        );
+        assert!(peak > 0.5 && calm < 0.1 * peak, "{peak} -> {calm}");
+    }
+
+    #[test]
+    fn repeated_seeks_cannot_reopen_the_flash_cap() {
+        // A seek every 0.15 s of real time (media time leaps 5 s), a strike on every frame.
+        let mut s = Signal::new();
+        let mut flashes = Vec::new();
+        let mut media = 0.0;
+        for i in 0..600 {
+            let clock = f64::from(i) / 60.0;
+            if i % 9 == 0 {
+                media += 5.0;
+                s.reset();
+            } else {
+                media += 1.0 / 60.0;
+            }
+            let bass = if i % 3 == 0 { 0.9 } else { 0.02 };
+            if at(
+                s.advance([0.5, bass, 0.2, 0.1], media, DT, 1.0, 0.22, false),
+                "flash",
+            ) == 1.0
+            {
+                flashes.push(clock);
+            }
+        }
+        assert!(!flashes.is_empty());
+        for (k, &start) in flashes.iter().enumerate() {
+            let within = flashes[k..]
+                .iter()
+                .take_while(|&&t| t < start + 1.0)
+                .count();
+            assert!(within <= 3, "{flashes:?}");
+        }
+    }
+
+    /// A signal playing a timeline (60 Hz curves `curves`, attacks `(time, strength)`).
+    fn with_timeline(seconds: f64, curves: [f32; 3], attacks: &[(f64, f32)]) -> Signal {
+        let data = crate::cues::tests::timeline(seconds, curves, attacks);
+        let mut s = Signal::new();
+        s.cues_input(data.len()).unwrap().copy_from_slice(&data);
+        assert!(s.use_cues());
+        s
+    }
+
+    /// Run from `from` to `to` at `hz` with live `input`; the outputs and their times.
+    fn play(
+        s: &mut Signal,
+        from: f64,
+        to: f64,
+        hz: f64,
+        input: [f32; 4],
+    ) -> Vec<(f64, [f32; OUTPUT_LEN])> {
+        let frames = ((to - from) * hz).round() as usize;
+        (0..frames)
+            .map(|i| {
+                let t = from + i as f64 / hz;
+                (t, *s.advance(input, t, (1.0 / hz) as f32, 1.0, 0.22, false))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_accent_is_the_same_in_seconds_at_30_60_and_144_hz_and_scales_with_strength() {
+        let pulse = |hz: f64, strength: f32| {
+            let mut s = with_timeline(4.0, [0.3, 0.3, 0.3], &[(2.0, strength)]);
+            let out = play(&mut s, 1.0, 3.0, hz, [0.0; 4]);
+            let area: f32 = out.iter().map(|(_, o)| at(o, "strike") / hz as f32).sum();
+            let peak = out.iter().fold(0.0f32, |m, (_, o)| m.max(at(o, "strike")));
+            let fired: Vec<f64> = out
+                .iter()
+                .filter(|(_, o)| at(o, "fired") == 1.0)
+                .map(|(t, _)| *t)
+                .collect();
+            assert_eq!(fired.len(), 1, "{hz} Hz: one accent");
+            assert!(
+                fired[0] >= 2.0 && fired[0] < 2.0 + 1.0 / hz + 1e-9,
+                "{fired:?}"
+            );
+            (area, peak)
+        };
+        let (area, peak) = pulse(60.0, 0.9);
+        for hz in [30.0, 144.0] {
+            let (a, p) = pulse(hz, 0.9);
+            assert!((a / area - 1.0).abs() < 0.12, "{hz} Hz area {a} vs {area}");
+            assert!((p / peak - 1.0).abs() < 0.2, "{hz} Hz peak {p} vs {peak}");
+        }
+        // About ACCENT_DECAY seconds of full light: a pulse, not a single frame.
+        assert!((0.12..0.25).contains(&(area / 0.9)), "{area}");
+        let (weak, _) = pulse(60.0, 0.3);
+        assert!((weak / area - 0.3 / 0.9).abs() < 0.02, "{weak} vs {area}");
+    }
+
+    #[test]
+    fn a_stall_drops_stale_attacks_instead_of_a_burst() {
+        let attacks = [(2.0, 0.9), (2.1, 0.9), (2.2, 0.9), (2.3, 0.9)];
+        let mut s = with_timeline(4.0, [0.3; 3], &attacks);
+        play(&mut s, 1.0, 1.9, 60.0, [0.0; 4]);
+        // 0.7 s in one frame (a stall, not a seek): every attack is over LATE old.
+        let o = *s.advance([0.0; 4], 2.6, 0.7, 1.0, 0.22, false);
+        assert_eq!((at(&o, "jumped"), at(&o, "fired")), (0.0, 0.0));
+        // Two attacks inside one long frame make one accent.
+        let mut s = with_timeline(4.0, [0.3; 3], &[(2.0, 0.4), (2.05, 0.8)]);
+        play(&mut s, 1.0, 1.95, 60.0, [0.0; 4]);
+        let o = *s.advance([0.0; 4], 2.08, 0.13, 1.0, 0.22, false);
+        assert_eq!((at(&o, "fired"), at(&o, "onsets")), (1.0, 1.0));
+    }
+
+    #[test]
+    fn pause_seek_and_loop_never_replay_attacks() {
+        let attacks = [(0.5, 0.9), (2.0, 0.9), (2.4, 0.9)];
+        let mut s = with_timeline(4.0, [0.3; 3], &attacks);
+        let fired = |out: &[(f64, [f32; OUTPUT_LEN])]| {
+            out.iter()
+                .filter(|(_, o)| at(o, "fired") == 1.0)
+                .map(|(t, _)| *t)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(fired(&play(&mut s, 0.0, 1.0, 60.0, [0.0; 4])).len(), 1);
+        // Paused: the same media time again and again, nothing accumulates or fires.
+        for _ in 0..100 {
+            assert_eq!(
+                at(s.advance([0.0; 4], 1.0, DT, 1.0, 0.22, false), "fired"),
+                0.0
+            );
+        }
+        // A seek forward onto 2.5 skips 2.0 and 2.4 (behind the new position by more than
+        // LATE: 2.4 is exactly LATE behind, so the seek lands on 2.55).
+        s.reset();
+        assert!(fired(&play(&mut s, 2.55, 3.5, 60.0, [0.0; 4])).is_empty());
+        // A loop wrap back to 0.2: 0.5 and 2.0 fire again in order, once each.
+        let wrapped = play(&mut s, 0.2, 2.2, 60.0, [0.0; 4]);
+        assert_eq!(at(&wrapped[0].1, "jumped"), 1.0);
+        let times = fired(&wrapped);
+        assert_eq!(times.len(), 2, "{times:?}");
+        assert!((times[0] - 0.5).abs() < 0.02 && (times[1] - 2.0).abs() < 0.02);
+        // A song that starts on a hit shows it on the first frame.
+        let mut s = with_timeline(4.0, [0.3; 3], &[(0.0, 0.9)]);
+        assert_eq!(
+            at(
+                s.advance([0.0; 4], 1.0 / 60.0, DT, 1.0, 0.22, false),
+                "fired"
+            ),
+            1.0
+        );
+    }
+
+    #[test]
+    fn the_timeline_ignores_the_live_level_and_a_new_one_replaces_it() {
+        let attacks = [(1.0, 0.9), (1.5, 0.5), (3.0, 0.9)];
+        let curves = [0.8, 0.6, 0.4];
+        let (mut quiet, mut loud) = (
+            with_timeline(5.0, curves, &attacks),
+            with_timeline(5.0, curves, &attacks),
+        );
+        let a = play(&mut quiet, 0.0, 4.0, 60.0, [0.0; 4]);
+        let b = play(&mut loud, 0.0, 4.0, 60.0, LOUD);
+        for name in [
+            "tension",
+            "intensity",
+            "atmosphere",
+            "glow",
+            "fireflies",
+            "fogDensity",
+            "strike",
+            "strikeLight",
+            "flash",
+            "fired",
+            "lightning",
+            "moonbeam",
+            "emissive",
+        ] {
+            for ((t, x), (_, y)) in a.iter().zip(&b) {
+                assert_eq!(at(x, name), at(y, name), "{name} at {t}");
+            }
+        }
+        assert!(at(&a[200].1, "tension") > 0.7, "the curve drives the storm");
+        // A new song's timeline replaces the old one; an invalid one means live analysis.
+        let quiet_curve = crate::cues::tests::timeline(5.0, [0.05; 3], &[]);
+        quiet
+            .cues_input(quiet_curve.len())
+            .unwrap()
+            .copy_from_slice(&quiet_curve);
+        assert!(quiet.use_cues());
+        let o = play(&mut quiet, 4.0, 7.0, 60.0, [0.0; 4]);
+        assert!(at(&o.last().unwrap().1, "tension") < 0.1);
+        quiet.cues_input(10).unwrap().fill(f32::NAN);
+        assert!(!quiet.use_cues());
+        let live = play(&mut quiet, 7.0, 9.0, 60.0, LOUD);
+        assert!(
+            at(&live.last().unwrap().1, "tension") > 0.7,
+            "live level drives it"
+        );
+    }
+
+    #[test]
+    fn a_timeline_adds_no_allocation_per_frame() {
+        // The timeline is allocated once per song; stepping it allocates nothing (the Vec's
+        // capacity is fixed and no other heap state exists in Signal).
+        let mut s = with_timeline(60.0, [0.5; 3], &[(1.0, 0.5), (30.0, 0.9)]);
+        let before = s.cues.bytes();
+        for i in 0..10_000 {
+            let t = (i % 3000) as f64 / 60.0;
+            s.advance([0.1; 4], t, DT, 1.0, 0.22, false);
+        }
+        assert_eq!(s.cues.bytes(), before);
+    }
+
+    #[test]
+    fn the_presentation_position_waits_for_the_audio_still_on_its_way() {
+        // 40 ms of output latency at 60 Hz: the frame shows the music heard when it appears.
+        assert!((presentation(0.04, DT) - f64::from(0.04 - DT)).abs() < 1e-6);
+        // Latency under one frame, missing or hostile: no delay; capped at 0.5 s.
+        for latency in [0.0, 0.01, f32::NAN, f32::INFINITY, -1.0] {
+            assert_eq!(presentation(latency, DT), 0.0, "{latency}");
+        }
+        assert!((presentation(3.0, DT) - f64::from(LATENCY_MAX - DT)).abs() < 1e-6);
+        // The frame it takes to appear is this device's own interval (144 Hz, 30 fps).
+        for hz in [144.0f32, 30.0] {
+            let expected = f64::from(0.04 - 1.0 / hz);
+            assert!(
+                (presentation(0.04, 1.0 / hz) - expected).abs() < 1e-6,
+                "{hz}"
+            );
+        }
+        // A timeline attack is shown later by the same amount.
+        let mut s = with_timeline(4.0, [0.3; 3], &[(2.0, 0.9)]);
+        let mut shown = None;
+        for i in 0..240 {
+            let t = i as f64 / 60.0;
+            let o = *s.step(48000.0, 2048.0, t, DT, 1.0, 0.22, 0.0, 0.1);
+            if shown.is_none() && at(&o, "fired") == 1.0 {
+                shown = Some(t);
+            }
+        }
+        let shown = shown.unwrap();
+        assert!(
+            shown >= 2.0 + 0.1 - f64::from(DT) - 1e-9 && shown < 2.1 + 1e-9,
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_reset_puts_out_a_lit_bolt_but_keeps_the_bolt_gap() {
+        let mut s = with_timeline(30.0, [1.0; 3], &[(2.0, 1.0), (2.5, 1.0)]);
+        s.song.lightning = 0.3;
+        let out = play(&mut s, 0.0, 2.05, 60.0, [0.0; 4]);
+        assert!(
+            at(&out.last().unwrap().1, "lightning") > 0.5,
+            "a bolt is lit"
+        );
+        s.reset(); // Reset while paused: the app steps once and holds that frame
+        let held = *s.advance([0.0; 4], 0.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&held, "lightning"), 0.0);
+        // The real-time gap still holds: the attack at 2.5 s (0.5 s later) brings no bolt.
+        let after = play(&mut s, 2.4, 2.8, 60.0, [0.0; 4]);
+        assert!(after.iter().all(|(_, o)| at(o, "lightning") == 0.0));
+    }
+
+    #[test]
+    fn the_shown_position_never_runs_backwards_with_uneven_frames() {
+        let mut s = Signal::new();
+        let (mut time, mut last) = (2.0f64, f64::NEG_INFINITY);
+        for i in 0..600 {
+            let delta = [0.08f32, 1.0 / 144.0, 0.033, 0.0, 0.1][i % 5];
+            time += f64::from(delta);
+            s.step(48000.0, 2048.0, time, delta, 1.0, 0.22, 0.0, 0.1);
+            assert!(s.last_time >= last, "{} < {last} at frame {i}", s.last_time);
+            assert!((time - s.last_time) <= f64::from(LATENCY_MAX) + 1e-9);
+            last = s.last_time;
+        }
+        // Steady 60 Hz settles on the measured delay.
+        for _ in 0..240 {
+            time += f64::from(DT);
+            s.step(48000.0, 2048.0, time, DT, 1.0, 0.22, 0.0, 0.1);
+        }
+        assert!(((time - s.last_time) - f64::from(0.1 - DT)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_stall_right_after_an_attack_does_not_hold_the_pulse_lit() {
+        let strike_at = |stall: bool| {
+            let mut s = with_timeline(10.0, [0.3; 3], &[(2.0, 1.0)]);
+            play(&mut s, 1.0, 2.02, 60.0, [0.0; 4]);
+            if stall {
+                // One frame after a second without frames (delta 1 s, capped at 0.1 inside).
+                at(s.advance([0.0; 4], 3.02, 1.0, 1.0, 0.22, false), "strike")
+            } else {
+                at(
+                    &play(&mut s, 2.02, 3.04, 60.0, [0.0; 4]).last().unwrap().1,
+                    "strike",
+                )
+            }
+        };
+        let (stalled, smooth) = (strike_at(true), strike_at(false));
+        assert!(
+            stalled < 0.01 && (stalled - smooth).abs() < 0.01,
+            "{stalled} vs {smooth}"
+        );
+    }
+
+    #[test]
+    fn the_grid_waits_for_the_songs_first_attacks() {
+        use crate::tempo::Grid;
+        // Beatless for 10 s but for one isolated hit, then attacks on a 0.5 s grid.
+        let mut attacks: Vec<(f64, f32)> = vec![(2.17, 0.9)];
+        attacks.extend((0..20).map(|k| (10.0 + 0.5 * k as f64, 0.8)));
+        // The scan's local rhythm: none until the beats begin.
+        let rhythm = |t: f64| if t >= 10.0 { 1.0 } else { 0.0 };
+        let data = crate::cues::tests::timeline_rhythm(20.0, [0.3; 3], rhythm, &attacks);
+        let mut s = Signal::new();
+        s.cues_input(data.len()).unwrap().copy_from_slice(&data);
+        assert!(s.use_cues());
+        s.use_song(
+            Song {
+                grid: Some(Grid {
+                    period: 0.5,
+                    offset: 0.0,
+                    fit: 0.9,
+                    downbeat_confidence: 0.5,
+                }),
+                ..Song::DEFAULT
+            },
+            0.7,
+        );
+        let out = play(&mut s, 0.0, 12.0, 60.0, [0.0; 4]);
+        let confidence = |t: f64| {
+            at(
+                &out.iter().find(|(x, _)| *x >= t).unwrap().1,
+                "tempoConfidence",
+            )
+        };
+        for t in [1.5, 3.0, 5.0, 8.5] {
+            assert!(
+                confidence(t) < 0.1,
+                "no invented beats in the introduction ({t} s)"
+            );
+        }
+        assert_eq!(
+            confidence(11.0),
+            0.9,
+            "the grid drives once the beats begin"
+        );
+    }
+
+    #[test]
+    fn output_latency_does_not_move_the_grid_against_the_attacks() {
+        use crate::tempo::Grid;
+        // Kicks on the grid reach the live analyser at media time; the frame shows an earlier
+        // position (the presentation delay, here as `step` would set it). The live strikes
+        // must not pull the grid toward that earlier clock.
+        let attacks: Vec<(f64, f32)> = (0..40).map(|k| (0.5 * k as f64, 0.9)).collect();
+        let error = |delay: f64, timeline: bool| {
+            let mut s = if timeline {
+                with_timeline(30.0, [0.3; 3], &attacks)
+            } else {
+                Signal::new()
+            };
+            let grid = Grid {
+                period: 0.5,
+                offset: 0.0,
+                fit: 0.9,
+                downbeat_confidence: 0.5,
+            };
+            s.use_song(
+                Song {
+                    grid: Some(grid),
+                    ..Song::DEFAULT
+                },
+                0.7,
+            );
+            let mut worst = 0.0f32;
+            for i in 0..(20 * 60) {
+                let media = i as f64 / 60.0;
+                s.lag = delay;
+                let o = *s.advance(click(2.0, 0.1, media), media - delay, DT, 1.0, 0.22, false);
+                let off = at(&o, "beatPhase") - (s.last_time * 2.0).rem_euclid(1.0) as f32;
+                if media > 10.0 {
+                    worst = worst.max(off.abs().min(1.0 - off.abs()));
+                }
+            }
+            worst * 0.5 // seconds
+        };
+        for timeline in [true, false] {
+            let (a, b) = (error(0.0, timeline), error(0.05, timeline));
+            assert!(a < 0.01 && b < 0.01, "timeline {timeline}: {a} {b}");
+        }
+    }
+
+    #[test]
+    fn a_wrap_keeps_the_presentation_delay() {
+        // 100 ms latency; a loop wraps from 2.05 s to 0.4 s, then short frames follow.
+        let mut s = Signal::new();
+        let mut shown = vec![];
+        for (time, delta) in [
+            (2.0, DT),
+            (2.05, 0.08),
+            (0.4, 1.0 / 144.0),
+            (0.406944, 1.0 / 144.0),
+            (0.413889, 1.0 / 144.0),
+        ] {
+            s.step(48000.0, 2048.0, time, delta, 1.0, 0.22, 0.0, 0.1);
+            shown.push(s.last_time);
+        }
+        assert!(shown[3] >= shown[2] && shown[4] >= shown[3], "{shown:?}");
     }
 }

@@ -46,7 +46,7 @@ test('silence decays everything to rest', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 5, at: () => loud });
   const ten = run(signal, { from: 5, seconds: 10, at: () => silent });
-  assert.ok(ten.cloth - 0.45 * ten.tension < 0.01, JSON.stringify(ten)); // CLOTH_TENSION
+  assert.ok(ten.cloth - 0.45 * ten.atmosphere < 0.01, JSON.stringify(ten)); // CLOTH_TENSION
   const twenty = run(signal, { from: 15, seconds: 10, at: () => silent });
   assert.ok(twenty.cloth < 0.01 && twenty.strike < 1e-3, JSON.stringify(twenty));
   signal.dispose();
@@ -119,7 +119,7 @@ test('reduced motion produces no flash and a slower strike', () => {
     if (i < 0.1 / DT) { peak.normal = Math.max(peak.normal, n.strike); peak.reduced = Math.max(peak.reduced, r.strike); }
   }
   assert.equal(flashes, 0);
-  assert.equal(peak.normal, 1);
+  assert.ok(peak.normal > 0.8, `a full-strength click lights up within 0.1 s: ${peak.normal}`);
   assert.ok(peak.reduced < 0.3, `reduced strike should swell, not snap: ${peak.reduced}`);
   assert.equal(step(reduced, silent, 4, { reducedMotion: true }).onsets, 4);
   normal.dispose(); reduced.dispose();

@@ -15,7 +15,11 @@ export function readWav(buffer) {
     const size = buffer.readUInt32LE(offset + 4);
     const body = offset + 8;
     if (id === 'fmt ') {
+      if (size < 16 || body + 16 > buffer.length) throw new Error('WAV fmt chunk is truncated');
       format = { code: buffer.readUInt16LE(body), channels: buffer.readUInt16LE(body + 2), sampleRate: buffer.readUInt32LE(body + 4), bits: buffer.readUInt16LE(body + 14) };
+      // A zero rate makes the frame count infinite downstream; the scan's own limits apply.
+      if (format.channels < 1) throw new Error('WAV has no channels');
+      if (format.sampleRate < 8000 || format.sampleRate > 384000) throw new Error(`WAV sample rate ${format.sampleRate} Hz is outside 8-384 kHz`);
     } else if (id === 'data') {
       if (!format || format.code !== 1 || format.bits !== 16) throw new Error('Only 16-bit PCM WAV is supported');
       const frames = Math.floor(Math.min(size, buffer.length - body) / (2 * format.channels));

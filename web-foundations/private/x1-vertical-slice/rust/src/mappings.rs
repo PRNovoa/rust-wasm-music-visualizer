@@ -47,21 +47,35 @@ fn glow_level(glow: f32) -> f32 {
     }
 }
 
-/// Strike light spike on a flash, and the slow swell that replaces it with reduced motion.
-pub const FLASH_SPIKE: f32 = 10.0;
+/// A bass accent adds at most this much to the warm light (its strength scales it), and the
+/// reduced-motion swell at most SWELL_SPIKE. The base light is 2 x glow, 0.3..4.8: a strong
+/// hit at most doubles a mid-level glow instead of the old fixed x30 flash (Designed, Task 12c).
+pub const ACCENT_LIGHT: f32 = 2.5;
 pub const SWELL_SPIKE: f32 = 2.5;
+/// The accent pulse: rise and fade time constants in seconds, the same at every frame rate.
+pub const ACCENT_RISE: f32 = 0.012;
+pub const ACCENT_DECAY: f32 = 0.18;
 
-/// Warm light under Titania: glow plus a flash spike on strikes. Reduced motion (>= 0.5)
-/// swaps the spike for the slow strike swell (photosensitivity). Output 0.3..14.8.
+/// Warm light under Titania: glow plus the bass accent (`accent` 0..1, the strength-scaled
+/// pulse; with reduced motion, >= 0.5, the slow swell that replaces it). Output 0.3..7.3.
 #[unsafe(no_mangle)]
-pub extern "C" fn strike_light(glow: f32, flash: f32, strike: f32, reduced: f32) -> f32 {
-    let accent = if reduced >= 0.5 {
-        SWELL_SPIKE * unit(strike)
+pub extern "C" fn strike_light(glow: f32, accent: f32, reduced: f32) -> f32 {
+    let scale = if reduced >= 0.5 {
+        SWELL_SPIKE
     } else {
-        FLASH_SPIKE * unit(flash)
+        ACCENT_LIGHT
     };
-    2.0 * glow_level(glow) + accent
+    2.0 * glow_level(glow) + scale * unit(accent)
 }
+
+/// Share of the storm tension in the warm glow: builds brighten the surroundings, the mids
+/// still shape the phrase (Designed).
+pub const GLOW_STORM: f32 = 0.35;
+/// Seconds the fog, mist and cloth wind take to follow the storm (63 %): the light reacts to
+/// a change of level promptly, the weather settles (Designed).
+pub const ATMOSPHERE: f32 = 2.5;
+/// Live fallback: seconds the RMS power is smoothed over before it becomes intensity.
+pub const LIVE_LEVEL: f32 = 0.5;
 
 /// Moonbeam brightness from the choir glow (Designed). Output 0.3875..0.95.
 #[unsafe(no_mangle)]
@@ -89,8 +103,13 @@ pub extern "C" fn fog_cards(fog_density: f32) -> f32 {
 
 /// Lightning: a strike at storm tension at least this high (Designed).
 pub const LIGHTNING_TENSION: f32 = 0.85;
+/// ... and only a strong accent (strength 0..1): dramatic light is earned (Designed).
+pub const LIGHTNING_STRENGTH: f32 = 0.75;
 /// Seconds between bolts, at least.
-pub const LIGHTNING_GAP: f32 = 1.0;
+/// 3 s (was 1 s): with the song's timeline bolts are rare anyway (Thais 2.2 and WALT 1.6 a
+/// minute, tools/offline/prescan.mjs); without one, a steadily loud song reached up to 57 a
+/// minute at 1 s (Designed, Task 12c).
+pub const LIGHTNING_GAP: f32 = 3.0;
 /// One flash: rise and decay time constant (s). Reduced motion: a slow swell instead.
 pub const LIGHTNING_RISE: f32 = 0.04;
 pub const LIGHTNING_DECAY: f32 = 0.2;
@@ -158,16 +177,19 @@ mod tests {
     }
 
     #[test]
-    fn strike_light_flashes_unless_reduced_motion() {
-        assert!((strike_light(0.8, 1.0, 1.0, 0.0) - (0.8 * 2.0 + FLASH_SPIKE)).abs() < 1e-6);
+    fn strike_light_scales_with_the_accent_and_stays_modest() {
+        assert!((strike_light(0.8, 1.0, 0.0) - (0.8 * 2.0 + ACCENT_LIGHT)).abs() < 1e-6);
+        assert!((strike_light(0.8, 0.2, 0.0) - (0.8 * 2.0 + 0.2 * ACCENT_LIGHT)).abs() < 1e-6);
         assert!(
-            (strike_light(0.8, 1.0, 1.0, 1.0) - (0.8 * 2.0 + SWELL_SPIKE)).abs() < 1e-6,
-            "reduced: swell, no flash"
+            (strike_light(0.8, 1.0, 1.0) - (0.8 * 2.0 + SWELL_SPIKE)).abs() < 1e-6,
+            "reduced: the swell"
         );
         assert!(
-            (strike_light(0.8, 0.0, 0.4, 0.0) - 1.6).abs() < 1e-6,
-            "no flash, no spike"
+            (strike_light(0.8, 0.0, 0.0) - 1.6).abs() < 1e-6,
+            "no accent"
         );
+        // The strongest hit over the dimmest glow stays a modest pulse, not the old x34.
+        assert!(strike_light(GLOW_MIN, 1.0, 0.0) / strike_light(GLOW_MIN, 0.0, 0.0) < 10.0);
     }
 
     #[test]

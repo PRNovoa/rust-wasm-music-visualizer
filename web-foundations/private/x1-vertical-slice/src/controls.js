@@ -26,6 +26,14 @@ export function renderTransport(transport, { status, error, playable, track }) {
   $('progress').disabled = !transport.duration;
   $('progress').value = String(transport.audio.currentTime);
   $('progress').setAttribute('aria-valuetext', `${formatTime(transport.audio.currentTime)} of ${formatTime(transport.duration)}`);
+  $('time').textContent = `${formatTime(transport.audio.currentTime)} / ${formatTime(transport.duration)}`;
+  $('loop').setAttribute('aria-pressed', String(transport.audio.loop));
+  $('mute').setAttribute('aria-pressed', String(transport.muted));
+  $('mute').textContent = transport.muted ? 'Muted' : 'Mute';
+  const volume = `${Math.round(transport.gain * 100)}%`;
+  $('volume').value = String(transport.gain);
+  $('volume').setAttribute('aria-valuetext', transport.muted ? `${volume}, muted` : volume);
+  $('volume-output').textContent = volume;
 }
 
 /** Show the HUD on any input; hide it after HUD_IDLE_MS unless hovered, keyboard-focused, the dialog is
@@ -55,11 +63,16 @@ function createHud({ listen, transport }) {
     if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > TAP_SLOP) return;
     if (hud.classList.contains('shown') && played) { clearTimeout(timer); hide(); } else show();
   });
+  // The readings panel ends above the HUD (style.css reads --hud-top), whatever its height.
+  const reserve = () => document.documentElement.style.setProperty('--hud-top', `${hud.offsetTop}px`);
+  const observer = new ResizeObserver(reserve);
+  observer.observe(hud);
+  listen(window, 'resize', reserve);
   show();
   return {
     get shown() { return hud.classList.contains('shown'); },
     update() { if (transport.playing && !played) { played = true; show(); } },
-    dispose() { clearTimeout(timer); },
+    dispose() { clearTimeout(timer); observer.disconnect(); },
   };
 }
 
@@ -78,7 +91,11 @@ export function renderReadings(values) {
 /** The settings the frame loop reads: the old sliders' defaults; motion follows the OS. */
 export const settings = (motionPreference) => ({ storm: 1, release: 0.22, reducedMotion: motionPreference.matches });
 
-export function wireControls({ listen, transport, onReset, onTrack }) {
+// Keyboard camera: one press turns the view this far (radians) or moves it this far (metres).
+const LOOK_STEP = 0.08;
+const ZOOM_STEP = 0.4;
+
+export function wireControls({ listen, transport, onReset, onTrack, onLook = () => {} }) {
   const hud = createHud({ listen, transport });
   const toggle = () => { if (!$('play').disabled) void transport.toggle(); };
   const pick = () => $('file').click();
@@ -102,6 +119,9 @@ export function wireControls({ listen, transport, onReset, onTrack }) {
     tracks[choice]?.();
   });
   listen($('progress'), 'input', () => transport.seek(Number($('progress').value)));
+  listen($('volume'), 'input', () => transport.setGain(Number($('volume').value)));
+  listen($('loop'), 'click', () => transport.setLoop(!transport.audio.loop));
+  listen($('mute'), 'click', () => transport.setMuted(!transport.muted));
 
   const info = $('info');
   const toggleInfo = () => (info.open ? info.close() : info.showModal()); // modal: focus stays inside, Esc closes
@@ -119,6 +139,9 @@ export function wireControls({ listen, transport, onReset, onTrack }) {
     if (info.open && key !== '?') return; // the dialog keeps its own keys (Esc, Tab)
     if (element.closest('input:not([type=file]), select, textarea, [contenteditable="true"]')) return;
     if ((event.code === 'Space' || event.key === ' ') && element.closest('button, summary, a')) return;
+    // Shift + arrows look around (the drag's keyboard twin); plain arrows stay on the audio.
+    const look = { arrowleft: [LOOK_STEP, 0], arrowright: [-LOOK_STEP, 0], arrowup: [0, LOOK_STEP], arrowdown: [0, -LOOK_STEP] }[key];
+    if (event.shiftKey && look) { event.preventDefault(); onLook(look[0], look[1], 0); return; }
     const actions = {
       ' ': toggle,
       l: () => transport.setLoop(!transport.audio.loop),
@@ -130,6 +153,9 @@ export function wireControls({ listen, transport, onReset, onTrack }) {
       r: onReset,
       b: toggleReadings,
       '?': toggleInfo,
+      '+': () => onLook(0, 0, -ZOOM_STEP),
+      '=': () => onLook(0, 0, -ZOOM_STEP), // + without Shift on most layouts
+      '-': () => onLook(0, 0, ZOOM_STEP),
     };
     if (!actions[key]) return;
     event.preventDefault();

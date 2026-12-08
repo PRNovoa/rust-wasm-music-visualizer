@@ -1,5 +1,6 @@
-// Drawing: the WebGL renderer, the post-processing chain and the quality tiers. Rust
-// (rust/src/quality.rs) decides the tier and every number in it; this file copies them in.
+// Drawing: the WebGL renderer and the post-processing chain. Rust (rust/src/quality.rs) gives
+// every number of the one authored scene and the view (letterbox, reveal); this file copies
+// them in. Every screen and GPU draws the same scene; a slower GPU draws it at a lower FPS.
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -8,19 +9,23 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 export const QUALITY_EXPORTS = ['quality_new', 'quality_free', 'quality_step'];
 // Mirrors QUALITY in rust/src/quality.rs.
-const QUALITY = ['high', 'announce', 'pixelRatio', 'bloom', 'bloomStrength', 'bloomRadius', 'bloomThreshold',
-  'smaa', 'shadowSize', 'exposure', 'fireflies', 'fogCards', 'mist', 'letterbox', 'reveal', 'fogScale', 'sceneExposure'];
-// Values that change every frame during the reveal or with the window: not a tier change.
-const VIEW = ['announce', 'letterbox', 'reveal', 'fogScale', 'sceneExposure'];
+const QUALITY = ['pixelRatio', 'bloomStrength', 'bloomRadius', 'bloomThreshold', 'shadowSize', 'exposure',
+  'fireflies', 'fogCards', 'letterbox', 'reveal', 'fogScale', 'sceneExposure'];
+// Values that change every frame during the reveal or with the window: not a scene change.
+const VIEW = ['letterbox', 'reveal', 'fogScale', 'sceneExposure'];
 
-/** Rust's frame statistics: one `step` per frame returns the tier to draw with. */
+/** Renderer names that positively identify software rendering (no graphics card in use). A
+ *  masked or unknown name proves nothing: the browser may hide the real one. */
+export const isSoftwareRenderer = (name) => /swiftshader|llvmpipe|softpipe|lavapipe|software|basic render driver/i.test(String(name ?? ''));
+
+/** Rust's view state: one `step` per frame returns the numbers to draw with. */
 export function createQuality(kernel) {
   let pointer = kernel.quality_new();
   return {
-    // manual: -1 automatic, 0 force high, 1 force low. ready: the scene may start its reveal.
-    step({ interval, playing, width, height, pixelRatio, manual, ready, reducedMotion }) {
+    // ready: the scene's models settled, so the reveal may start.
+    step({ interval, width, height, pixelRatio, ready, reducedMotion }) {
       if (!pointer) throw Error('Quality is disposed');
-      const at = kernel.quality_step(pointer, interval, playing ? 1 : 0, width, pixelRatio, manual, height, ready ? 1 : 0, reducedMotion ? 1 : 0);
+      const at = kernel.quality_step(pointer, interval, width, height, pixelRatio, ready ? 1 : 0, reducedMotion ? 1 : 0);
       const out = new Float32Array(kernel.memory.buffer, at, QUALITY.length);
       return Object.fromEntries(QUALITY.map((name, i) => [name, out[i]]));
     },
@@ -31,9 +36,14 @@ export function createQuality(kernel) {
   };
 }
 
-/** Throws if WebGL2 is unavailable; the host shows the error. */
-export function createRenderer({ canvas, scene, camera, THREE }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false /* see render(): SMAA on high, none on low */, powerPreference: 'high-performance' });
+/** Throws if accelerated WebGL2 is unavailable; the host shows the setup message. The browser
+ *  is asked for its high-performance GPU, but it (and the OS) decide which card that is.
+ *  `allowSoftware` is the test-only bypass (?test&allowSoftware=1). */
+export function createRenderer({ canvas, scene, camera, THREE, allowSoftware = false }) {
+  const renderer = new THREE.WebGLRenderer({
+    canvas, antialias: false /* SMAA in the composer instead */, powerPreference: 'high-performance',
+    failIfMajorPerformanceCaveat: !allowSoftware,
+  });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
@@ -67,16 +77,14 @@ export function createRenderer({ canvas, scene, camera, THREE }) {
 
   return {
     renderer,
-    /** Apply Rust's tier values; cheap when nothing changed. */
+    /** Apply Rust's values; cheap when nothing but the view changed. */
     setQuality(next) {
       renderer.toneMappingExposure = next.sceneExposure; // the loading reveal fades it in
       const changed = !tier || QUALITY.some((name) => !VIEW.includes(name) && next[name] !== tier[name]);
       if (!changed) return false;
       const resize = next.pixelRatio !== tier?.pixelRatio;
       tier = next;
-      bloom.enabled = Boolean(tier.bloom);
       Object.assign(bloom, { strength: tier.bloomStrength, radius: tier.bloomRadius, threshold: tier.bloomThreshold });
-      smaa.enabled = Boolean(tier.smaa);
       if (resize) setSize(size.width, size.height);
       return true;
     },
@@ -88,7 +96,6 @@ export function createRenderer({ canvas, scene, camera, THREE }) {
       return true;
     },
     get aspect() { return size.width / band().height; },
-    get quality() { return !tier || tier.high ? 'high' : 'low'; },
     composer: true,
     setSize,
     render() {
@@ -105,11 +112,10 @@ export function createRenderer({ canvas, scene, camera, THREE }) {
         renderer.setScissor(0, y, size.width, height);
         renderer.setScissorTest(true);
       }
-      // Keep tone mapping in OutputPass on both tiers to reuse the warmed scene shaders.
       composer.render();
       frames++;
     },
-    get info() { return { drawCalls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, frames }; },
+    get info() { return { drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, frames }; },
     dispose() {
       if (disposed) return;
       disposed = true;

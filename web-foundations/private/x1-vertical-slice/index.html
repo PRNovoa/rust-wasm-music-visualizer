@@ -9,12 +9,12 @@
   </head>
   <body>
     <main class="stage">
-      <canvas id="scene" tabindex="0" aria-label="3D night forest with Titania floating above a rock. She floats on the beat; the lights, fog and storm follow the music. Drag to look around." aria-describedby="mapping-note"></canvas>
+      <canvas id="scene" tabindex="0" aria-label="3D night forest with Titania floating above a rock. She floats on the beat; the lights, fog and storm follow the music. Drag, or press Shift and the arrow keys, to look around; plus and minus move closer and back." aria-describedby="mapping-note"></canvas>
       <noscript><p class="noscript">This instrument needs JavaScript and WebGL2.</p></noscript>
-      <p id="render-error" role="alert" hidden></p>
+      <div id="render-error" role="alert" hidden><p id="render-error-text"></p><button id="render-retry" type="button" hidden>Reload</button></div>
       <section id="hud" class="hud shown" aria-label="Player">
         <h1>Night Sanctuary</h1>
-        <div class="hud-row">
+        <div class="hud-row hud-main">
           <button class="play" id="play" type="button" disabled>Play</button>
           <label class="sr-only" for="track">Song</label>
           <select id="track">
@@ -27,8 +27,16 @@
           <button id="readings-toggle" class="bars" type="button" aria-pressed="false" aria-controls="readings" aria-label="Live audio readings" title="Live audio readings (B)"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span></button>
           <button id="info-toggle" class="info" type="button" aria-haspopup="dialog" aria-controls="info" aria-label="About, credits and shortcuts">i</button>
         </div>
-        <label class="sr-only" for="progress">Position</label>
-        <input id="progress" type="range" min="0" max="1" step="0.1" value="0" disabled />
+        <div class="hud-row hud-sound">
+          <button id="loop" class="toggle" type="button" aria-pressed="false" title="Loop (L)">Loop</button>
+          <button id="mute" class="toggle" type="button" aria-pressed="false" title="Mute (M)">Mute</button>
+          <label class="volume" for="volume"><span>Volume</span><input id="volume" type="range" min="0" max="1" step="0.05" value="0.7" /><output id="volume-output" for="volume">70%</output></label>
+        </div>
+        <div class="hud-row hud-seek">
+          <label class="sr-only" for="progress">Position</label>
+          <input id="progress" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          <output id="time" for="progress" aria-hidden="true">0:00 / 0:00</output>
+        </div>
         <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
         <input id="file" class="sr-only" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" tabindex="-1" aria-hidden="true" />
       </section>
@@ -42,14 +50,14 @@
         <dl class="readouts"><div><dt>Strikes</dt><dd><output id="strikes-output" aria-live="off">0</output></dd></div><div><dt>Tempo</dt><dd><output id="tempo-output" aria-live="off">—</output></dd></div></dl>
       </section>
       <dialog id="info" aria-labelledby="info-heading">
-        <h2 id="info-heading">Night Sanctuary</h2>
-        <p id="mapping-note">An artistic mapping, not an acoustic simulation. Titania floats on the beat: one slow rise and fall spans several beats and lands on the downbeat. Heavy low hits flash the light under her; the mids warm her glow; the highs wake the fireflies. A sustained loud passage gathers a storm: the fog thickens, the cloth billows, and at its peak blue lightning strikes far behind the trees. Flashes never exceed three per second. <a href="./architecture.html">See how it works</a></p>
+        <h2 id="info-heading" tabindex="-1" autofocus>Night Sanctuary</h2>
+        <p id="mapping-note">An artistic mapping, not an acoustic simulation. Titania floats on the beat: one slow rise and fall spans several beats and lands on the downbeat. Heavy low hits flash the light under her; the mids slowly warm her glow; the highs wake the fireflies. A sustained loud passage gathers a storm: the fog thickens, the cloth billows, the view widens, and at its peak blue lightning strikes far behind the trees. Quiet passages bring the camera close. Flashes never exceed three per second. <a href="./architecture.html">See how it works</a></p>
         <h3>Keys</h3>
-        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Volume ±5%</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>B</kbd></dt><dd>Live readings</dd></div><div><dt><kbd>?</kbd></dt><dd>This panel</dd></div></dl>
-        <p>Your system's reduce-motion setting stills the float, the drift, the fireflies and the cloth wave, and turns flashes into slow swells. Audio stays on your device; nothing is uploaded.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Volume ±5%</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>B</kbd></dt><dd>Live readings</dd></div><div><dt><kbd>Shift</kbd> + arrows</dt><dd>Look around</dd></div><div><dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Move closer / back</dd></div><div><dt><kbd>?</kbd></dt><dd>This panel</dd></div></dl>
+        <p>Your system's reduce-motion setting stills the float, the camera's movement, the fireflies and the cloth wave, and turns flashes into slow swells. Audio stays on your device; nothing is uploaded.</p>
         <h3>Credits</h3>
         <p class="credits">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido, rights cleared for this demo · Titania Prime model by Annabel Colom (CC BY 4.0), design © Digital Extremes · “We All Lift Together” is the design reference and is not distributed · Forest credits in <a href="./models/CREDITS.md">models/CREDITS.md</a></p>
-        <form method="dialog"><button id="info-close" type="submit" autofocus>Close</button></form>
+        <form method="dialog"><button id="info-close" type="submit">Close</button></form>
       </dialog>
     </main>
     <script type="module" src="./src/main.js"></script>

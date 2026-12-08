@@ -2,12 +2,14 @@ import { clamp } from './util.js';
 
 // One owner, one HTMLAudioElement, one graph. Replacing a file changes only src.
 export class AudioTransport {
-  constructor({ fixtureUrl, onChange = () => {}, onDiscontinuity = () => {} }) {
+  constructor({ fixtureUrl, onChange = () => {}, onDiscontinuity = () => {}, onSource = () => {}, beforePlay = async () => {} }) {
     this.audio = new Audio();
     this.audio.preload = 'metadata';
     this.fixtureUrl = fixtureUrl;
     this.onChange = onChange;
     this.onDiscontinuity = onDiscontinuity;
+    this.onSource = onSource; // a new file or track: the song scan restarts
+    this.beforePlay = beforePlay; // Play waits for it (the song scan)
     this.gain = 0.7;
     this.muted = false;
     this.state = 'ready';
@@ -37,6 +39,20 @@ export class AudioTransport {
   notify() { if (!this.disposed) this.onChange(this); }
   get duration() { return Number.isFinite(this.audio.duration) ? this.audio.duration : 0; }
   get playing() { return !this.audio.paused && !this.audio.ended; }
+  /** The current file's duration once its metadata is in; rejects if it cannot be read, when
+   *  `signal` aborts (a newer song, a deadline) or on dispose, and removes its listeners. */
+  whenDuration(signal = new AbortController().signal) {
+    if (this.duration) return Promise.resolve(this.duration);
+    return new Promise((resolve, reject) => {
+      const stop = new AbortController();
+      const done = AbortSignal.any([stop.signal, signal, this.events.signal]);
+      // Settle first: the cleanup abort below would otherwise reject a valid duration.
+      const settle = () => { if (this.duration) resolve(this.duration); else reject(Error('no duration')); stop.abort(); };
+      done.addEventListener('abort', () => reject(Error('no duration')), { once: true });
+      if (done.aborted) reject(Error('no duration'));
+      for (const type of ['loadedmetadata', 'error']) this.audio.addEventListener(type, settle, { signal: done });
+    });
+  }
 
   async prepare() {
     if (!this.context) {
@@ -46,7 +62,10 @@ export class AudioTransport {
       this.analyser = this.context.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0; // Rust owns visible smoothing.
-      this.source.connect(this.volume).connect(this.analyser).connect(this.context.destination);
+      // The analyser listens before the volume: volume and mute change what you hear, never
+      // the scene (Rust brings the level to the scan's scale).
+      this.source.connect(this.volume).connect(this.context.destination);
+      this.source.connect(this.analyser);
       this.volume.gain.value = this.muted ? 0 : this.gain;
     }
     await this.context.resume();
@@ -72,11 +91,14 @@ export class AudioTransport {
     try {
       await this.prepare();
       if (token !== this.generation || this.disposed) return;
+      await this.beforePlay();
+      if (token !== this.generation || this.disposed) return;
       await this.audio.play();
     } catch (error) {
       if (token !== this.generation || this.disposed) return;
       this.state = 'error';
-      this.message = `Audio unavailable: ${error.message}. Choose another file or retry Play.`;
+      // error.scene: the page's own readiness failed (its message says what to do).
+      this.message = error.scene ? error.message : `Audio unavailable: ${error.message}. Choose another file or retry Play.`;
     } finally {
       if (token === this.generation) { this.pending = false; this.notify(); }
     }
@@ -106,6 +128,7 @@ export class AudioTransport {
     if (oldUrl) URL.revokeObjectURL(oldUrl);
     this.state = 'ready';
     this.message = `Ready: ${name}`;
+    this.onSource();
     this.onDiscontinuity();
     this.notify();
   }
@@ -143,7 +166,7 @@ export class AudioTransport {
   }
   /** Fill the caller's buffers (the Rust signal's views) with this frame's analyser data. */
   read(waveform, spectrum) {
-    if (!this.analyser || !this.playing || this.audio.seeking || this.muted || this.gain === 0 || this.context.state !== 'running') {
+    if (!this.analyser || !this.playing || this.audio.seeking || this.context.state !== 'running') {
       waveform.fill(0); // under Rust's silence gate
       return false;
     }

@@ -1,4 +1,4 @@
-//! Firefly swarm: positions, size, colour and the four brightest as fog lights, from the
+//! Firefly swarm: positions, size, colour and four of them as fog lights, from the
 //! seed, media time and the Rust values. Three.js copies the output into an InstancedMesh.
 //! Homes come from the same LCG as the JS layout code, so seed 427 gives the same swarm.
 
@@ -10,10 +10,41 @@ pub const SWARM_LIGHTS: usize = 4;
 /// Output: SWARM_MAX matrices (16 floats, column-major), SWARM_MAX RGB colours, then
 /// SWARM_LIGHTS lights as x, y, z, level.
 pub const SWARM_LEN: usize = SWARM_MAX * 16 + SWARM_MAX * 3 + SWARM_LIGHTS * 4;
-/// The composed camera's ground position (three.js x, z); a firefly at the lens fills the
-/// screen, and 2 m also covers its drift.
-const CAMERA_XZ: (f64, f64) = (-2.6, 7.2);
-const CAMERA_CLEAR: f64 = 2.0;
+/// A firefly at the lens fills the screen: homes keep this far (metres, horizontally) from
+/// every camera position rust/src/camera.rs can reach; 1.5 m plus the largest drift (0.85 m).
+const CAMERA_CLEAR: f64 = 2.35;
+/// Share of a firefly's brightness its own slow blink may take away.
+const BLINK: f64 = 0.2;
+
+/// Horizontal distance from (x, z) to the sector the camera can reach around Titania: the
+/// composed azimuth +- (arc + nudge), from the closest nudged lens to the portrait pull-back.
+fn from_cameras(x: f64, z: f64) -> f64 {
+    use crate::camera::{
+        ARC, DISTANCE_MAX, DISTANCE_MIN, NUDGE_AZIMUTH, NUDGE_POLAR_UP, PULL_BACK, SHOT,
+        STORM_LIFT, TARGET,
+    };
+    let d = [
+        SHOT[0] - TARGET[0],
+        SHOT[1] - TARGET[1],
+        SHOT[2] - TARGET[2],
+    ];
+    let r0 = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    let highest = f64::from((d[1] / r0).acos() - STORM_LIFT - NUDGE_POLAR_UP);
+    let (inner, outer) = (
+        f64::from(DISTANCE_MIN) * highest.sin(),
+        f64::from(DISTANCE_MAX * PULL_BACK),
+    );
+    let composed = f64::from(d[0]).atan2(f64::from(d[2]));
+    let (radius, angle) = (x.hypot(z), x.atan2(z));
+    let apart =
+        ((angle - composed + 3.0 * std::f64::consts::PI) % TAU - std::f64::consts::PI).abs();
+    let beyond = (apart - f64::from(ARC + NUDGE_AZIMUTH)).max(0.0);
+    let nearest = radius.clamp(inner, outer);
+    // Law of cosines between the home and the nearest reachable lens.
+    (radius * radius + nearest * nearest - 2.0 * radius * nearest * beyond.cos())
+        .max(0.0)
+        .sqrt()
+}
 
 #[derive(Clone, Copy, Default)]
 struct Home {
@@ -52,7 +83,7 @@ impl Swarm {
                 speed: 0.3 + next(&mut state) * 0.7,
                 blink: 0.6 + next(&mut state) * 1.4,
             };
-            if (home.x - CAMERA_XZ.0).hypot(home.z - CAMERA_XZ.1) > CAMERA_CLEAR {
+            if from_cameras(home.x, home.z) > CAMERA_CLEAR {
                 homes[count] = home;
                 count += 1;
             }
@@ -81,12 +112,14 @@ impl Swarm {
             time
         };
         let level = f64::from(unit(fireflies));
+        // The music sets the brightness; each firefly's own blink only shades it by BLINK, so
+        // a steady input reads steady (Designed, Task 12c: it swung 0.21..0.60 at input 0.6).
         let reach = 0.25 + 0.6 * f64::from(unit(tension));
         let colours = SWARM_MAX * 16;
         for (i, h) in self.homes.iter().enumerate().take(count) {
             let s = t * h.speed;
-            let b =
-                (level * (0.35 + 0.65 * (0.5 + 0.5 * (t * h.blink * 3.0 + h.phase).sin()))) as f32;
+            let blink = 0.5 + 0.5 * (t * h.blink + h.phase).sin();
+            let b = (level * (1.0 - BLINK + BLINK * blink)) as f32;
             self.brightness[i] = b;
             let size = 0.5 + b;
             let m = &mut self.output[i * 16..i * 16 + 16];
@@ -102,25 +135,16 @@ impl Swarm {
                 (1.4 * f64::from(b)) as f32,
             ]);
         }
-        // The four brightest (first wins a tie) light the fog cards.
+        // The first four fireflies light the fog cards: always the same ones, so the fog's
+        // light drifts with them instead of jumping between fireflies every frame.
         let lights = SWARM_MAX * 19;
-        let mut taken = [usize::MAX; SWARM_LIGHTS];
-        for n in 0..SWARM_LIGHTS {
-            let best =
-                (0..count)
-                    .filter(|i| !taken.contains(i))
-                    .fold(None, |best: Option<usize>, i| match best {
-                        Some(b) if self.brightness[i] <= self.brightness[b] => Some(b),
-                        _ => Some(i),
-                    });
-            let at = lights + n * 4;
-            match best {
-                Some(i) => {
-                    taken[n] = i;
-                    self.output.copy_within(i * 16 + 12..i * 16 + 15, at); // its position
-                    self.output[at + 3] = self.brightness[i];
-                }
-                None => self.output[at + 3] = 0.0,
+        for i in 0..SWARM_LIGHTS {
+            let at = lights + i * 4;
+            if i < count {
+                self.output.copy_within(i * 16 + 12..i * 16 + 15, at); // its position
+                self.output[at + 3] = self.brightness[i];
+            } else {
+                self.output[at + 3] = 0.0;
             }
         }
         &self.output
@@ -200,8 +224,12 @@ mod tests {
     fn homes_keep_clear_of_the_camera() {
         let s = Swarm::new(427);
         for h in &s.homes {
-            assert!((h.x - CAMERA_XZ.0).hypot(h.z - CAMERA_XZ.1) > CAMERA_CLEAR);
+            assert!(from_cameras(h.x, h.z) > CAMERA_CLEAR);
         }
+        // The sector itself: the composed lens, a nudged one and the portrait pull-back.
+        assert!(from_cameras(-2.6, 7.2) < 1e-6);
+        assert!(from_cameras(-2.6 * 1.5, 7.2 * 1.5) < 1e-6);
+        assert!(from_cameras(2.6, -7.2) > 10.0, "behind Titania");
     }
 
     #[test]
@@ -225,21 +253,40 @@ mod tests {
     }
 
     #[test]
-    fn lights_are_the_four_brightest_of_the_first_count() {
+    fn steady_music_gives_steady_fireflies_and_fixed_fog_lights() {
         let mut s = Box::new(Swarm::new(427));
-        for count in [SWARM_MAX, 120] {
-            s.step(5.5, 0.8, 0.3, false, count);
-            let mut levels: Vec<f32> = (0..count).map(|i| s.output[i * 16] - 0.5).collect();
-            levels.sort_by(|a, b| b.total_cmp(a));
-            for (n, expected) in levels.iter().take(SWARM_LIGHTS).enumerate() {
-                let [x, y, z, level] = light(&s, n);
-                assert!((level - expected).abs() < 1e-5, "{count}: light {n}");
-                assert!(
-                    (0..count).any(|i| position(&s, i) == [x, y, z]),
-                    "{count}: light {n} sits on a drawn firefly"
+        let (mut low, mut high) = ([f32::MAX; SWARM_LIGHTS], [0.0f32; SWARM_LIGHTS]);
+        let mut last: Option<[[f32; 4]; SWARM_LIGHTS]> = None;
+        for frame in 0..600 {
+            s.step(frame as f64 / 60.0, 0.6, 0.3, false, SWARM_MAX);
+            let now: [[f32; 4]; SWARM_LIGHTS] = core::array::from_fn(|n| light(&s, n));
+            for n in 0..SWARM_LIGHTS {
+                assert_eq!(
+                    &now[n][..3],
+                    &position(&s, n)[..],
+                    "light {n} is firefly {n}"
                 );
+                low[n] = low[n].min(now[n][3]);
+                high[n] = high[n].max(now[n][3]);
+                if let Some(prev) = last {
+                    let moved: f32 = (0..3).map(|k| (now[n][k] - prev[n][k]).powi(2)).sum();
+                    assert!(moved.sqrt() < 0.05, "light {n} jumped at frame {frame}");
+                }
             }
+            last = Some(now);
         }
+        for n in 0..SWARM_LIGHTS {
+            assert!(
+                low[n] >= 0.6 * (1.0 - BLINK as f32) - 1e-6 && high[n] <= 0.6,
+                "{low:?} {high:?}"
+            );
+        }
+        s.step(1.0, 0.6, 0.3, false, 2);
+        assert_eq!(
+            (light(&s, 2)[3], light(&s, 3)[3]),
+            (0.0, 0.0),
+            "only drawn fireflies light"
+        );
     }
 
     #[test]

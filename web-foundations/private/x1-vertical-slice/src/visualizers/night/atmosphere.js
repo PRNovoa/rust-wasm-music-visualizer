@@ -2,11 +2,12 @@
 // are blue-teal; nearby lights (the glow under Titania, fireflies, lightning) warm or cool them.
 import { CAMERA_XZ, random } from './random.js';
 
-// Cards allocated once; Rust's tier (rust/src/quality.rs) picks how many draw.
+// Cards allocated once; Rust (rust/src/quality.rs) says how many draw.
 export const FOG_CARD_MAX = 36;
-// No card may stand between Titania (at the origin) and any camera the drift and the nudge
-// can reach: a wedge around the camera's azimuth, out to beyond the farthest camera.
-const KEEP_OUT = { azimuth: 0.75, radius: 9.5 }; // rust/src/camera.rs: drift 0.21 + nudge 0.5 rad, distance <= 9 m
+// No card may stand between Titania (at the origin) and any camera the arc and the nudge can
+// reach (rust/src/camera.rs: ARC 0.16 + NUDGE_AZIMUTH 0.5 rad around the composed azimuth, out
+// to DISTANCE_MAX 9 m x PULL_BACK 1.35 on portrait screens = 12.15 m).
+const KEEP_OUT = { azimuth: 0.7, radius: 12.5, margin: 0.3 /* about half of Titania's width */ };
 
 /** True if a card of `width` centred at (x, z) would cover Titania from some camera. */
 export function inKeepOut(x, z, width) {
@@ -14,7 +15,9 @@ export function inKeepOut(x, z, width) {
   if (radius > KEEP_OUT.radius) return false;
   const camera = Math.atan2(CAMERA_XZ[0], CAMERA_XZ[1]);
   const apart = Math.abs(((Math.atan2(x, z) - camera + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
-  return apart < KEEP_OUT.azimuth + Math.atan2(width / 2, radius);
+  // Angle to the nearest sight line; at 90 degrees or more the card is level with or behind her.
+  const beyond = Math.max(0, apart - KEEP_OUT.azimuth);
+  return beyond < Math.PI / 2 && radius * Math.sin(beyond) < width / 2 + KEEP_OUT.margin;
 }
 
 const FOG_VERTEX = /* glsl */ `
@@ -48,7 +51,7 @@ const FOG_FRAGMENT = /* glsl */ `
     return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
   }
   void main() {
-    float edge = smoothstep(0.5, 0.1, length((vUv - 0.5) * vec2(1.0, 1.6)));
+    float edge = 1.0 - smoothstep(0.1, 0.5, length((vUv - 0.5) * vec2(1.0, 1.6)));
     float n = 0.6 * noise(vUv * vec2(3.0, 1.5) + vec2(uTime * 0.03 + vSeed, vSeed)) + 0.4 * noise(vUv * 7.0 - uTime * 0.02);
     vec3 light = uFogColor * uGlow;
     for (int i = 0; i < LIGHTS; i++) {

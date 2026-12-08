@@ -5,7 +5,7 @@ import { patchCloth, clothUniforms } from './night/cloth.js';
 import { createFireflies } from './night/fireflies.js';
 import { createFogCards, createMoonbeam } from './night/atmosphere.js';
 import { layoutForest } from './night/forest.js';
-import { createLightning } from './night/lightning.js';
+import { createLightning, LIGHTNING_FROM } from './night/lightning.js';
 import { createMist } from './night/mist.js';
 
 const SEED = 427;
@@ -14,12 +14,19 @@ const BELOW_PELVIS = 0.8; // the posed mesh reaches this far under its origin (e
 const MOON_FROM = [-6, 14, -8];
 const SKY = '#05080f';
 const SKY_FLASH = '#1b2d66'; // the sky tint at full lightning
-const SKY_LIGHT = 0.35, SKY_LIGHT_FLASH = 2.2; // hemisphere intensity calm / at full lightning
+// Hemisphere intensity calm / added at full lightning: a small lift, the bolt's own light does
+// the rest from its side (lightning.js).
+const SKY_LIGHT = 0.35, SKY_LIGHT_FLASH = 0.6;
+// The glowing ground flora is authored at emissive strength 2; at that level its bloom out-
+// shines Titania in the calm frames (Task 12c captures). Designed.
+const FLORA_GLOW = 1.0;
+
+// How long each model may take to arrive (10 MB together; a slow link needs a while).
+export const MODEL_MS = 120000;
 
 export function createVisualizer({ scene, THREE, features, options = {} }) {
-  const { kernel, loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/' } = options;
+  const { kernel, loadModel = () => Promise.reject(Error('No model loader')), modelBase = '/models/', modelMs = MODEL_MS } = options;
   if (!kernel) throw Error('createVisualizer needs options.kernel (the Wasm exports) for the firefly swarm');
-  const quality = options.quality === 'low' ? 'low' : 'high';
   const root = new THREE.Group();
   root.name = 'Night Sanctuary';
   scene.add(root);
@@ -56,7 +63,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   const lightning = createLightning(THREE);
   const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights, lightning.fogLight];
   const fog = createFogCards(THREE, { lights, seed: SEED });
-  const mist = createMist(THREE);
+  const mist = createMist(THREE, { from: [LIGHTNING_FROM[0], LIGHTNING_FROM[2]] });
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
   root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects);
 
@@ -65,19 +72,41 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   let titania = null, titaniaMaterials = [], pose = null;
   let disposed = false;
   const baseY = () => rockTop + HOVER + BELOW_PELVIS;
-  const files = { forest: `${modelBase}forest.glb`, titania: `${modelBase}titania-${quality === 'low' ? '1k' : '2k'}.glb` };
-  // models: false is the software-renderer fallback: fog, fireflies and light only.
-  const skip = Promise.resolve(null);
-  const load = (url) => (options.models === false ? skip : loadModel(url));
-  const ready = Promise.allSettled([load(files.forest), load(files.titania)]).then(([forest, figure]) => {
-    if (disposed) { // too late: free what arrived instead of adding it
-      for (const r of [forest, figure]) if (r.value?.scene) release(r.value.scene);
-      return;
-    }
+  const files = { forest: `${modelBase}forest.glb`, titania: `${modelBase}titania-2k.glb` };
+  // Models that arrived but are not in the scene yet: dispose frees them at once, without
+  // waiting for the other model.
+  const arrived = new Set();
+  // Deadlines still running: dispose clears them and ends the wait at once.
+  const deadlines = new Set();
+  // A stalled download must not hold Play forever: each model has modelMs to arrive. One that
+  // comes later (timed out, or the scene was disposed) is freed instead of kept.
+  const bounded = (url) => new Promise((resolve, reject) => {
+    let over = false;
+    const deadline = { timer: 0, end: (error) => { over = true; deadlines.delete(deadline); clearTimeout(deadline.timer); reject(error); } };
+    deadline.timer = setTimeout(() => deadline.end(Error(`timed out after ${Math.round(modelMs / 1000)} s`)), modelMs);
+    deadlines.add(deadline);
+    loadModel(url).then((gltf) => {
+      deadlines.delete(deadline);
+      clearTimeout(deadline.timer);
+      if (over || disposed) {
+        if (gltf?.scene) release(gltf.scene);
+        if (!over) reject(Error('the scene was closed'));
+        return;
+      }
+      if (gltf?.scene) arrived.add(gltf.scene);
+      resolve(gltf);
+    }, (error) => { deadlines.delete(deadline); clearTimeout(deadline.timer); reject(error); });
+  });
+  const ready = Promise.allSettled([bounded(files.forest), bounded(files.titania)]).then(([forest, figure]) => {
+    if (disposed) return; // dispose freed what had arrived
+    arrived.clear(); // added below: the root owns them now
     if (forest.value?.scene) {
       ({ rockTop } = layoutForest(THREE, forest.value.scene));
       // Instanced trees (most of the triangles) skip shadows: they cost the Intel GPU its 30 fps.
-      forest.value.scene.traverse((o) => { if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true; });
+      forest.value.scene.traverse((o) => {
+        if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true;
+        if (o.material?.name === 'flora_glow') o.material.emissiveIntensity = FLORA_GLOW;
+      });
       glow.position.y = rockTop + 0.3;
       root.add(forest.value.scene);
     }
@@ -92,16 +121,15 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     }
     const failed = [[forest, 'The forest'], [figure, 'Titania']].filter(([r]) => r.status === 'rejected');
     if (failed.length) {
-      throw Error(`${failed.map(([r, name]) => `${name} could not load (${r.reason?.message ?? 'unknown error'}).`).join(' ')} The forest light and fog still play.`);
+      throw Error(failed.map(([r, name]) => `${name} could not load (${r.reason?.message ?? 'unknown error'}).`).join(' '));
     }
   });
   ready.catch(() => {}); // the host reads the rejection; never leave it unhandled
 
-  // Rust's tier values (rust/src/quality.rs): counts and the shadow map size.
-  function setQuality({ fireflies: flies, fogCards, shadowSize, mist: showMist }) {
+  // Rust's authored numbers (rust/src/quality.rs): counts and the shadow map size.
+  function setQuality({ fireflies: flies, fogCards, shadowSize }) {
     fireflies.setCount(flies);
     fog.setCount(fogCards);
-    mist.mesh.visible = Boolean(showMist);
     if (moon.shadow.mapSize.x !== shadowSize) {
       moon.shadow.mapSize.set(shadowSize, shadowSize);
       moon.shadow.map?.dispose(); // the renderer re-creates it at the new size
@@ -123,7 +151,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       }
       cloth.uTime.value = t;
       cloth.uCloth.value = values.cloth;
-      cloth.uWind.value = values.tension;
+      cloth.uWind.value = values.atmosphere; // the wind settles more slowly than the light
       cloth.uReduced.value = reducedMotion ? 1 : 0;
       glow.intensity = values.strikeLight; // Rust already swapped the flash for a swell if reduced
       scene.fog.density = values.fogDensity * fogScale;
@@ -132,7 +160,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       skyLight.intensity = SKY_LIGHT + SKY_LIGHT_FLASH * values.lightning;
       mist.update({ values });
       beam.update({ values });
-      fireflies.update({ time: t, fireflies: values.fireflies, tension: values.tension, reducedMotion });
+      fireflies.update({ time: t, fireflies: values.fireflies, tension: values.atmosphere, reducedMotion });
       fog.update({ time: t, values, reducedMotion });
     },
     resize({ width, height, pixelRatio }) {
@@ -142,6 +170,9 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      for (const model of arrived) release(model);
+      arrived.clear();
+      for (const deadline of [...deadlines]) deadline.end(Error('the scene was closed'));
       scene.remove(root);
       fireflies.dispose();
       release(root);

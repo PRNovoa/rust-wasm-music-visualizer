@@ -15,15 +15,19 @@
 //! - `tempo`: beat period, beat clock and downbeat from the onsets.
 //! - `float`: Titania's beat-locked float, tilt and sway.
 //! - `camera`: the drifting composed shot and the eased nudge (own state, `camera_new`).
-//! - `quality`: render tier, letterbox and loading reveal (own state, `quality_new`).
+//! - `prescan`: the whole-song scan before Play: levels, lightning rule, beat grid, cues.
+//! - `cues`: the song's timeline (intensity, band curves, bass attacks) read during playback.
+//! - `quality`: the authored render numbers, letterbox and loading reveal (own state, `quality_new`).
 //! - `util`: shared clamping and timing helpers.
 
 pub mod camera;
+pub mod cues;
 pub mod envelopes;
 pub mod features;
 pub mod float;
 pub mod mappings;
 pub mod onset;
+pub mod prescan;
 pub mod quality;
 pub mod signal;
 pub mod swarm;
@@ -53,13 +57,11 @@ mod tests {
                 assert!(within(cloth(a, b), 0.0, 1.0));
                 assert!(within(lightning(a, b), 0.0, 1.0));
                 for c in HOSTILE {
-                    for d in HOSTILE {
-                        assert!(within(
-                            strike_light(a, b, c, d),
-                            0.0,
-                            2.0 * GLOW_MAX + FLASH_SPIKE
-                        ));
-                    }
+                    assert!(within(
+                        strike_light(a, b, c),
+                        0.0,
+                        2.0 * GLOW_MAX + ACCENT_LIGHT.max(SWELL_SPIKE)
+                    ));
                 }
             }
             assert!([0.0, 1.0].contains(&flash_allowed(a)));
@@ -68,7 +70,6 @@ mod tests {
                 for c in HOSTILE {
                     assert!(within(onset_baseline(a, b, c), 0.0, 1.0));
                     assert!(within(bass_peak(a, b, c), 0.0, 1.0));
-                    assert!(within(strike(a, b, c), 0.0, 1.0));
                     assert!(within(tension(a, b, c), 0.0, 1.0));
                     for d in HOSTILE {
                         assert!(within(smooth(a, b, c, d), 0.0, 1.0));

@@ -39,6 +39,12 @@ test('WAV reader mixes 16-bit stereo to mono at the file sample rate', () => {
   assert.equal(sampleRate, 44100);
   assert.equal(samples.length, 44100);
   assert.throws(() => readWav(Buffer.from('not a wav file at all, sorry')), /WAV/);
+  // A header with sample rate 0 or no channels is refused before anything is allocated.
+  const zeroRate = Buffer.from(wav); zeroRate.writeUInt32LE(0, 24);
+  assert.throws(() => readWav(zeroRate), /sample rate 0 Hz/);
+  const noChannels = Buffer.from(wav); noChannels.writeUInt16LE(0, 22);
+  assert.throws(() => readWav(noChannels), /no channels/);
+  assert.throws(() => readWav(wav.subarray(0, 30)), /truncated/);
 });
 
 test('click track: every click detected once within one frame', async () => {

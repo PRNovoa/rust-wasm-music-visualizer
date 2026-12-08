@@ -12,7 +12,8 @@
     "test:unit": "npm run build:wasm && node --test test/*.test.mjs",
     "predev": "npm run build:wasm",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:gpu": "E2E_GPU=1 playwright test --project=gpu"
   },
   "dependencies": {
     "three": "^0.180.0"

@@ -37,14 +37,40 @@ const SILENT_TAU: f32 = 4.0;
 /// time so slow songs remember as many bars as fast ones), and the lead the strongest
 /// position needs over the runner-up (fraction).
 const ACCENT_FADE: f32 = 0.94;
-const ACCENT_MARGIN: f32 = 0.15;
+pub(crate) const ACCENT_MARGIN: f32 = 0.15;
 /// Seconds after an onset over which its accent (peak bass) is measured: the detector fires
 /// on the first frame of a hit, before its loudest frame.
 const ACCENT_WINDOW: f64 = 0.08;
 /// Beats a new downbeat candidate must stay ahead before it is adopted (four bars).
 const ADOPT_BEATS: u32 = 16;
 
-/// Tempo state, kept inside `Signal`.
+/// A whole-song beat grid from the pre-scan (prescan.rs): beat k at `offset + k * period`
+/// seconds of media time; beat 0 is a downbeat when `downbeat_confidence > 0`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Grid {
+    pub period: f64,
+    pub offset: f64,
+    /// How far above chance the song's attacks fall on the grid's beats, 0..1 (prescan.rs).
+    pub fit: f32,
+    pub downbeat_confidence: f32,
+}
+
+/// An attack within this many seconds of a grid beat is on the beat.
+pub const GRID_WINDOW: f64 = 0.04;
+/// Strikes within this many seconds of a grid beat align the grid to the strike detector, in
+/// the scan (median) and live (GRID_REFINE).
+pub const GRID_ALIGN: f64 = 0.06;
+/// Each live strike near a grid beat shifts the grid by this fraction of its error, so a steady
+/// offset between the scan and the browser's media clock is corrected live.
+const GRID_REFINE: f64 = 0.05;
+/// Live tracking takes over from the grid when it is this confident of a tempo that is not
+/// the grid's, half or twice it within GRID_AGREE (a tempo change the one grid does not cover).
+/// Strikes off the grid's beats alone do not: many songs strike between their beats.
+const TAKEOVER: f32 = 0.5;
+const GRID_AGREE: f32 = 0.03;
+
+/// Tempo state, kept inside `Signal`. With a grid (`set_grid`) the outputs come from the grid;
+/// live tracking always runs underneath and takes over where it is sure of another tempo.
 #[derive(Clone, Copy)]
 pub struct Tempo {
     times: [f64; RING],
@@ -75,6 +101,13 @@ pub struct Tempo {
     adopted: bool,
     candidate: u32,
     streak: u32,
+    grid: Option<Grid>,
+    /// Whether the song has attacks around the playing position (`support`).
+    supported: bool,
+    /// Live correction of the grid's offset, seconds.
+    grid_shift: f64,
+    grid_beats: u32,
+    grid_phase: f32,
 }
 
 impl Default for Tempo {
@@ -108,7 +141,51 @@ impl Tempo {
             adopted: false,
             candidate: 0,
             streak: 0,
+            grid: None,
+            supported: true,
+            grid_shift: 0.0,
+            grid_beats: 0,
+            grid_phase: 0.0,
         }
+    }
+
+    /// Use a pre-scanned grid (None: live tracking only). Setting the same grid again keeps
+    /// its live correction.
+    pub fn set_grid(&mut self, grid: Option<Grid>) {
+        let valid = |g: &Grid| {
+            g.offset.is_finite()
+                && (f64::from(PERIOD_MIN)..=f64::from(PERIOD_MAX)).contains(&g.period)
+        };
+        let grid = grid.filter(valid);
+        if grid != self.grid {
+            self.grid = grid;
+            self.grid_shift = 0.0;
+        }
+    }
+
+    /// Where media time `time` falls on the grid, in beats since beat 0.
+    fn grid_beat(&self, time: f64) -> Option<(Grid, f64)> {
+        let g = self.grid?;
+        time.is_finite()
+            .then(|| (g, (time - g.offset - self.grid_shift) / g.period))
+    }
+
+    /// Whether the song has attacks around the playing position: in a beatless introduction
+    /// or break the whole-song grid would invent beats, so it does not drive there.
+    pub fn support(&mut self, supported: bool) {
+        self.supported = supported;
+    }
+
+    /// The grid drives the outputs where the song has attacks, unless live tracking is sure
+    /// of another tempo.
+    fn on_grid(&self) -> Option<Grid> {
+        let agrees = |g: &Grid| {
+            [0.5, 1.0, 2.0]
+                .iter()
+                .any(|m| (self.period / (g.period as f32 * m) - 1.0).abs() < GRID_AGREE)
+        };
+        self.grid
+            .filter(|g| self.supported && (self.confidence < TAKEOVER || agrees(g)))
     }
 
     /// Advance the beat clock by one frame (`delta` seconds, capped inside).
@@ -144,6 +221,12 @@ impl Tempo {
             (0.0, SILENT_TAU)
         };
         self.confidence = approach(self.confidence, target, dt, tau);
+        if let Some((_, beat)) = self.grid_beat(time) {
+            let whole = beat.floor();
+            // Negative beats wrap: 2^32 is a multiple of every cycle length.
+            self.grid_beats = whole as i64 as u32;
+            self.grid_phase = ((beat - whole) as f32).clamp(0.0, 1.0 - f32::EPSILON);
+        }
     }
 
     /// One beat passed: a downbeat candidate that keeps its lead for ADOPT_BEATS is adopted.
@@ -186,6 +269,13 @@ impl Tempo {
     pub fn onset(&mut self, time: f64, strength: f32) {
         if !time.is_finite() {
             return;
+        }
+        if let Some((g, beat)) = self.grid_beat(time) {
+            let error = beat - beat.round(); // beats; positive means the onset came late
+            if (error * g.period).abs() <= GRID_ALIGN {
+                self.grid_shift = (self.grid_shift + GRID_REFINE * error * g.period)
+                    .clamp(-0.25 * g.period, 0.25 * g.period);
+            }
         }
         // Media time ran back (a wrap the signal did not reset for): start the ring over.
         if self.count > 0 && time < self.times[(self.next + RING - 1) % RING] {
@@ -288,27 +378,30 @@ impl Tempo {
 
     /// Seconds per beat, 0.3..1.5.
     pub fn period(&self) -> f32 {
-        self.period
+        self.on_grid().map_or(self.period, |g| {
+            (g.period as f32).clamp(PERIOD_MIN, PERIOD_MAX)
+        })
     }
-    /// 0..1; decays in silence.
+    /// 0..1; decays in silence (a grid's confidence is the scan's fit and holds in silence).
     pub fn confidence(&self) -> f32 {
-        self.confidence
+        self.on_grid().map_or(self.confidence, |g| unit(g.fit))
     }
     /// 0..1 within the current beat; 0 is on the beat.
     pub fn phase(&self) -> f32 {
-        self.phase
+        self.on_grid().map_or(self.phase, |_| self.grid_phase)
     }
     /// Beats counted since the start (wraps; 2^32 is a multiple of every cycle length).
     pub fn beats(&self) -> u32 {
-        self.beats
+        self.on_grid().map_or(self.beats, |_| self.grid_beats)
     }
     /// Which beat of four is the downbeat: `beats % 4 == downbeat`.
     pub fn downbeat(&self) -> u32 {
-        self.downbeat
+        self.on_grid().map_or(self.downbeat, |_| 0)
     }
     /// 0..1; 0 until a downbeat is adopted.
     pub fn downbeat_confidence(&self) -> f32 {
-        self.downbeat_confidence
+        self.on_grid()
+            .map_or(self.downbeat_confidence, |g| unit(g.downbeat_confidence))
     }
 }
 
@@ -555,6 +648,111 @@ pub(crate) mod tests {
         let phase = ((a.1 - b.1 + 0.5).rem_euclid(1.0) - 0.5).abs();
         assert!(phase < 0.08, "{a:?} {b:?}");
         assert!((a.2 - b.2).abs() < 0.1, "{a:?} {b:?}");
+    }
+
+    fn grid(period: f64, offset: f64) -> Grid {
+        Grid {
+            period,
+            offset,
+            fit: 0.9,
+            downbeat_confidence: 0.5,
+        }
+    }
+
+    /// Distance of the clock from the nearest beat in seconds, and whether that beat is a
+    /// downbeat by the clock's count.
+    fn clock_error(t: &Tempo) -> f64 {
+        f64::from((t.phase() + 0.5).rem_euclid(1.0) - 0.5) * f64::from(t.period())
+    }
+
+    #[test]
+    fn a_grid_locks_the_clock_from_the_first_frame() {
+        let (period, start) = (0.5, 0.2);
+        let mut t = Tempo::new();
+        t.set_grid(Some(grid(period, start)));
+        let mut checked = 0;
+        drive(
+            &mut t,
+            60.0,
+            0.0,
+            4.0,
+            |t, dt| beat_in(period, start, true, t, dt),
+            |s, time| {
+                assert!(s.confidence() >= 0.4, "{time}: {}", s.confidence());
+                assert_eq!(s.period(), 0.5);
+                if let Some(strength) = beat_in(period, start, true, time, 1.0 / 60.0) {
+                    assert!(clock_error(s).abs() <= 1.0 / 60.0, "{time}");
+                    let beat = s.beats().wrapping_add(u32::from(s.phase() > 0.5));
+                    assert_eq!(beat % 4 == s.downbeat(), strength == 1.0, "{time}");
+                    assert!(s.downbeat_confidence() > 0.0);
+                    checked += 1;
+                }
+            },
+        );
+        assert!(checked >= 7);
+    }
+
+    #[test]
+    fn a_grid_holds_through_silence() {
+        let mut t = Tempo::new();
+        t.set_grid(Some(grid(0.5, 0.0)));
+        drive(&mut t, 60.0, 0.0, 10.0, |_, _| None, |_, _| {});
+        assert_eq!(t.confidence(), 0.9);
+        assert!(clock_error(&t).abs() < 1e-4, "{}", clock_error(&t));
+    }
+
+    #[test]
+    fn live_tracking_takes_over_where_the_grid_does_not_fit() {
+        let mut t = Tempo::new();
+        t.set_grid(Some(grid(0.5, 0.0)));
+        drive(
+            &mut t,
+            60.0,
+            0.0,
+            10.0,
+            |t, dt| beat_in(0.625, 0.1, true, t, dt),
+            |_, _| {},
+        );
+        assert!((t.period() / 0.625 - 1.0).abs() < 0.03, "{}", t.period());
+    }
+
+    #[test]
+    fn live_onsets_correct_a_grid_offset() {
+        let (period, start) = (0.6, 0.3);
+        let mut t = Tempo::new();
+        t.set_grid(Some(grid(period, start + 0.025)));
+        let mut late = 0.0;
+        drive(
+            &mut t,
+            60.0,
+            0.0,
+            30.0,
+            |t, dt| beat_in(period, start, false, t, dt),
+            |s, time| {
+                if time > 25.0 && beat_in(period, start, false, time, 1.0 / 60.0).is_some() {
+                    // The frame clock lags the true beat by up to one frame.
+                    let truth = (((time - start) / period + 0.5).rem_euclid(1.0) - 0.5) * period;
+                    late = clock_error(s) - truth;
+                }
+            },
+        );
+        assert!(late.abs() < 0.006, "{late}");
+    }
+
+    #[test]
+    fn invalid_grids_are_ignored() {
+        for (period, offset) in [
+            (f64::NAN, 0.0),
+            (0.0, 0.0),
+            (5.0, 0.0),
+            (0.5, f64::INFINITY),
+        ] {
+            let mut t = Tempo::new();
+            t.set_grid(Some(grid(period, offset)));
+            t.advance(1.0 / 60.0, 1.0);
+            assert_eq!(t.confidence(), 0.0);
+            assert_eq!(t.period(), DEFAULT_PERIOD);
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Bass onset (strike) detection: adaptive baseline, decaying recent peak, lockout,
-//! the photosensitivity flash limit and the strike pulse.
+//! and the photosensitivity flash limit.
 
 use crate::util::{approach, elapsed, frame, unit};
 
@@ -96,16 +96,6 @@ pub extern "C" fn flash_allowed(since_last_flash_seconds: f32) -> f32 {
         1.0
     } else {
         0.0
-    }
-}
-
-/// Strike pulse: jumps to 1 when `fired >= 0.5`, otherwise decays with tau 0.25 s. Output 0..1.
-#[unsafe(no_mangle)]
-pub extern "C" fn strike(previous: f32, fired: f32, delta_seconds: f32) -> f32 {
-    if fired >= 0.5 {
-        1.0
-    } else {
-        approach(previous, 0.0, delta_seconds, 0.25)
     }
 }
 
@@ -222,12 +212,5 @@ mod tests {
     fn flash_limit_is_three_per_second() {
         assert_eq!(flash_allowed(0.33), 0.0);
         assert_eq!(flash_allowed(0.34), 1.0);
-    }
-
-    #[test]
-    fn strike_jumps_then_decays() {
-        assert_eq!(strike(0.0, 1.0, DT), 1.0);
-        let after = (0..15).fold(1.0, |v, _| strike(v, 0.0, DT));
-        assert!(after < 0.4 && after > 0.3, "tau 0.25 s: {after}");
     }
 }
