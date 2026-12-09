@@ -529,7 +529,7 @@ test('lightning at the storm peak respects the 3-per-second cap', async ({ page 
   for (let i = 3; i < flashTimes.length; i++) expect(flashTimes[i] - flashTimes[i - 3]).toBeGreaterThan(1);
 });
 
-test("kicks launch Titania's aura pulses and the wind; pause holds, a seek puts them out, reduced motion launches none", async ({ page }) => {
+test("kicks brighten Titania's body light and the ground ripple, and the wind; pause holds, a seek puts them out, reduced motion launches none", async ({ page }) => {
   test.setTimeout(90000);
   // Kicks twice a second over a low drone: the song scan turns them into the accents.
   const kicks = wav('kicks.wav', 12, (t) => {
@@ -562,17 +562,32 @@ test("kicks launch Titania's aura pulses and the wind; pause holds, a seek puts 
   await seek(page, 6);
   await expect.poll(async () => (await diagnostic(page)).values?.onsets).toBe(0);
   expect(pulse((await diagnostic(page)).values)).toBe(0);
-  // Reduced motion: the aura holds its size and no pulse travels.
+  // Reduced motion: no ripple travels.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await seek(page, 0);
   await page.locator('#play').click();
   for (let i = 0; i < 12; i++) {
     const { values } = await diagnostic(page);
     expect(pulse(values)).toBe(0);
-    expect(values.auraScale).toBeCloseTo(1.1, 5); // AURA_STILL
+    expect(values.flare).toBe(0);
     await page.waitForTimeout(250);
   }
   expect((await diagnostic(page)).time).toBeGreaterThan(1);
+});
+
+// Task 12f Task 2: Titania's light is in her own shader (cloth.js), not a shell around her.
+test("Titania's program compiles with the body light, and no shell surrounds her @gpu", async ({ page }) => {
+  test.setTimeout(120000);
+  const errors = [];
+  page.on('console', (msg) => { if (msg.type() === 'error') errors.push(msg.text()); });
+  page.on('pageerror', (error) => errors.push(error.message));
+  await ready(page, '', { models: false });
+  await expect.poll(async () => (await diagnostic(page)).modelState, { timeout: 90000 }).toBe('ready');
+  await expect.poll(async () => (await diagnostic(page)).reveal, { timeout: 30000 }).toBe(1);
+  const fragments = await page.evaluate(() => window.orreryFragments());
+  expect(fragments.some((source) => source?.includes('uAnchors') && source.includes('totalEmissiveRadiance += uGold'))).toBe(true);
+  expect(errors.filter((e) => /Shader Error|WebGLProgram|program not valid/i.test(e))).toEqual([]);
+  expect((await diagnostic(page)).values?.auraScale).toBeUndefined();
 });
 
 // Task 12f F20: the foliage visibly moves. The GPU's bend of three real glowing plants (read

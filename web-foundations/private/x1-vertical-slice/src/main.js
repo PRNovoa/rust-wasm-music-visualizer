@@ -296,6 +296,7 @@ function dispose() {
   delete window.orreryTest;
   delete window.orreryTrace;
   delete window.orreryFoliageProbe;
+  delete window.orreryFragments;
 }
 listen(window, 'pagehide', (event) => { if (!event.persisted) dispose(); });
 if (import.meta.hot) import.meta.hot.dispose(dispose);
@@ -333,6 +334,8 @@ if (trace) window.orreryTrace = () => trace.splice(0); // hands over and clears 
 // Test-only: where the GPU bent three glowing plants (test/e2e compares it with Rust's bend).
 if (params.has('test')) {
   window.orreryFoliageProbe = async () => renderer && (await import('./visualizers/night/foliage-probe.js')).probeFoliage(THREE, renderer.renderer, scene);
+  // The fragment source of every linked program (the body-light check in test/e2e).
+  window.orreryFragments = () => renderer?.renderer.info.programs.map((p) => renderer.renderer.getContext().getShaderSource(p.fragmentShader)) ?? [];
 }
 resize();
 showTransport();

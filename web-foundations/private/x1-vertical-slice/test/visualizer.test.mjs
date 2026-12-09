@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { readFile } from 'node:fs/promises';
 import { createVisualizer } from '../src/visualizers/night-sanctuary.js';
 import { BEND_BOUND, TALLEST } from '../src/visualizers/night/foliage.js';
+import { AURA_ANCHORS } from '../src/visualizers/night/cloth.js';
 import { inKeepOut } from '../src/visualizers/night/atmosphere.js';
 import { groundHeight } from '../src/visualizers/night/forest.js';
 
@@ -51,8 +52,8 @@ const values = (overrides = {}) => ({
   cloth: 0.5, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0,
   hover: 0.12, tilt: 0.02, sway: -0.01, strikeLight: 1.6, moonbeam: 0.55, emissive: 0.7, fogCards: 0.2,
   lightning: 0, mistDrift: 3, mistOpacity: 0.2, intensity: 0.4, atmosphere: 0.4,
-  auraScale: 1.1, auraOpacity: 0.1, windPhase: 1, windStrength: 0.3, clothPhase: 0.5, flutterPhase: 2,
-  ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [[`pulseScale${i}`, 1], [`pulseRadius${i}`, 0], [`pulseOpacity${i}`, 0]])),
+  auraOpacity: 0.1, windPhase: 1, windStrength: 0.3, clothPhase: 0.5, flutterPhase: 2, flare: 0,
+  ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [[`pulseRadius${i}`, 0], [`pulseOpacity${i}`, 0]])),
   ...overrides,
 });
 
@@ -132,6 +133,10 @@ test('values drive heights, lights and uniforms exactly', async () => {
   visualizer.update({ values: values({ cloth: 0.9, strike: 0.7, tension: 0.6, atmosphere: 0.2, clothPhase: 4.5 }), time: 3, delta: 0, reducedMotion: false });
   assert.deepEqual([uniforms.uCloth.value, uniforms.uPhase.value, uniforms.uReduced.value], [0.9, 4.5, 0]);
   assert.equal(uniforms.uTime, undefined, "the wave clock is Rust's clothPhase, not media time");
+  // Her body light follows Rust's auraOpacity and flare; the anchors are the measured ones.
+  visualizer.update({ values: values({ auraOpacity: 0.3, flare: 0.6 }), time: 3, delta: 0, reducedMotion: false });
+  assert.deepEqual([uniforms.uAura.value, uniforms.uFlare.value], [0.3, 0.6]);
+  assert.deepEqual(uniforms.uAnchors.value.map((v) => v.toArray()), AURA_ANCHORS);
   // Her shadow uses one depth material with the same cloth patch and uniforms.
   const depth = titania(scene).customDepthMaterial;
   assert.ok(depth?.isMeshDepthMaterial);
@@ -140,10 +145,14 @@ test('values drive heights, lights and uniforms exactly', async () => {
   const depthShader = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader };
   depth.onBeforeCompile(depthShader);
   assert.ok(depthShader.vertexShader.includes('uPhase') && depthShader.vertexShader.includes('attribute float _cloth'));
+  assert.ok(!depthShader.fragmentShader.includes('uAnchors'), 'the shadow carries no light');
   assert.equal(uniforms.uStrike, undefined, 'strikes no longer snap the cloth');
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   clothMaterial.onBeforeCompile(shader);
   assert.ok(shader.vertexShader.includes('attribute float _cloth'));
+  assert.match(shader.fragmentShader, /uniform vec4 uAnchors\[3\]/);
+  assert.match(shader.fragmentShader, /totalEmissiveRadiance \+= uGold \* mask \* gap \* rim/);
+  assert.ok(!/uTeal|TEAL/.test(shader.fragmentShader), 'gold only, no teal');
   assert.equal(shader.uniforms.uCloth, uniforms.uCloth);
   // Fog cards read the shared light list: the strike light, four fixed fireflies and
   // the lightning.
@@ -272,33 +281,27 @@ test('the ground flora glows below Titania, not over her', async () => {
   visualizer.dispose();
 });
 
-test('the aura follows Titania, draws Rust\'s four pulses and nothing while none travels', async () => {
+test("the aura draws only the ground ripples: Rust's four rings, nothing while none travels", async () => {
   const { scene, visualizer } = await setup();
-  const [body, shells, ripples] = ['AuraBody', 'AuraPulses', 'AuraRipples'].map((n) => scene.getObjectByName(n));
-  const anchor = scene.getObjectByName('TitaniaAura');
+  const ripples = scene.getObjectByName('AuraRipples');
+  let spheres = 0, auraMeshes = 0;
+  scene.traverse((o) => {
+    if (o.geometry?.type === 'SphereGeometry') spheres++;
+    if (o.isMesh && /^Aura/.test(o.name)) auraMeshes++;
+  });
+  assert.equal(spheres, 0, 'no shell around Titania');
+  assert.equal(auraMeshes, 1, 'the disc is the aura\'s only mesh');
+  assert.equal(scene.getObjectByName('TitaniaAura'), undefined);
   const at = (overrides) => visualizer.update({ values: values(overrides), time: 1, delta: 1 / 60, reducedMotion: false });
-  at({ hover: 0 });
-  assert.ok(anchor.visible);
-  const rest = anchor.position.y;
-  at({ hover: 0.15 });
-  assert.ok(Math.abs(anchor.position.y - rest - 0.15) < 1e-6, 'the aura rides her float');
-  // Fitted to her bounds (the stub is 0.5 x 1.9 x 0.4), scaled by auraScale.
-  at({ auraScale: 1.2, auraOpacity: 0.2 });
-  assert.ok(Math.abs(body.scale.y - 0.95 * 1.2) < 1e-6 && Math.abs(body.scale.x - 0.25 * 1.2) < 1e-6, body.scale.toArray().join());
-  assert.equal(body.material.uniforms.uOpacity.value, 0.2);
-  assert.ok(!shells.visible && !ripples.visible, 'no pulse: no draw');
-  at({ pulseScale2: 2, pulseRadius2: 4, pulseOpacity2: 0.3 });
-  assert.ok(shells.visible && ripples.visible);
-  const m = new THREE.Matrix4(), c = new THREE.Color();
-  shells.getMatrixAt(2, m);
-  assert.ok(Math.abs(new THREE.Vector3().setFromMatrixScale(m).y - 0.95 * 2) < 1e-6);
-  shells.getColorAt(2, c);
-  assert.ok(Math.abs(c.r - 0.3) < 1e-6);
+  at({ auraOpacity: 0.2 });
+  assert.ok(!ripples.visible, 'no ring: no draw');
+  at({ pulseRadius2: 4, pulseOpacity2: 0.3 });
+  assert.ok(ripples.visible);
   assert.deepEqual(ripples.material.uniforms.uRadius.value.toArray(), [0, 0, 4, 0]);
   assert.ok(Math.abs(ripples.material.uniforms.uOpacity.value.z - 0.3) < 1e-6);
-  // Paused mid-pulse, then reduced motion: the held pulse is not drawn.
-  visualizer.update({ values: values({ pulseScale2: 2, pulseRadius2: 4, pulseOpacity2: 0.3 }), time: 1, delta: 1 / 60, reducedMotion: true });
-  assert.ok(!shells.visible && !ripples.visible && ripples.material.uniforms.uOpacity.value.z === 0);
+  // Paused mid-ring, then reduced motion: the held ring is not drawn.
+  visualizer.update({ values: values({ pulseRadius2: 4, pulseOpacity2: 0.3 }), time: 1, delta: 1 / 60, reducedMotion: true });
+  assert.ok(!ripples.visible && ripples.material.uniforms.uOpacity.value.z === 0);
   // The ripple disc lies on the ground and keeps the rock clear.
   const p = ripples.geometry.attributes.position;
   let inner = Infinity;
@@ -312,16 +315,16 @@ test('the aura follows Titania, draws Rust\'s four pulses and nothing while none
   visualizer.dispose();
 });
 
-test('the loading reveal draws the unlit pulses and the dark bolt once, so the first hit compiles nothing', async () => {
+test('the loading reveal draws the unlit ripples and the dark bolt once, so the first hit compiles nothing', async () => {
   const { scene, visualizer } = await setup();
-  const [shells, ripples, bolt] = ['AuraPulses', 'AuraRipples', 'LightningBolt'].map((n) => scene.getObjectByName(n));
+  const [ripples, bolt] = ['AuraRipples', 'LightningBolt'].map((n) => scene.getObjectByName(n));
   const at = (fogScale) => visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false, fogScale });
   at(5);
-  assert.ok(shells.visible && ripples.visible && bolt.visible, 'drawn during the reveal');
+  assert.ok(ripples.visible && bolt.visible, 'drawn during the reveal');
   assert.equal(ripples.material.uniforms.uOpacity.value.length(), 0, 'fully transparent');
   assert.equal(bolt.material.uniforms.uLevel.value, 0, 'adds black');
   at(1);
-  assert.ok(!shells.visible && !ripples.visible && !bolt.visible, 'hidden once revealed');
+  assert.ok(!ripples.visible && !bolt.visible, 'hidden once revealed');
   visualizer.dispose();
 });
 
@@ -349,13 +352,14 @@ test('foliage: every part of one tree bends with the same height, so trunk and b
   visualizer.dispose();
 });
 
-test('no Titania, no aura: a failed model never leaves one at the origin', async () => {
+test('no Titania: the ripples still work and nothing is drawn at the origin', async () => {
   const scene = new THREE.Scene();
   const { loadModel } = stubModels();
   const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: (url) => (url.includes('titania') ? Promise.reject(Error('404')) : loadModel(url)), modelBase: '/models/' } });
   await visualizer.ready.catch(() => {});
-  visualizer.update({ values: values({ auraOpacity: 0.3, pulseOpacity0: 0.3, pulseRadius0: 3 }), time: 1, delta: 1 / 60, reducedMotion: false });
-  assert.ok(!scene.getObjectByName('TitaniaAura').visible && !scene.getObjectByName('AuraRipples').visible);
+  visualizer.update({ values: values({ auraOpacity: 0.3, flare: 0.5, pulseOpacity0: 0.3, pulseRadius0: 3 }), time: 1, delta: 1 / 60, reducedMotion: false });
+  assert.ok(scene.getObjectByName('AuraRipples').visible);
+  assert.equal(scene.getObjectByName('TitaniaAura'), undefined);
   visualizer.dispose();
 });
 

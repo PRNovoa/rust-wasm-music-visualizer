@@ -1,10 +1,11 @@
-//! Titania's bass aura, its outward pulses and the forest's musical wind (Task 12e).
+//! Titania's body light, the outward pulses and the forest's musical wind (Tasks 12e, 12f).
 //!
-//! `Signal` owns one `SceneEffects` inline: four fixed pulse slots, the aura's charge and the
-//! wind. A pulse is launched only from an accent `Signal` already permitted (the shared flash
-//! cap), so it adds no detector, event list or allocation. The scene draws these numbers: the
-//! body shell's scale, the ground ripple's radius (the same ring lights the flora as it
-//! passes) and their opacity; the vegetation bends with the wind's phase and strength.
+//! `Signal` owns one `SceneEffects` inline: four fixed pulse slots, the body light's charge
+//! and the wind. A pulse is launched only from an accent `Signal` already permitted (the
+//! shared flash cap), so it adds no detector, event list or allocation. The scene draws these
+//! numbers: the light at Titania's hands, shoulder and cloth tips (`auraOpacity`, `flare`),
+//! the ground ripple's radius (the same ring lights the flora as it passes) and its opacity;
+//! the vegetation bends with the wind's phase and strength, the cloth with its own clock.
 
 use crate::util::{approach, unit};
 use core::f32::consts::TAU;
@@ -12,33 +13,34 @@ use core::f32::consts::TAU;
 /// Fixed pulse slots: at most three accents a second, each lasting PULSE_LIFE, fit in four;
 /// a fifth replaces the oldest.
 pub const PULSES: usize = 4;
-/// Outputs: auraScale, auraOpacity, windPhase, windStrength, then pulseScale0..3,
-/// pulseRadius0..3, pulseOpacity0..3, then clothPhase and flutterPhase (Task 12f).
-/// signal.rs appends them to OUTPUT.
-pub const EFFECTS_LEN: usize = 4 + 3 * PULSES + 2;
+/// Output slots, in order; signal.rs appends them to OUTPUT: auraOpacity, windPhase,
+/// windStrength, pulseRadius0..3, pulseOpacity0..3, clothPhase, flutterPhase, flare.
+pub const AURA: usize = 0;
+pub const WIND_PHASE: usize = 1;
+pub const WIND_STRENGTH: usize = 2;
+pub const RADIUS: usize = 3;
+pub const OPACITY: usize = RADIUS + PULSES;
+pub const CLOTH_PHASE: usize = OPACITY + PULSES;
+pub const FLUTTER_PHASE: usize = CLOTH_PHASE + 1;
+/// 0..1: the selected-gesture flare of the body light; 0 until the breath (Task 12f, 4).
+pub const FLARE: usize = FLUTTER_PHASE + 1;
+pub const EFFECTS_LEN: usize = FLARE + 1;
 /// Seconds a pulse travels and fades (Designed).
 pub const PULSE_LIFE: f32 = 1.1;
 /// Seconds a pulse takes to reach full brightness: a prompt rise, not a blink (Designed).
 pub const PULSE_RISE: f32 = 0.045;
-/// The body shell grows from the fitted aura to this many times Titania's bounds (Designed).
-pub const SHELL_END: f32 = 2.4;
 /// The ground ripple starts outside the rock (metres from the clearing centre) and a full
 /// strength one reaches RIPPLE_REACH; a weak one stops at RIPPLE_WEAK of that travel (Designed).
 pub const RIPPLE_START: f32 = 1.5;
 pub const RIPPLE_REACH: f32 = 6.5;
 pub const RIPPLE_WEAK: f32 = 0.45;
-/// Brightest pulse and aura (Designed).
+/// Brightest pulse and body light (Designed).
 pub const PULSE_OPACITY: f32 = 0.35;
 pub const AURA_OPACITY: f32 = 0.35;
-/// Aura size over Titania's fitted bounds: at rest, and the most the bass adds (Designed).
-pub const AURA_REST: f32 = 1.05;
-pub const AURA_SWELL: f32 = 0.2;
-/// The fixed size with reduced motion: no breathing.
-pub const AURA_STILL: f32 = 1.1;
-/// The aura's charge: rise and release time constants in seconds (Designed).
+/// The body light's charge: rise and release time constants in seconds (Designed).
 pub const CHARGE_RISE: f32 = 0.25;
 pub const CHARGE_RELEASE: f32 = 0.9;
-/// A voiced passage keeps this share of its mids as a faint aura (Designed).
+/// A voiced passage keeps this share of its mids as a faint body light (Designed).
 pub const CHARGE_VOICE: f32 = 0.4;
 /// The wind builds in WIND_BUILD s and settles in WIND_RELEASE s, from the slow bass and the
 /// atmosphere (the storm the fog follows): sustained energy bends the trees, single hits do
@@ -99,7 +101,7 @@ impl SceneEffects {
         Self::default()
     }
 
-    /// A jump (seek, loop wrap, reset, new track) puts the pulses out; the aura and the wind
+    /// A jump (seek, loop wrap, reset, new track) puts the pulses out; the light and the wind
     /// settle on their own so nothing snaps.
     pub fn clear_pulses(&mut self) {
         self.pulses = [Pulse::default(); PULSES];
@@ -182,32 +184,27 @@ impl SceneEffects {
             .iter()
             .fold(0.0f32, |m, p| m.max(p.opacity() / PULSE_OPACITY));
         let mut out = [0.0; EFFECTS_LEN];
-        out[0] = if reduced {
-            AURA_STILL
-        } else {
-            AURA_REST + AURA_SWELL * self.charge
-        };
-        // A hit brightens the aura's edge as its shell leaves; with reduced motion the slow
+        // A hit brightens the body light as its ripple leaves; with reduced motion the slow
         // swell does instead.
         let lift = if reduced { unit(swell) } else { ring };
-        out[1] = (AURA_OPACITY * (0.45 * self.charge + 0.55 * lift)).min(AURA_OPACITY);
-        out[2] = self.phase;
-        out[3] = self.wind;
+        out[AURA] = (AURA_OPACITY * (0.45 * self.charge + 0.55 * lift)).min(AURA_OPACITY);
+        out[WIND_PHASE] = self.phase;
+        out[WIND_STRENGTH] = self.wind;
         for (i, p) in self.pulses.iter().enumerate() {
             let t = p.travel();
             let active = p.strength > 0.0;
-            out[4 + i] = 1.0 + (SHELL_END - 1.0) * t * (0.6 + 0.4 * p.strength);
             let reach = RIPPLE_START
                 + (RIPPLE_REACH - RIPPLE_START) * (RIPPLE_WEAK + (1.0 - RIPPLE_WEAK) * p.strength);
-            out[8 + i] = if active {
+            out[RADIUS + i] = if active {
                 RIPPLE_START + (reach - RIPPLE_START) * t
             } else {
                 0.0
             };
-            out[12 + i] = if active { p.opacity() } else { 0.0 };
+            out[OPACITY + i] = if active { p.opacity() } else { 0.0 };
         }
-        out[16] = self.cloth_phase;
-        out[17] = self.flutter_phase;
+        out[CLOTH_PHASE] = self.cloth_phase;
+        out[FLUTTER_PHASE] = self.flutter_phase;
+        out[FLARE] = 0.0;
         out
     }
 }
@@ -246,7 +243,7 @@ mod tests {
 
     fn active(o: &[f32; EFFECTS_LEN]) -> usize {
         (0..PULSES)
-            .filter(|&i| o[12 + i] > 0.0 || o[8 + i] > 0.0)
+            .filter(|&i| o[OPACITY + i] > 0.0 || o[RADIUS + i] > 0.0)
             .count()
     }
 
@@ -254,15 +251,13 @@ mod tests {
     fn a_strong_hit_makes_a_bigger_brighter_pulse_than_a_weak_one() {
         let peak = |s: f32| {
             let out = run(&mut SceneEffects::new(), 1.5, 60.0, 0.0, &[(0.1, s)], false);
-            let opacity = out.iter().fold(0.0f32, |m, o| m.max(o[12]));
-            let radius = out.iter().fold(0.0f32, |m, o| m.max(o[8]));
-            let scale = out.iter().fold(0.0f32, |m, o| m.max(o[4]));
-            (opacity, radius, scale)
+            let opacity = out.iter().fold(0.0f32, |m, o| m.max(o[OPACITY]));
+            let radius = out.iter().fold(0.0f32, |m, o| m.max(o[RADIUS]));
+            (opacity, radius)
         };
         let (weak, strong) = (peak(0.3), peak(1.0));
         assert!(strong.0 > 2.5 * weak.0, "{weak:?} {strong:?}");
         assert!(strong.1 > weak.1 + 1.5 && strong.1 <= RIPPLE_REACH + 1e-4);
-        assert!(strong.2 > weak.2 && strong.2 <= SHELL_END + 1e-4);
         // The ripple starts outside the rock and travels outwards only.
         let out = run(
             &mut SceneEffects::new(),
@@ -272,7 +267,7 @@ mod tests {
             &[(0.1, 1.0)],
             false,
         );
-        let radii: Vec<f32> = out.iter().map(|o| o[8]).filter(|r| *r > 0.0).collect();
+        let radii: Vec<f32> = out.iter().map(|o| o[RADIUS]).filter(|r| *r > 0.0).collect();
         assert!(radii[0] >= RIPPLE_START && radii.windows(2).all(|w| w[1] >= w[0]));
     }
 
@@ -295,7 +290,7 @@ mod tests {
         );
         let life = (last - first + 1) as f32 / 60.0;
         assert!((life - PULSE_LIFE).abs() < 0.03, "{life}");
-        let brightest = (first..=last).max_by(|&a, &b| out[a][12].total_cmp(&out[b][12]));
+        let brightest = (first..=last).max_by(|&a, &b| out[a][OPACITY].total_cmp(&out[b][OPACITY]));
         assert!(brightest.unwrap() - first <= 4, "peak within ~60 ms");
         assert!(active(&out[out.len() - 1]) == 0);
     }
@@ -309,7 +304,7 @@ mod tests {
         let last = out.last().unwrap();
         assert_eq!(active(last), PULSES);
         // The youngest (just launched at 0.9 s) is in the slot the first one held.
-        assert!(last[8] < RIPPLE_START + 0.5, "{last:?}");
+        assert!(last[RADIUS] < RIPPLE_START + 0.5, "{last:?}");
     }
 
     #[test]
@@ -331,7 +326,10 @@ mod tests {
         for _ in 0..120 {
             b = fx.step(0.6, 0.0, 0.5, DT, 0.0, None, 0.0, false);
         }
-        assert_eq!((a[2], a[8], a[12]), (b[2], b[8], b[12]));
+        assert_eq!(
+            (a[WIND_PHASE], a[RADIUS], a[OPACITY]),
+            (b[WIND_PHASE], b[RADIUS], b[OPACITY])
+        );
     }
 
     #[test]
@@ -343,7 +341,7 @@ mod tests {
             let mut total = 0.0;
             let mut last = 0.0;
             for _ in 0..(5.0 * hz) as usize {
-                let phase = fx.step(0.0, 0.0, 0.0, dt, dt, None, 0.0, false)[2];
+                let phase = fx.step(0.0, 0.0, 0.0, dt, dt, None, 0.0, false)[WIND_PHASE];
                 total += (phase - last).rem_euclid(TAU);
                 last = phase;
             }
@@ -361,19 +359,18 @@ mod tests {
     fn no_accent_no_pulse_and_silence_releases_the_aura() {
         let out = run(&mut SceneEffects::new(), 3.0, 60.0, 0.8, &[], false);
         assert!(out.iter().all(|o| active(o) == 0));
-        let charged = out.last().unwrap()[1];
+        let charged = out.last().unwrap()[AURA];
         assert!(charged > 0.1, "sustained bass charges the aura: {charged}");
         let mut fx = SceneEffects::new();
         run(&mut fx, 3.0, 60.0, 0.8, &[], false);
         let quiet = run(&mut fx, 6.0, 60.0, 0.0, &[], false);
         let o = quiet.last().unwrap();
         assert!(
-            o[1] < 0.005 && o[3] < 0.02,
+            o[AURA] < 0.005 && o[WIND_STRENGTH] < 0.02,
             "silence: aura {} wind {}",
-            o[1],
-            o[3]
+            o[AURA],
+            o[WIND_STRENGTH]
         );
-        assert!((o[0] - AURA_REST).abs() < 0.01);
     }
 
     #[test]
@@ -384,7 +381,7 @@ mod tests {
             for _ in 0..(seconds * 60.0) as usize {
                 o = fx.step(bass, 0.0, storm, DT, DT, None, 0.0, false);
             }
-            o[3]
+            o[WIND_STRENGTH]
         };
         assert!(wind(0.0, 0.0, 1.0) < 1e-6);
         // One 50 ms hit barely moves it.
@@ -410,14 +407,13 @@ mod tests {
             out.iter().all(|o| active(o) == 0),
             "reduced clears and launches none"
         );
-        assert!(out.iter().all(|o| o[2] == before), "phase held");
+        assert!(out.iter().all(|o| o[WIND_PHASE] == before), "phase held");
         assert!(
-            out.iter().all(|o| o[3] == wind),
+            out.iter().all(|o| o[WIND_STRENGTH] == wind),
             "strength held: no bending change"
         );
-        assert!(out.iter().all(|o| o[0] == AURA_STILL), "no breathing");
-        let calm = fx.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, true)[1];
-        let swell = fx.step(0.0, 0.0, 0.0, DT, DT, None, 1.0, true)[1];
+        let calm = fx.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, true)[AURA];
+        let swell = fx.step(0.0, 0.0, 0.0, DT, DT, None, 1.0, true)[AURA];
         assert!(
             swell > calm + 0.1,
             "the swell brightens it: {calm} -> {swell}"
@@ -439,8 +435,8 @@ mod tests {
     fn pulses_last_the_same_seconds_at_30_60_and_144_hz() {
         let life = |hz: f32| {
             let out = run(&mut SceneEffects::new(), 2.0, hz, 0.0, &[(0.5, 0.9)], false);
-            let area: f32 = out.iter().map(|o| o[12] / hz).sum();
-            let reach = out.iter().fold(0.0f32, |m, o| m.max(o[8]));
+            let area: f32 = out.iter().map(|o| o[OPACITY] / hz).sum();
+            let reach = out.iter().fold(0.0f32, |m, o| m.max(o[RADIUS]));
             (area, reach)
         };
         let (area, reach) = life(60.0);
@@ -473,7 +469,7 @@ mod tests {
         let out = ramp();
         let mut wraps = 0;
         for w in out.windows(2) {
-            let (a, b) = (w[0][16], w[1][16]);
+            let (a, b) = (w[0][CLOTH_PHASE], w[1][CLOTH_PHASE]);
             if b < a {
                 wraps += 1;
             }
@@ -487,7 +483,7 @@ mod tests {
     #[test]
     fn cloth_phase_rate_is_continuous_when_the_wind_changes() {
         for w in ramp().windows(2) {
-            let step = (w[1][16] - w[0][16]).rem_euclid(TAU);
+            let step = (w[1][CLOTH_PHASE] - w[0][CLOTH_PHASE]).rem_euclid(TAU);
             assert!(
                 step <= DT * (CLOTH_RATE + CLOTH_RATE_STRONG) + 1e-4,
                 "{step}"
@@ -505,13 +501,25 @@ mod tests {
         let reduced = fx.step(0.6, 0.3, 0.5, DT, DT, None, 0.0, true);
         for o in [held, reduced] {
             assert_eq!(
-                (o[2].to_bits(), o[16].to_bits(), o[17].to_bits()),
-                (a[2].to_bits(), a[16].to_bits(), a[17].to_bits())
+                (
+                    o[WIND_PHASE].to_bits(),
+                    o[CLOTH_PHASE].to_bits(),
+                    o[FLUTTER_PHASE].to_bits()
+                ),
+                (
+                    a[WIND_PHASE].to_bits(),
+                    a[CLOTH_PHASE].to_bits(),
+                    a[FLUTTER_PHASE].to_bits()
+                )
             );
         }
         // Moving again, they advance.
         let moved = fx.step(0.6, 0.3, 0.5, DT, DT, None, 0.0, false);
-        assert!(moved[2] != a[2] && moved[16] != a[16] && moved[17] != a[17]);
+        assert!(
+            moved[WIND_PHASE] != a[WIND_PHASE]
+                && moved[CLOTH_PHASE] != a[CLOTH_PHASE]
+                && moved[FLUTTER_PHASE] != a[FLUTTER_PHASE]
+        );
     }
 
     #[test]
@@ -521,11 +529,11 @@ mod tests {
         for _ in 0..300 {
             o = fx.step(0.0, VOICED_FULL, 0.0, DT, DT, None, 0.0, false);
         }
-        assert!(o[3] >= 0.9 * WIND_FLOOR, "{}", o[3]);
+        assert!(o[WIND_STRENGTH] >= 0.9 * WIND_FLOOR, "{}", o[WIND_STRENGTH]);
         for _ in 0..300 {
             o = fx.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, false);
         }
-        assert!(o[3] < 0.05, "{}", o[3]);
+        assert!(o[WIND_STRENGTH] < 0.05, "{}", o[WIND_STRENGTH]);
     }
 
     #[test]
@@ -535,15 +543,20 @@ mod tests {
             for b in HOSTILE {
                 for reduced in [false, true] {
                     let o = fx.step(a, b, a, b, a, Some(b), a, reduced);
-                    assert!(within(o[0], 1.0, AURA_REST + AURA_SWELL), "{o:?}");
-                    assert!(within(o[1], 0.0, AURA_OPACITY), "{o:?}");
-                    assert!(within(o[2], 0.0, TAU) && within(o[3], 0.0, 1.0), "{o:?}");
+                    assert!(within(o[AURA], 0.0, AURA_OPACITY), "{o:?}");
+                    assert!(
+                        within(o[WIND_PHASE], 0.0, TAU) && within(o[WIND_STRENGTH], 0.0, 1.0),
+                        "{o:?}"
+                    );
                     for i in 0..PULSES {
-                        assert!(within(o[4 + i], 1.0, SHELL_END), "{o:?}");
-                        assert!(within(o[8 + i], 0.0, RIPPLE_REACH), "{o:?}");
-                        assert!(within(o[12 + i], 0.0, PULSE_OPACITY), "{o:?}");
+                        assert!(within(o[RADIUS + i], 0.0, RIPPLE_REACH), "{o:?}");
+                        assert!(within(o[OPACITY + i], 0.0, PULSE_OPACITY), "{o:?}");
                     }
-                    assert!(within(o[16], 0.0, TAU) && within(o[17], 0.0, TAU), "{o:?}");
+                    assert!(
+                        within(o[CLOTH_PHASE], 0.0, TAU) && within(o[FLUTTER_PHASE], 0.0, TAU),
+                        "{o:?}"
+                    );
+                    assert_eq!(o[FLARE], 0.0, "no flare before Task 4's breath");
                 }
             }
         }

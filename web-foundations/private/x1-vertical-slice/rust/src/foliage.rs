@@ -86,7 +86,7 @@ pub extern "C" fn foliage_bend(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene_effects::SceneEffects;
+    use crate::scene_effects::{FLUTTER_PHASE, SceneEffects, WIND_PHASE, WIND_STRENGTH};
     use crate::util::testing::DT;
 
     #[test]
@@ -141,7 +141,7 @@ mod tests {
         let mut fx = SceneEffects::new();
         let mut o = fx.step(0.3, 0.27, 0.43, DT, DT, None, 0.0, false);
         let at = |o: &[f32], root: [f32; 2], tall: f32| {
-            let (wp, ws, fp) = (o[2], o[3], o[o.len() - 1]);
+            let (wp, ws, fp) = (o[WIND_PHASE], o[WIND_STRENGTH], o[FLUTTER_PHASE]);
             bend(root, tall, 1.0, harmonic(root), wp, ws, fp)
         };
         // Settle the wind, then watch 2 s.

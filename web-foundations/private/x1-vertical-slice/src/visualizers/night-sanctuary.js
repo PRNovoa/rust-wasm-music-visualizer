@@ -65,14 +65,14 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   const lightning = createLightning(THREE);
   const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights, lightning.fogLight];
   const fog = createFogCards(THREE, { lights, seed: SEED });
-  const aura = createAura(THREE); // hidden until Titania arrives
+  const aura = createAura(THREE); // the bass ripples on the ground
   const mist = createMist(THREE, { from: [LIGHTNING_FROM[0], LIGHTNING_FROM[2]], strike: STRIKE, ripples: aura.ripples });
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
   const foliage = createFoliage(THREE, { ripples: aura.ripples }); // patches the forest on arrival
   root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects, ...aura.objects);
 
   // ---------- models
-  const cloth = clothUniforms();
+  const cloth = clothUniforms(THREE);
   let titania = null, titaniaMaterials = [], pose = null;
   let disposed = false;
   const baseY = () => rockTop + HOVER + BELOW_PELVIS;
@@ -132,10 +132,6 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
-      // Her bounds once, at rest: the aura follows her position (the GLB root is at the origin,
-      // so her parent's frame is the root's).
-      root.updateMatrixWorld(true);
-      aura.setAnchor(new THREE.Box3().setFromObject(titania), titania.position);
     }
     const failed = [[forest, 'The forest'], [figure, 'Titania']].filter(([r]) => r.status === 'rejected');
     if (failed.length) {
@@ -170,8 +166,10 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       cloth.uPhase.value = values.clothPhase;
       cloth.uCloth.value = values.cloth;
       cloth.uReduced.value = reducedMotion ? 1 : 0;
+      cloth.uAura.value = values.auraOpacity; // her body light (cloth.js)
+      cloth.uFlare.value = values.flare;
       const warm = fogScale > 1; // the loading reveal: link the effects' programs before playback
-      if (titania) aura.update({ values, position: titania.position, reducedMotion, warm });
+      aura.update({ values, reducedMotion, warm });
       foliage.update({ values, reducedMotion });
       glow.intensity = values.strikeLight; // Rust already swapped the flash for a swell if reduced
       scene.fog.density = values.fogDensity * fogScale;

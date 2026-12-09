@@ -35,9 +35,9 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// (a scanned attack reached, or the live detector without a timeline) and `strike` the
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
 /// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
-/// 18 are Titania's aura, its pulses, the wind and the cloth and flutter clocks
-/// (scene_effects.rs, which documents ranges).
-pub const OUTPUT: [&str; 50] = [
+/// 14 are Titania's body light, the pulses, the wind, the cloth and flutter clocks and the
+/// flare (scene_effects.rs, which documents ranges).
+pub const OUTPUT: [&str; 46] = [
     "rms",
     "bass",
     "mid",
@@ -70,14 +70,9 @@ pub const OUTPUT: [&str; 50] = [
     "mistOpacity",
     "intensity",
     "atmosphere",
-    "auraScale",
     "auraOpacity",
     "windPhase",
     "windStrength",
-    "pulseScale0",
-    "pulseScale1",
-    "pulseScale2",
-    "pulseScale3",
     "pulseRadius0",
     "pulseRadius1",
     "pulseRadius2",
@@ -88,6 +83,7 @@ pub const OUTPUT: [&str; 50] = [
     "pulseOpacity3",
     "clothPhase",
     "flutterPhase",
+    "flare",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
@@ -752,7 +748,6 @@ mod tests {
             "tilt",
             "sway",
             "floatPhase",
-            "auraScale",
             "auraOpacity",
             "windPhase",
             "windStrength",

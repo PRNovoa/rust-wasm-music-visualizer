@@ -13,11 +13,10 @@ const CONTRACT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'f
   'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
   'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
   'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere',
-  'auraScale', 'auraOpacity', 'windPhase', 'windStrength',
-  'pulseScale0', 'pulseScale1', 'pulseScale2', 'pulseScale3',
+  'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase'];
+  'clothPhase', 'flutterPhase', 'flare'];
 test('the JS mirror is the exact output contract, and each clock reads its own slot', () => {
   assert.deepEqual(OUTPUT, CONTRACT);
   // Half a second of song: the flutter clock (2 pi x 1.2 rad/s) is at 3.77 rad, the cloth clock
@@ -73,9 +72,9 @@ test('silence decays everything to rest', () => {
   signal.dispose();
 });
 
-// The float (hover, tilt, sway, floatPhase), the aura, the wind, its clocks and the mist's drift survive a reset on purpose:
-// Titania glides on and the trees settle instead of snapping. The aura pulses are put out.
-const withoutFloat = ({ hover, tilt, sway, floatPhase, auraScale, auraOpacity, windPhase, windStrength, clothPhase, flutterPhase, mistDrift, ...rest }) => rest;
+// The float (hover, tilt, sway, floatPhase), the body light, the wind, its clocks and the mist's drift survive a reset on purpose:
+// Titania glides on and the trees settle instead of snapping. The pulses are put out.
+const withoutFloat = ({ hover, tilt, sway, floatPhase, auraOpacity, windPhase, windStrength, clothPhase, flutterPhase, mistDrift, ...rest }) => rest;
 test('reset clears every envelope, the detector, the pulses and the events, but not the float', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 3, at: clicks(2) });

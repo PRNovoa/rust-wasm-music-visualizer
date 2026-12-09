@@ -6,13 +6,12 @@ export const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies
   'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
   'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
   'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere',
-  // Titania's aura, its four pulse slots, the forest's wind and the cloth and flutter clocks
-  // (rust/src/scene_effects.rs).
-  'auraScale', 'auraOpacity', 'windPhase', 'windStrength',
-  'pulseScale0', 'pulseScale1', 'pulseScale2', 'pulseScale3',
+  // Titania's body light, the four pulse slots, the forest's wind, the cloth and flutter clocks
+  // and the flare (rust/src/scene_effects.rs).
+  'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase'];
+  'clothPhase', 'flutterPhase', 'flare'];
 const WAVEFORM_LEN = 2048;
 const SONG_LEN = 14; // SONG in rust/src/prescan.rs
 const SPECTRUM_LEN = 1024;

@@ -9,18 +9,17 @@ const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'fl
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
 const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend'];
-const OUTPUT_LEN = 50; // 32 scene values + 18 aura/pulse/wind/clocks (rust/src/scene_effects.rs)
+const OUTPUT_LEN = 46; // 32 scene values + 14 light/pulse/wind/clocks/flare (rust/src/scene_effects.rs)
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
 assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
   'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
   'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
   'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere',
-  'auraScale', 'auraOpacity', 'windPhase', 'windStrength',
-  'pulseScale0', 'pulseScale1', 'pulseScale2', 'pulseScale3',
+  'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase']);
+  'clothPhase', 'flutterPhase', 'flare']);
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -89,12 +88,13 @@ for (const a of hostile) {
     const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a, b), OUTPUT_LEN);
     assert.ok(out.every(Number.isFinite), `signal_step(${a}, ${b}) = ${out}`);
     const fx = out.slice(32);
-    inRange(fx[0], 1, 1.25, 'auraScale'); inRange(fx[1], 0, 0.35, 'auraOpacity');
-    inRange(fx[2], 0, 2 * Math.PI, 'windPhase'); inRange(fx[3], 0, 1, 'windStrength');
+    inRange(fx[0], 0, 0.35, 'auraOpacity');
+    inRange(fx[1], 0, 2 * Math.PI, 'windPhase'); inRange(fx[2], 0, 1, 'windStrength');
     for (let i = 0; i < 4; i++) {
-      inRange(fx[4 + i], 1, 2.4, 'pulseScale'); inRange(fx[8 + i], 0, 6.5, 'pulseRadius'); inRange(fx[12 + i], 0, 0.35, 'pulseOpacity');
+      inRange(fx[3 + i], 0, 6.5, 'pulseRadius'); inRange(fx[7 + i], 0, 0.35, 'pulseOpacity');
     }
-    inRange(fx[16], 0, 2 * Math.PI, 'clothPhase'); inRange(fx[17], 0, 2 * Math.PI, 'flutterPhase');
+    inRange(fx[11], 0, 2 * Math.PI, 'clothPhase'); inRange(fx[12], 0, 2 * Math.PI, 'flutterPhase');
+    inRange(fx[13], 0, 1, 'flare');
   }
 }
 // 10,000 live frames of a loud click track (accents, pulses, wind): memory never grows.
