@@ -2,6 +2,8 @@
 
 **Alejandro Blanco Rodríguez** · Front End II · UDIT · Reto «Hacer visible el sonido»
 
+**Pruébalo en el navegador:** <https://alexxblaro16.github.io/rust-wasm-music-visualizer/> (la misma versión de esta carpeta, publicada en GitHub Pages desde mi fork).
+
 Un campo de trigo de Tierra de Campos, en la carretera de Villamayor de Campos a Villalpando (Zamora), que **es el instrumento**. Los graves son el viento que dobla el trigo, el volumen manda olas que cruzan el campo y los agudos encienden las espigas o, de noche, hacen titilar las estrellas. El campo también se toca con la mano, se llaman los cuatro vientos de la zona y los golpes fuertes lo cruzan como ráfagas. Mientras tanto pasa un día de julio con el sol real sobre Villalpando, hasta la noche con luna llena, estrellas y las luces de los pueblos.
 
 Cadena obligatoria:
