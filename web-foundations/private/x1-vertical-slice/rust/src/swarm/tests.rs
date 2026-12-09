@@ -936,3 +936,49 @@ fn reseeding_after_pollen_replays_identically() {
     };
     assert_eq!(run(true), run(false));
 }
+
+#[test]
+fn gather_draws_fireflies_in_outside_the_clearance() {
+    let mean = |s: &Swarm| {
+        let lit: Vec<f32> = (0..SWARM_MAX)
+            .filter(|&i| s.flies[i].mode == Mode::Flying)
+            .map(|i| length(sub(s.flies[i].pos, FALLBACK)))
+            .collect();
+        lit.iter().sum::<f32>() / lit.len() as f32
+    };
+    let run = |g: f32| {
+        let mut s = swarm();
+        let t = play(&mut s, LOUD, 0.0, 6.0, 60.0, |_| {});
+        s.values[GATHER] = g;
+        play(&mut s, LOUD, t, 1.5, 60.0, |s| {
+            for i in 0..SWARM_MAX {
+                if s.brightness(i) > 0.0 {
+                    let d = clear(s.pos(i));
+                    assert!(d >= CAMERA_CLEAR - 0.35, "gather: firefly {i} at {d}");
+                }
+            }
+        });
+        mean(&s)
+    };
+    let (control, gathered) = (run(0.0), run(1.0));
+    assert!(gathered <= control - 0.2, "{gathered} vs {control}");
+}
+
+#[test]
+fn gather_lifts_the_perched_and_lands_none() {
+    let mut s = swarm();
+    with_perches(&mut s);
+    let t = play(&mut s, CALM, 0.0, 30.0, 60.0, |_| {});
+    let perched = |s: &Swarm| {
+        (0..SWARM_MAX)
+            .filter(|&i| matches!(s.mode(i), Mode::Perched | Mode::Landing))
+            .count()
+    };
+    assert!(perched(&s) > 0, "calm: some landed");
+    s.values[GATHER] = 1.0;
+    play(&mut s, CALM, t, 1.5, 60.0, |s| {
+        // From the first frame nobody starts landing (and the perched leave).
+        assert!((0..SWARM_MAX).all(|i| s.mode(i) != Mode::Landing));
+    });
+    assert_eq!(perched(&s), 0);
+}

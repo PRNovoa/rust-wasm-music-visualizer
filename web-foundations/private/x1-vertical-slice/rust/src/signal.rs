@@ -33,7 +33,7 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// Output array order; src/signal.js mirrors it. `flash`, `fired`, `jumped` are 0 or 1;
 /// `onsets` counts; `downbeat` is 0..3. Ranges: hover -0.2..0.2 m, tilt and sway radians
 /// (float.rs), beatPeriod 0.3..1.5 s, the phases, confidences and lightning 0..1,
-/// mistDrift metres (grows with media time), mistOpacity 0.12..0.32. `fired` is a bass accent
+/// mistDrift metres (grows with media time), mistOpacity 0.084..0.32 (0.12..0.32 thinned by gather). `fired` is a bass accent
 /// (a scanned attack reached, or the live detector without a timeline) and `strike` the
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
 /// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
@@ -41,7 +41,7 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// flare (scene_effects.rs, which documents ranges); `forward` is the seconds the shown song
 /// position moved forward this step (0 while it holds or across a jump). After it, the pulses'
 /// ages and strengths, the breath and the reduced-motion warmth (scene_effects.rs).
-pub const OUTPUT: [&str; 63] = [
+pub const OUTPUT: [&str; 64] = [
     "rms",
     "bass",
     "mid",
@@ -105,6 +105,7 @@ pub const OUTPUT: [&str; 63] = [
     "warmLevel",
     "reach",
     "unfurl",
+    "gather",
 ];
 /// Live fallback (no timeline): a permitted accent at least this strong, in a storm at least
 /// LIVE_GESTURE_STORM and LIVE_GESTURE_GAP real seconds after the last, is a gesture (Designed,
@@ -117,9 +118,19 @@ const FORWARD: usize = slot("forward");
 /// Task 5's outputs, after the effects.
 const REACH: usize = slot("reach");
 const UNFURL: usize = slot("unfurl");
-const TAIL: usize = 2;
+const GATHER: usize = slot("gather");
+const WIND_STRENGTH_OUT: usize = slot("windStrength");
+const TAIL: usize = 3;
 const _: () = assert!(FORWARD == OUTPUT_LEN - TAIL - EFFECTS_LEN - 1 + EFFECTS_HEAD);
-const _: () = assert!(REACH == OUTPUT_LEN - TAIL && UNFURL == REACH + 1);
+const _: () = assert!(REACH == OUTPUT_LEN - TAIL && UNFURL == REACH + 1 && GATHER == REACH + 2);
+/// Held Breath (Task 12f Step 6): over the GATHER_LEAD s before a gesture whose release would
+/// be permitted, gather eases in 0 -> 1 and ends on it. It stills the wind by GATHER_STILL,
+/// dims the glow, the emissive and the strike light by GATHER_DIM, thins the mist by
+/// GATHER_MIST and stops its roll (Designed).
+pub const GATHER_LEAD: f64 = 1.5;
+const GATHER_STILL: f32 = 0.8;
+const GATHER_DIM: f32 = 0.35;
+const GATHER_MIST: f32 = 0.3;
 /// Without a scan, reach follows the level over LIVE_REACH s, from LIVE_REACH_LOW (0) to
 /// LIVE_REACH_HIGH (1): causal, so it lags the song (Designed).
 const LIVE_REACH: f32 = 10.0;
@@ -203,6 +214,11 @@ pub struct Signal {
     output: [f32; OUTPUT_LEN],
     /// The live level's slow follower (reach without a scan).
     live_reach: f32,
+    /// The wind strength last shown: reduced motion holds it (gather included).
+    shown_wind: f32,
+    /// Tests: a control run with no gather (and nothing else changed).
+    #[cfg(test)]
+    no_gather: bool,
     bass_env: f32,
     /// Slow bass envelope for the cloth.
     slow_bass: f32,
@@ -276,6 +292,9 @@ impl Signal {
             song_input: [0.0; SONG_LEN],
             output: [0.0; OUTPUT_LEN],
             live_reach: 0.0,
+            shown_wind: 0.0,
+            #[cfg(test)]
+            no_gather: false,
             bass_env: 0.0,
             slow_bass: 0.0,
             mid: 0.0,
@@ -363,7 +382,8 @@ impl Signal {
         // The presentation delay is the output path's, not the song's: a jump keeps it, so the
         // shown position cannot rewind on the frames after a wrap or seek.
         let (delay, media, lag) = (self.delay, self.media, self.lag);
-        let (mut effects, mist) = (self.effects, self.mist);
+        // The wind glides on (it is shown on the plants), as its last shown strength does.
+        let (mut effects, mist, shown_wind) = (self.effects, self.mist, self.shown_wind);
         effects.clear_pulses();
         *self = Signal {
             waveform,
@@ -382,6 +402,7 @@ impl Signal {
             lag,
             effects,
             mist,
+            shown_wind,
             ..Signal::new()
         };
         self.tempo.set_grid(song.grid);
@@ -662,10 +683,17 @@ impl Signal {
         ));
         let fog = fog_density(self.atmosphere);
         let [hover, tilt, sway] = self.float.step(delta, &self.tempo, self.tension, reduced);
-        // The mist rolls faster as the storm builds; reduced motion holds it where it is.
+        // Reduced motion starts no gather (its stilling is motion).
+        let gather = if reduced { 0.0 } else { self.gather(t) };
+        // The mist rolls faster as the storm builds (and stops as the forest gathers); reduced
+        // motion holds it where it is.
         if !reduced {
-            self.mist += forward * MIST_SPEED * (1.0 + MIST_STORM * f64::from(self.atmosphere));
+            self.mist += forward
+                * MIST_SPEED
+                * (1.0 + MIST_STORM * f64::from(self.atmosphere))
+                * f64::from(1.0 - gather);
         }
+        let dim = 1.0 - GATHER_DIM * gather;
         let drift = self.mist as f32;
         // A breath travels as far as the song-scale reach at its launch.
         let gesture = breath.map(|strength| Gesture { strength, reach });
@@ -691,7 +719,7 @@ impl Signal {
             unit(
                 cloth(self.slow_bass, self.atmosphere) + CLOTH_LIFT * unfurl + 0.5 * effects[FLARE],
             ),
-            glow,
+            glow * dim,
             fireflies(self.high),
             fog,
             strike,
@@ -700,9 +728,9 @@ impl Signal {
             self.onsets as f32,
             fired,
             hover,
-            strike_light(glow, strike, reduced),
+            strike_light(glow, strike, reduced) * dim,
             moonbeam(glow),
-            emissive(glow),
+            emissive(glow) * dim,
             fog_cards(fog),
             if jumped { 1.0 } else { 0.0 },
             tilt,
@@ -715,7 +743,7 @@ impl Signal {
             self.float.phase(),
             lightning(self.bolt_age, reduced),
             drift,
-            mist_opacity(self.atmosphere),
+            mist_opacity(self.atmosphere) * (1.0 - GATHER_MIST * gather),
             level,
             self.atmosphere,
         ];
@@ -725,7 +753,40 @@ impl Signal {
         self.output[FORWARD + 1..REACH].copy_from_slice(&effects[EFFECTS_HEAD..]);
         self.output[REACH] = reach;
         self.output[UNFURL] = unfurl;
+        self.output[GATHER] = gather;
+        // The shown wind; reduced motion holds the last one shown, even mid-gather, so the plants
+        // do not move.
+        if reduced > 0.0 {
+            self.output[WIND_STRENGTH_OUT] = self.shown_wind;
+        } else {
+            self.output[WIND_STRENGTH_OUT] *= 1.0 - GATHER_STILL * gather;
+            self.shown_wind = self.output[WIND_STRENGTH_OUT];
+        }
         &self.output
+    }
+
+    /// Held Breath at media time `t`: the ease-in toward the next gesture, if its release would
+    /// be permitted then under the current flash state (media and real time); 0 without a
+    /// timeline. A pure curve of the gesture's lead times that 0/1 eligibility (seek-safe).
+    fn gather(&self, t: f64) -> f32 {
+        #[cfg(test)]
+        if self.no_gather {
+            return 0.0;
+        }
+        let Some((when, _)) = self.cues.next_gesture_after(t) else {
+            return 0.0;
+        };
+        let lead = when - t;
+        if !(lead > 0.0 && lead <= GATHER_LEAD) {
+            return 0.0;
+        }
+        let eligible = flash_allowed((when - self.last_flash) as f32) == 1.0
+            && flash_allowed((self.clock + lead - self.flash_clock) as f32) == 1.0;
+        if !eligible {
+            return 0.0;
+        }
+        let p = (1.0 - lead / GATHER_LEAD) as f32;
+        p * p
     }
 }
 
@@ -2494,5 +2555,171 @@ mod tests {
         let (verse, chorus) = (ends[0], ends[1]);
         assert!(verse.2 < 0.15 && chorus.2 > 0.85, "{ends:?}");
         assert!(verse.1 < 3.6 && chorus.1 > 6.0, "{ends:?}");
+    }
+
+    /// A loud timeline with weak attacks and one gesture at 60 s.
+    fn gesture_at_60() -> Signal {
+        with_timeline(
+            90.0,
+            [0.8, 0.5, 0.5],
+            &[(5.0, 0.3), (6.0, 0.3), (7.0, 0.3), (8.0, 0.3), (60.0, 0.95)],
+        )
+    }
+
+    /// Play from 50 s to `to` at 60 Hz; `each` may change the signal before each frame. The
+    /// outputs by time.
+    fn held(
+        s: &mut Signal,
+        to: f64,
+        mut each: impl FnMut(&mut Signal, f64),
+    ) -> Vec<(f64, [f32; OUTPUT_LEN])> {
+        let mut out = vec![];
+        let mut i = 0;
+        loop {
+            let t = 50.0 + f64::from(i) / 60.0;
+            if t > to {
+                return out;
+            }
+            each(s, t);
+            out.push((t, *s.advance([0.0; 4], t, DT, 1.0, 0.22, false)));
+            i += 1;
+        }
+    }
+
+    fn at_time(out: &[(f64, [f32; OUTPUT_LEN])], t: f64, name: &str) -> f32 {
+        let k = out
+            .iter()
+            .position(|(u, _)| (u - t).abs() < 0.5 / 60.0)
+            .unwrap();
+        at(&out[k].1, name)
+    }
+
+    #[test]
+    fn gather_rises_before_a_releasable_gesture_and_ends_on_it() {
+        let mut s = gesture_at_60();
+        let out = held(&mut s, 61.0, |_, _| {});
+        assert_eq!(at_time(&out, 58.3, "gather"), 0.0);
+        assert!(at_time(&out, 59.95, "gather") >= 0.9);
+        assert_eq!(at_time(&out, 60.15, "gather"), 0.0);
+        // An ease-in: a quarter at half the lead.
+        let half = at_time(&out, 59.25, "gather");
+        assert!((half - 0.25).abs() < 0.02, "{half}");
+        // And the gesture did release.
+        assert!(out.iter().any(|(_, o)| at(o, "breathStrength") > 0.0));
+    }
+
+    #[test]
+    fn no_gather_without_scan_or_when_the_release_would_be_denied() {
+        let mut s = Signal::new();
+        let out = play(&mut s, 0.0, 30.0, 60.0, LOUD);
+        assert!(out.iter().all(|(_, o)| at(o, "gather") == 0.0));
+        // A flash just before: the release at 60 s would be denied, so nothing gathers.
+        let mut s = gesture_at_60();
+        let out = held(&mut s, 60.5, |s, t| {
+            if (59.75..59.76).contains(&t) {
+                (s.last_flash, s.flash_clock) = (59.75, s.clock);
+            }
+        });
+        assert!(at_time(&out, 59.7, "gather") > 0.5);
+        assert_eq!(at_time(&out, 59.8, "gather"), 0.0);
+        assert_eq!(at_time(&out, 59.95, "gather"), 0.0);
+    }
+
+    #[test]
+    fn gather_is_a_pure_curve_times_eligibility() {
+        let mut s = gesture_at_60();
+        let out = held(&mut s, 59.9, |_, _| {});
+        let unseeked = at_time(&out, 59.8, "gather");
+        let mut s = gesture_at_60();
+        held(&mut s, 55.0, |_, _| {});
+        // Seek to 59.8 (a jump: the signal resets itself) and forward past the gesture.
+        let seeked = *s.advance([0.0; 4], 59.8, DT, 1.0, 0.22, false);
+        assert_eq!(at(&seeked, "jumped"), 1.0);
+        assert_eq!(at(&seeked, "gather"), unseeked);
+        assert!(unseeked > 0.7);
+        let past = *s.advance([0.0; 4], 75.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&past, "gather"), 0.0);
+        // Ineligible at the same position (a flash 0.05 s before: the release at 60 s would
+        // be within the 1/3 s cap): 0.
+        let mut s = gesture_at_60();
+        held(&mut s, 59.75, |_, _| {});
+        (s.last_flash, s.flash_clock) = (59.75, s.clock);
+        let o = *s.advance([0.0; 4], 59.8, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "gather"), 0.0);
+    }
+
+    #[test]
+    fn gather_never_touches_the_float_and_dims_and_stills() {
+        // The same song: gathering (a), and a control with gather off (b).
+        let mut a = gesture_at_60();
+        let mut b = gesture_at_60();
+        b.no_gather = true;
+        let oa = held(&mut a, 59.99, |_, _| {});
+        let ob = held(&mut b, 59.99, |_, _| {});
+        let mut most = 0.0f32;
+        for ((_, x), (_, y)) in oa.iter().zip(&ob) {
+            for name in ["hover", "tilt", "sway", "floatPhase"] {
+                assert_eq!(at(x, name).to_bits(), at(y, name).to_bits(), "{name}");
+            }
+            let g = at(x, "gather");
+            assert_eq!(at(y, "gather"), 0.0);
+            most = most.max(g);
+            let close = |p: f32, q: f32| (p - q).abs() <= 1e-5;
+            assert!(close(
+                at(x, "windStrength"),
+                at(y, "windStrength") * (1.0 - 0.8 * g)
+            ));
+            for name in ["glow", "emissive"] {
+                assert!(close(at(x, name), at(y, name) * (1.0 - 0.35 * g)), "{name}");
+            }
+            let light = strike_light(at(y, "glow"), at(x, "strike"), 0.0);
+            assert!(close(at(x, "strikeLight"), light * (1.0 - 0.35 * g)));
+            assert!(close(
+                at(x, "mistOpacity"),
+                at(y, "mistOpacity") * (1.0 - 0.3 * g)
+            ));
+        }
+        assert!(most >= 0.9);
+        // The mist stops rolling at full gather.
+        let k = oa.len() - 1;
+        let roll = |o: &[(f64, [f32; OUTPUT_LEN])]| {
+            at(&o[k].1, "mistDrift") - at(&o[k - 1].1, "mistDrift")
+        };
+        assert!(
+            roll(&oa) < 0.15 * roll(&ob),
+            "{} vs {}",
+            roll(&oa),
+            roll(&ob)
+        );
+    }
+
+    #[test]
+    fn reduced_motion_starts_no_gather_and_holds_the_shown_wind() {
+        // Reduced from the start: never a gather, the wind held.
+        let mut s = gesture_at_60();
+        let mut out = vec![];
+        for i in 0..(11 * 60) {
+            let t = 50.0 + f64::from(i) / 60.0;
+            out.push(*s.advance(LOUD, t, DT, 1.0, 0.22, true));
+        }
+        assert!(out.iter().all(|o| at(o, "gather") == 0.0));
+        assert!(
+            out.windows(2)
+                .all(|w| at(&w[0], "windStrength") == at(&w[1], "windStrength"))
+        );
+        // Entering reduced motion mid-gather: the stilled wind stays as it was shown.
+        let mut s = gesture_at_60();
+        let shown = held(&mut s, 59.7, |_, _| {});
+        let last = at(&shown[shown.len() - 1].1, "windStrength");
+        assert!(at(&shown[shown.len() - 1].1, "gather") > 0.5);
+        for k in 0..60 {
+            let t = 59.7 + f64::from(k + 1) / 60.0;
+            let o = *s.advance(LOUD, t, DT, 1.0, 0.22, true);
+            assert_eq!(at(&o, "windStrength"), last, "{t}");
+            assert_eq!(at(&o, "gather"), 0.0);
+        }
+        // Across a jump too.
+        let o = *s.advance(LOUD, 10.0, DT, 1.0, 0.22, true);
+        assert_eq!((at(&o, "jumped"), at(&o, "windStrength")), (1.0, last));
     }
 }

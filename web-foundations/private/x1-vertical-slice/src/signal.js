@@ -16,7 +16,7 @@ export const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies
   'forward',
   // The pulses' ages and strengths (their plant kicks), the breath and the reduced-motion warmth.
   'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
-  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl'];
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl', 'gather'];
 const WAVEFORM_LEN = 2048;
 const SONG_LEN = 14; // SONG in rust/src/prescan.rs
 const SPECTRUM_LEN = 1024;

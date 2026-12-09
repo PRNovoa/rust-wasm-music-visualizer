@@ -133,6 +133,10 @@ const BREATH_AGE: usize = slot("breathAge");
 const BREATH_STRENGTH: usize = slot("breathStrength");
 const BREATH_END: usize = slot("breathEnd");
 const UNFURL: usize = slot("unfurl");
+const GATHER: usize = slot("gather");
+/// Held Breath: flying fireflies are drawn toward Titania at GATHER_PULL x gather m/s^2
+/// (Designed; the camera clearance still repels them).
+const GATHER_PULL: f32 = 0.8;
 const PULSE_AGE: [usize; 4] = [
     slot("pulseAge0"),
     slot("pulseAge1"),
@@ -526,6 +530,7 @@ impl Swarm {
         }
     }
 
+ at POLLEN_RATE x unfurl (none without perches).
     /// Pollen from the perch heads at POLLEN_RATE x unfurl (none without perches).
     fn emit(&mut self) {
         if self.perch_count == 0 {
@@ -669,6 +674,13 @@ impl Swarm {
 
     /// One DT of flight for every firefly and mote.
     fn substep(&mut self, calm: bool, rise: bool, speed: f32, share: usize) {
+        let gather = unit(self.value(GATHER));
+        let centre = add(
+            add(self.anchors[0], self.anchors[1], 1.0),
+            self.anchors[2],
+            1.0,
+        )
+        .map(|v| v / 3.0);
         let mut landed = self
             .flies
             .iter()
@@ -694,6 +706,11 @@ impl Swarm {
                         (want[1] - f.vel[1]) / RELAX + TETHER * (f.home[1] - f.pos[1]),
                         (want[2] - f.vel[2]) / RELAX + TETHER * (f.home[2] - f.pos[2]),
                     ];
+                    if gather > 0.0 {
+                        let to = sub(centre, f.pos);
+                        let d = length(to).max(1e-3);
+                        acc = add(acc, to, GATHER_PULL * gather / d);
+                    }
                     let r = f.pos[0].hypot(f.pos[2]).max(1e-3);
                     let out = (r - (AREA_R[1] - WALL)).max(0.0) - (AREA_R[0] + 0.5 - r).max(0.0);
                     acc[0] -= WALL_GAIN * out * f.pos[0] / r;
@@ -884,10 +901,13 @@ impl Swarm {
         };
         if forward > 0.0 {
             let intensity = unit(self.value(INTENSITY));
+            // A gathering forest lifts the perched fireflies and lands none.
+            let gathering = self.value(GATHER) > 0.0;
             let calm = intensity < CALM_INTENSITY
                 && unit(self.value(WIND_STRENGTH)) < CALM_WIND
-                && self.perch_count > 0;
-            let rise = intensity > TAKEOFF_INTENSITY;
+                && self.perch_count > 0
+                && !gathering;
+            let rise = intensity > TAKEOFF_INTENSITY || gathering;
             let speed = FLOW_REST + FLOW_LOUD * intensity;
             let share = (LAND_SHARE * count as f32) as usize;
             self.debt += f64::from(forward);

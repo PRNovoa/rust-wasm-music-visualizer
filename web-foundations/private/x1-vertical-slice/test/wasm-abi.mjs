@@ -10,7 +10,7 @@ const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'fl
   'float_curve', 'lightning', 'mist_opacity'];
 const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend', 'foliage_push', 'foliage_kick', 'foliage_open',
   'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
-const OUTPUT_LEN = 63; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs) + reach, unfurl
+const OUTPUT_LEN = 64; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs) + reach, unfurl, gather
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
 assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
@@ -22,7 +22,7 @@ assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'firefl
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
   'clothPhase', 'flutterPhase', 'flare', 'forward',
   'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
-  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl']);
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl', 'gather']);
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
