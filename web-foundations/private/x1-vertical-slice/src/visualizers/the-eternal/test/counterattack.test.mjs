@@ -2,7 +2,7 @@
 // Uso: node --test 'src/visualizers/the-eternal/test/*.test.mjs'
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { COUNTER, createCounterAttack } from '../counterattack.js';
+import { COUNTER, createCounterAttack, stunWobble } from '../counterattack.js';
 
 const HOMES = Array.from({ length: 7 }, (_, i) => [Math.cos(i) * 0.5, 2, Math.sin(i) * 0.5]);
 const RADII = HOMES.map(() => 0.1);
@@ -155,4 +155,14 @@ test('al chocar, el planeta se deshace (invisible, no atraviesa la cámara) y re
   const { out } = run(counter, { seconds: 2, fury: 0 });
   assert.equal(out.planets[struck.index].state, 'home');
   assert.equal(out.planets[struck.index].visible, true);
+});
+
+test('tambaleo: acotado a ±0,12 rad, se mueve mientras dura y es 0 sin aturdir o con movimiento reducido', () => {
+  const samples = Array.from({ length: 300 }, (_, i) => stunWobble(1, i / 60, false));
+  assert.ok(samples.every((v) => Math.abs(v) <= 0.12 + 1e-12));
+  assert.ok(Math.max(...samples) > 0.08 && Math.min(...samples) < -0.08, 'se nota a los dos lados');
+  assert.equal(stunWobble(0, 1.3, false), 0);
+  assert.equal(stunWobble(1, 1.3, true), 0);
+  assert.equal(stunWobble(Number.NaN, Number.NaN, false), 0);
+  assert.ok(Math.abs(stunWobble(0.1, 0.2, false)) < Math.abs(stunWobble(1, 0.2, false)) + 1e-12, 'se apaga al acabar');
 });

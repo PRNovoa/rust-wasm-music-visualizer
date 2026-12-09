@@ -180,3 +180,8 @@ body.hud-none .hud-tabs:hover, body.hud-none .hud-tabs:focus-within { opacity: 1
 body.hud-none .hud button.primary.hud-play { background: transparent; color: var(--hud); box-shadow: none; }
 
 @media (prefers-reduced-motion: reduce) { body.hud-holo .hud-reticle .dashed { animation: none; } body.ship-mode .hud-tabs { transition: none; } }
+
+/* Aturdido (A3, decisión 59): borde rojo con degradado hacia los lados; el centro queda limpio.
+ * La opacidad la pone main.js (--stun, 1 → 0 en 1,5 s): se apaga suave, nunca parpadea. */
+.stun-edge { position: absolute; inset: 0; pointer-events: none; opacity: var(--stun, 0);
+  background: radial-gradient(ellipse at center, transparent 55%, rgb(255 40 50 / 0.28) 80%, rgb(255 30 40 / 0.6) 100%); }

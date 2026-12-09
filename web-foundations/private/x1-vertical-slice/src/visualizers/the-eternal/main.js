@@ -19,7 +19,7 @@ import { createFiring } from './firing.js';
 import { createWeapons } from './weapons.js';
 import { createCombat } from './combat.js';
 import { createExplosion } from './explosion.js';
-import { createCounterAttack } from './counterattack.js';
+import { createCounterAttack, stunWobble } from './counterattack.js';
 import { dockPlanet, homeWorld, releasePlanet } from './planets.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
@@ -478,11 +478,13 @@ function animate(now) {
   if (ship?.active && flight && head) {
     // Apunta al torso real (aimPoint), no al centro de la caja: desde la espalda caería fuera del cuerpo.
     const aim = visualizer?.aimPoint(aimPoint)?.toArray();
-    const pose = flight.update({ keys: flightKeys, delta, aim });
+    // Aturdido (A3): mandos más lentos mientras dura (counterState es el del frame anterior).
+    const pose = flight.update({ keys: flightKeys, delta, aim, slow: counterState.stunned });
     shipAt = pose.position;
     const { azimuth, distance } = flight.motion;
     const look = head.update(delta);
     ship.update({ pose, head: look, stick: { x: azimuth, y: distance }, delta });
+    camera.rotateZ(stunWobble(counterState.stunned, motionTime, $('motion').checked)); // tambaleo (0 con movimiento reducido)
     camera.position.add(explosion.shake(shakeOffset)); // sacudida de la mega explosión (0 con movimiento reducido)
   }
   // Disparos (paso 4 de A2): solo en modo nave y con la música sonando. Láser en cada onset de graves hacia
@@ -508,6 +510,7 @@ function animate(now) {
   weapons?.update(delta, $('motion').checked);
   if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
   updateCounter(fired.onset, delta, shipAt);
+  $('stun-edge').style.setProperty('--stun', ship?.active ? counterState.stunned.toFixed(3) : '0');
   ship?.setDisplay({ health: combatState.health, bpm: features.bpm, fury: combatState.fury }); // pantallas de la cabina
   // Mega explosión al perder toda la vida (decisión 57), desde el torso; justo después, la furia.
   if (combatState.exploded) {

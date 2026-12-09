@@ -189,3 +189,16 @@ test('el punto de mira usa segundos: igual a 30 y a 144 Hz; uno no finito se ign
   flight.update({ keys: none, delta: 1 / 60, aim: [0.2, 0.4, 0] });
   assert.deepEqual(flight.update({ keys: none, delta: 1 / 60, aim: [Number.NaN, 0, 0] }).target, [0.2, 0.4, 0]);
 });
+
+test('A3 aturdido: con slow = 1 los mandos van al 40 %; con slow = 0, igual que siempre', () => {
+  const travel = (slow) => {
+    const flight = createFlight(kernel);
+    flight.setPose({ azimuth: 0, distance: 8, height: 2 });
+    for (let i = 0; i < 120; i++) flight.update({ keys: { ...none, right: true }, delta: 1 / 60, slow });
+    return flight.state.azimuth;
+  };
+  const normal = travel(0);
+  assert.equal(travel(undefined), normal);
+  assert.ok(Math.abs(travel(1) / normal - 0.4) < 1e-6, `proporción ${travel(1) / normal}`);
+  assert.equal(travel(Number.NaN), normal, 'NaN = sin aturdir');
+});

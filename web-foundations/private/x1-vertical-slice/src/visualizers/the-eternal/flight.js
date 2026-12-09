@@ -12,6 +12,8 @@ const SPEED = { azimuth: 0.9, distance: 4, height: 3 };
 /** Muelle de la inercia: 1,2 Hz y crítico (no rebota, así que nunca va marcha atrás al soltar). */
 const INERTIA_HZ = 1.2;
 const INERTIA_DAMPING = 1;
+/** Aturdido (A3, decisión 59): con slow = 1 los mandos piden solo el 40 % de la velocidad (Designed). */
+const STUNNED_SPEED = 0.4;
 /** Seguimiento del punto de mira (el torso, que se mueve con la animación): muelle crítico de 2 Hz (Designed). */
 const AIM_HZ = 2;
 
@@ -75,15 +77,17 @@ export function createFlight(kernel) {
     /**
      * keys: { forward, back, left, right, up, down } booleanos; delta en segundos (recortado a 0,1);
      * aim: [x, y, z] punto de mira (el torso, de the-eternal.js) o nada para apuntar al centro.
+     * slow: 0..1, aturdimiento del contraataque (A3): 1 = mandos al 40 %.
      */
-    update({ keys, delta, aim: point }) {
+    update({ keys, delta, aim: point, slow = 0 }) {
       const dt = Number.isFinite(delta) ? clamp(delta, 0, 0.1) : 0;
       follow(point, dt);
       if (dt === 0) return pose();
+      const control = 1 - (1 - STUNNED_SPEED) * (Number.isFinite(slow) ? clamp(slow, 0, 1) : 0);
       const wanted = {
-        azimuth: SPEED.azimuth * (Number(Boolean(keys.right)) - Number(Boolean(keys.left))),
-        distance: SPEED.distance * (Number(Boolean(keys.back)) - Number(Boolean(keys.forward))),
-        height: SPEED.height * (Number(Boolean(keys.up)) - Number(Boolean(keys.down))),
+        azimuth: control * SPEED.azimuth * (Number(Boolean(keys.right)) - Number(Boolean(keys.left))),
+        distance: control * SPEED.distance * (Number(Boolean(keys.back)) - Number(Boolean(keys.forward))),
+        height: control * SPEED.height * (Number(Boolean(keys.up)) - Number(Boolean(keys.down))),
       };
       for (const [name, axis] of Object.entries(axes)) {
         const vel = kernel.spring_pos(axis.vel, axis.acc, wanted[name], dt, INERTIA_HZ, INERTIA_DAMPING);

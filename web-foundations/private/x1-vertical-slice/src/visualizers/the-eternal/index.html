@@ -44,6 +44,8 @@
         <div class="gauge" style="--level: 0"><label for="high-meter">Highs</label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div>
       </section>
 
+      <!-- Aturdido (A3, decisión 59): borde rojo de la pantalla, sin parpadeo. Decorativo: el estado se anuncia con los corazones. -->
+      <div id="stun-edge" class="stun-edge" aria-hidden="true"></div>
       <!-- Vida de la criatura (A2, decisión 43): solo en modo nave. <meter> nativo: accesible por sí mismo. -->
       <section id="health-panel" class="health-panel hud-box" aria-label="Creature health" hidden>
         <label for="health-meter">Creature</label>

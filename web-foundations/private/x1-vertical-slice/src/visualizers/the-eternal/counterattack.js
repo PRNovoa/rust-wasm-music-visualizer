@@ -26,6 +26,20 @@ export const COUNTER = Object.freeze({
   stunSeconds: 1.5,
 });
 
+/** Tambaleo de la vista al estar aturdido (Designed): giro (roll) de ±0,12 rad (~7°) a 1,2 Hz, suave y sin destello. */
+const WOBBLE = { amplitude: 0.12, hz: 1.2 };
+
+/**
+ * Giro de la cámara (rad) por el aturdimiento. stunned: 1 → 0 mientras dura (de update); motionTime en
+ * segundos. Se apaga con el aturdimiento. Con movimiento reducido, 0: solo queda el borde rojo.
+ */
+export function stunWobble(stunned, motionTime, reducedMotion) {
+  if (reducedMotion || !Number.isFinite(stunned) || !Number.isFinite(motionTime)) return 0;
+  const level = Math.min(1, Math.max(0, stunned));
+  if (level === 0) return 0;
+  return WOBBLE.amplitude * level * Math.sin(2 * Math.PI * WOBBLE.hz * motionTime);
+}
+
 const smoothstep = (u) => { const x = Math.min(1, Math.max(0, u)); return x * x * (3 - 2 * x); };
 const finite3 = (v) => Array.isArray(v) && v.length >= 3 && v.every(Number.isFinite);
 const lerp3 = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
