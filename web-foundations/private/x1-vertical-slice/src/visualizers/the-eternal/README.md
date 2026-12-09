@@ -30,6 +30,7 @@ cargo test --manifest-path src/visualizers/the-eternal/rust/Cargo.toml   # 17 te
 cargo clippy --manifest-path src/visualizers/the-eternal/rust/Cargo.toml --all-targets -- -D warnings
 node src/visualizers/the-eternal/test/wasm-boundary.mjs                  # frontera Wasm (el binario real)
 node --test 'src/visualizers/the-eternal/test/*.test.mjs'                # 36 tests: criatura, rig, presets
+npx playwright test --config src/visualizers/the-eternal/playwright.config.js  # 5 e2e en Chromium (puerto 4174)
 npm test && npm run build                                                # suite y build del host (sin cambios)
 ```
 
@@ -37,8 +38,8 @@ npm test && npm run build                                                # suite
 | --- | --- |
 | Mapeo (Rust nativo y frontera Wasm) | `rust/src/lib.rs` (tests) y `test/wasm-boundary.mjs` |
 | Silencio → reposo | Rust (`*_silence_*`), `presets.test.mjs` y `the-eternal.test.mjs` ("silencio: los huesos…") |
-| Entrada inválida o fallo | NaN/∞ en Rust y Wasm; GLB que devuelve 404 en `the-eternal.test.mjs` |
-| Transporte (play, pausa, seek, reinicio) | Comprobado con Chromium headless en cada paso; **test e2e guardado: pendiente** (ver abajo) |
+| Entrada inválida o fallo | NaN/∞ en Rust y Wasm; GLB que devuelve 404 en `the-eternal.test.mjs` y en el e2e (mensaje legible, la música sigue) |
+| Transporte (play, pausa, seek, reinicio) | `test/e2e/the-eternal.spec.js`: play (la criatura reacciona), pausa (vuelve al reposo), seek, R, atajos, presets, movimiento reducido |
 | `dispose` doble y recursos liberados | `the-eternal.test.mjs` (doble `dispose` y GLB que llega tarde) |
 
 ## Qué copié del host, qué importo y por qué
@@ -64,6 +65,7 @@ npm test && npm run build                                                # suite
 | `presets.js` | Tabla de los 3 presets y driver música → canales (con mi kernel) |
 | `the-eternal.css` | HUD de cabina con 3 estilos (Fighter, Holographic, None) y versión móvil |
 | `test/*.test.mjs`, `test/wasm-boundary.mjs` | Tests en Node (criatura, rig, presets) y frontera Wasm |
+| `playwright.config.js`, `test/e2e/the-eternal.spec.js` | e2e de mi página (copia adaptada de la config del host; el spec sigue el patrón de `instrument.spec.js`) |
 | `assets/modelo3d.glb` | El modelo (1k, 8,9 MB), ver `CREDITS.md` |
 | `CLAUDE.md` | Reglas de trabajo y **decisiones tomadas** (1–33) |
 | `AI-USE.md` | Declaración de uso de IA |

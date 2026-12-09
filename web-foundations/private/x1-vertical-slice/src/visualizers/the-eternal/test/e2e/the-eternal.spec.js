@@ -1,0 +1,126 @@
+// e2e de The Eternal: la interacción más importante (transporte) y los estados de fallo, en Chromium real.
+// Patrón de test/e2e/instrument.spec.js del host (archivo de audio sintético y diagnóstico ?test=1).
+// Uso: npx playwright test --config src/visualizers/the-eternal/playwright.config.js
+import { test, expect } from '@playwright/test';
+
+/** Audio sintético y determinista: golpes de graves (80 Hz) a 120 BPM durante 8 s y luego 4 s de silencio. */
+function beatFile() {
+  const rate = 48000, seconds = 12, count = rate * seconds;
+  const buffer = Buffer.alloc(44 + count * 2);
+  buffer.write('RIFF', 0); buffer.writeUInt32LE(buffer.length - 8, 4); buffer.write('WAVEfmt ', 8);
+  buffer.writeUInt32LE(16, 16); buffer.writeUInt16LE(1, 20); buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(rate, 24); buffer.writeUInt32LE(rate * 2, 28); buffer.writeUInt16LE(2, 32); buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36); buffer.writeUInt32LE(count * 2, 40);
+  for (let i = 0; i < count; i++) {
+    const time = i / rate;
+    const inBeat = time < 8 && time % 0.5 < 0.15;
+    const value = inBeat ? Math.sin(2 * Math.PI * 80 * time) * 0.8 : 0;
+    buffer.writeInt16LE(Math.round(value * 32767), 44 + i * 2);
+  }
+  return { name: 'bass-beats-120bpm.wav', mimeType: 'audio/wav', buffer };
+}
+
+const state = (page) => page.evaluate(() => window.eternalTest());
+
+/** Abre la página, recoge errores de consola y espera kernel, modelo y pista cargados. */
+async function open(page, { blockModel = false } = {}) {
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message));
+  if (blockModel) await page.route('**/*.glb', (route) => route.fulfill({ status: 404, body: 'not found' }));
+  await page.goto('?test=1');
+  await expect(page.locator('#play')).toBeEnabled();
+  return errors;
+}
+async function loadBeats(page) {
+  await page.locator('#file').setInputFiles(beatFile());
+  await expect.poll(async () => (await state(page)).duration).toBeGreaterThan(11);
+}
+
+test('carga: kernel, modelo, preset Pulse + Arms y HUD Fighter por defecto, sin errores', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('#model-status')).toBeHidden({ timeout: 30000 });
+  await expect(page.locator('#preset')).toHaveValue('pulse-arms');
+  await expect(page.locator('body')).toHaveClass(/hud-fighter/);
+  await expect(page.locator('.model-credit')).toContainText('Meleagors');
+  expect(errors).toEqual([]);
+});
+
+test('transporte: play, la criatura reacciona; pausa, vuelve al reposo; seek; reinicio', async ({ page }) => {
+  const errors = await open(page);
+  await loadBeats(page);
+  await page.locator('#play').click();
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+  // Con golpes de graves: palmadas (onsets) y pulsos (energía).
+  await expect.poll(async () => (await state(page)).values.channels.clap ?? 0, { timeout: 8000 }).toBeGreaterThan(0.3);
+  await expect.poll(async () => (await state(page)).values.channels.pulse ?? 0).toBeGreaterThan(0.1);
+
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await state(page)).playing).toBe(false);
+  // En pausa la criatura se relaja: sin palmada ni pulso, y el brillo vuelve al suelo de glow().
+  await expect.poll(async () => { const v = (await state(page)).values; return v.channels.clap + v.channels.pulse; }, { timeout: 5000 }).toBeLessThan(0.02);
+  await expect.poll(async () => (await state(page)).values.glow, { timeout: 5000 }).toBeLessThan(0.21);
+
+  const before = (await state(page)).time;
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await state(page)).time).toBeGreaterThan(before + 4);
+
+  await page.keyboard.press('r');
+  await expect.poll(async () => (await state(page)).time).toBeLessThan(0.1);
+  expect((await state(page)).playing).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('atajos del host y propios: M, L, ↑, U, ? y Esc', async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.press('m');
+  expect((await state(page)).muted).toBe(true);
+  await page.keyboard.press('l');
+  expect((await state(page)).loop).toBe(true);
+  const gain = (await state(page)).gain;
+  await page.keyboard.press('ArrowUp');
+  expect((await state(page)).gain).toBeCloseTo(gain + 0.05, 5);
+  await page.keyboard.press('u');
+  await expect(page.locator('#universe')).toHaveAttribute('aria-pressed', 'false');
+  expect((await state(page)).values.universeStill ?? true).toBe(true);
+  await page.keyboard.press('?');
+  await expect(page.locator('#help')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#help')).toBeHidden();
+  await expect(page.locator('#help-toggle')).toBeFocused();
+  await page.keyboard.press('r');
+  await expect(page.locator('#universe')).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('presets: con Pulse no hay palmadas; con movimiento reducido todo queda al 15 %', async ({ page }) => {
+  const errors = await open(page);
+  await page.locator('#tab-settings').click();
+  await page.locator('#preset').selectOption('pulse');
+  await page.keyboard.press('Escape');
+  await loadBeats(page);
+  await page.locator('#play').click();
+  await expect.poll(async () => (await state(page)).values.channels.pulse ?? 0, { timeout: 8000 }).toBeGreaterThan(0.1);
+  // < 0,01 y no 0 exacto: la página abre en Pulse + Arms y su palmada se apaga con el fundido (resto ~1e-4).
+  expect((await state(page)).values.channels.clap).toBeLessThan(0.01);
+
+  await page.locator('#tab-settings').click();
+  await page.locator('#motion').check();
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  for (let i = 0; i < 10; i++) {
+    const { channels } = (await state(page)).values;
+    for (const name of ['wave', 'pulse', 'clap', 'stretch']) expect(channels[name]).toBeLessThanOrEqual(0.15 + 1e-6);
+    await page.waitForTimeout(100);
+  }
+  expect(errors).toEqual([]);
+});
+
+test('si el GLB no carga, el error es legible y la música sigue funcionando', async ({ page }) => {
+  await open(page, { blockModel: true });
+  await expect(page.locator('#model-status')).toBeVisible();
+  await expect(page.locator('#model-status')).toContainText(/could not load/i);
+  await expect(page.locator('#model-status')).toHaveClass(/error/);
+  await page.locator('#play').click();
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+});
