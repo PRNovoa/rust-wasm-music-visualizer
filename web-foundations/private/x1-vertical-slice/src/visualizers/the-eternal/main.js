@@ -16,6 +16,7 @@ import { createShip } from './ship.js';
 import { createFlight, createHeadLook } from './flight.js';
 import { createFiring } from './firing.js';
 import { createWeapons } from './weapons.js';
+import { createExteriorView } from './exterior.js'; // VISTA EXTERIOR (prueba, decisión 52)
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -90,12 +91,15 @@ const FLIGHT_KEYS = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'up',
 const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
 const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) flightKeys[key] = false; };
 let flight, head;
+let exterior; // VISTA EXTERIOR
 const aimPoint = new THREE.Vector3();
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
  * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
 function setShipMode(on) {
   releaseFlightKeys();
   head?.reset();
+  setOutside(false); // VISTA EXTERIOR: al entrar o salir de la nave, siempre en la cabina
+  $('view').hidden = !on; // VISTA EXTERIOR
   document.body.classList.toggle('ship-mode', Boolean(on));
   // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
   if (on) flight?.fromPosition(camera.position.toArray());
@@ -251,6 +255,7 @@ function setUniverse(on) {
   $('universe').title = on ? 'Stars move with the music (U)' : 'Stars are still (U)';
 }
 listen($('ship'), 'click', () => setShipMode(!ship?.active));
+listen($('view'), 'click', () => setOutside(!exterior?.outside)); // VISTA EXTERIOR
 listen($('universe'), 'click', () => setUniverse($('universe').getAttribute('aria-pressed') !== 'true'));
 // Selector de presets (paso 6): las opciones y la tabla de Info salen de presets.js, una sola fuente.
 $('preset').replaceChildren(...PRESETS.map(({ key, label }) => new Option(label, key, key === DEFAULT_PRESET, key === DEFAULT_PRESET)));
@@ -267,7 +272,14 @@ const RETICLE_COLORS = { fighter: '#8dff8a', holo: '#33e6ff' };
 function applyHudStyle() {
   const style = $('hud-style').value;
   for (const name of HUD_STYLES) document.body.classList.toggle(`hud-${name}`, style === name);
-  ship?.setReticle({ visible: style !== 'none', color: RETICLE_COLORS[style] });
+  // La mira del cristal solo tiene sentido desde la cabina (VISTA EXTERIOR: oculta desde fuera).
+  ship?.setReticle({ visible: style !== 'none' && !exterior?.outside, color: RETICLE_COLORS[style] });
+}
+/** VISTA EXTERIOR: cabina ↔ fuera (V o botón View), solo en modo nave. */
+function setOutside(on) {
+  exterior?.setOutside(on);
+  $('view').setAttribute('aria-pressed', String(Boolean(on)));
+  applyHudStyle();
 }
 listen($('hud-style'), 'change', applyHudStyle);
 applyHudStyle();
@@ -337,6 +349,7 @@ listen(document, 'keydown', (event) => {
     ' ': () => { if (!ship?.active && !$('play').disabled) void transport.toggle(); },
     p: () => { if (!$('play').disabled) void transport.toggle(); },
     n: () => setShipMode(!ship?.active),
+    v: () => { if (ship?.active) setOutside(!exterior?.outside); }, // VISTA EXTERIOR
     l: () => transport.setLoop(!transport.audio.loop),
     m: () => transport.setMuted(!transport.muted),
     arrowleft: () => transport.seek(transport.audio.currentTime - 5),
@@ -367,6 +380,7 @@ async function loadKernel() {
     kernel = instance.exports;
     flight = createFlight(kernel);
     head = createHeadLook(kernel);
+    if (ship) exterior = createExteriorView({ THREE, kernel, ship }); // VISTA EXTERIOR
     presetDriver = createPresetDriver(kernel, $('preset').value);
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run node src/visualizers/the-eternal/scripts/build-wasm.mjs, serve over HTTP, and reload.`;
@@ -421,7 +435,9 @@ function animate(now) {
     const aim = visualizer?.aimPoint(aimPoint)?.toArray();
     const pose = flight.update({ keys: flightKeys, delta, aim });
     const { azimuth, distance } = flight.motion;
-    ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance }, delta });
+    const look = head.update(delta);
+    ship.update({ pose, head: look, stick: { x: azimuth, y: distance }, delta });
+    exterior?.update({ camera, head: look, delta, reducedMotion: $('motion').checked }); // VISTA EXTERIOR
   }
   // Disparos (paso 4 de A2): solo en modo nave y con la música sonando. Láser en cada onset de graves hacia
   // una parte del cuerpo; trazadoras con la energía hacia el torso. firing.js decide, weapons.js dibuja.
@@ -481,6 +497,7 @@ function dispose() {
   observer.disconnect();
   orbit?.dispose();
   visualizer?.dispose();
+  exterior?.dispose(); // VISTA EXTERIOR
   ship?.dispose();
   weapons?.dispose();
   renderer?.dispose();
@@ -495,7 +512,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots },
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, outside: Boolean(exterior?.outside),
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
