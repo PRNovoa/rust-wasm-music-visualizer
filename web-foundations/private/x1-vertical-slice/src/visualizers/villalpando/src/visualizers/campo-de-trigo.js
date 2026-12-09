@@ -1317,131 +1317,245 @@ function tierraDeCampos(THREE, root, seed, uniforms) {
 // spire, the Puerta de la Villa with its round crenellated towers over the road,
 // a grain silo, a water tower and a line of poplars along the road.
 // Every piece is collected per material and merged: a whole town in a few draw calls.
+// The towns on the horizon. Every piece carries its colour in its vertices: a little
+// darker on the sides, lighter on the roofs, and more lost in the haze the further back
+// it stands, so the town reads in depth with a single draw call. Front windows light up
+// at night (and now and then one goes on or off), the churches are floodlit, and over
+// Villalpando the storks circle the tower of San Nicolás by day.
 function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0, haze: extra = 0, villalpando = true, onRoad = false }) {
   const town = new THREE.Group();
   town.name = name;
-  // Local coordinates: x across, y up from the ground, the gate on the road at x = 0.
+  // Local coordinates: x across, y up from the ground, the gate on the road at x = 0, +z towards the camera.
   town.position.set(townX, GROUND, townZ);
   town.scale.setScalar(scale);
   town.rotation.y = turn; // Villamayor looks back up the road, towards the camera's back
-  const haze = new THREE.Color(HORIZON);
-  const far = (hex, amount) => new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).lerp(haze, Math.min(0.95, amount + extra)), fog: false });
-  const palette = {
-    adobe: far('#d2a473', 0.55),
-    whitewash: far('#f2e6cf', 0.5),
-    roof: far('#ad5f45', 0.5),
-    stone: far('#a98660', 0.45),
-    shadow: far('#5e4c3c', 0.4),
-    poplar: far('#6f8150', 0.45),
-  };
-  const pieces = Object.fromEntries(Object.keys(palette).map((key) => [key, []]));
-  const place = (key, geometry, x, y, z, { rotateY = 0, rotateZ = 0, scale = [1, 1, 1] } = {}) => {
+  const next = random(seed + 7);
+  const pick = (list) => list[Math.floor(next() * list.length)];
+  const ADOBE = ['#d2a473', '#c99a68', '#dcb383', '#be8f62', '#d8ae7c'];
+  const LIME = ['#f2e6cf', '#ece0c6', '#f5ead6'];
+  const BRICK = ['#b4684a', '#a75f44', '#bd7354'];
+  const ROOF = ['#ad5f45', '#9c5640', '#b86a4c', '#8d5a46', '#a4614a'];
+  const STONE = '#b08d66', DARK = '#4a3a2e', TREE = ['#5f7a45', '#6b8450', '#566f3f'];
+  const parts = [], church = [], windows = [];
+  const place = (list, colour, geometry, x, y, z, { rotateY = 0, rotateZ = 0, scale = [1, 1, 1] } = {}) => {
     geometry.scale(...scale);
     if (rotateZ) geometry.rotateZ(rotateZ);
     if (rotateY) geometry.rotateY(rotateY);
     geometry.translate(x, y, z);
-    pieces[key].push(geometry);
+    list.push([geometry, colour]);
   };
-  const box = (key, x, y, z, w, h, d) => place(key, new THREE.BoxGeometry(w, h, d), x, y + h / 2, z);
-  // A gabled roof: a triangular prism lying along x.
-  const gable = (x, y, z, w, d, h) => place('roof', new THREE.CylinderGeometry(0.5, 0.5, 1, 3), x, y + h * 0.25, z,
-    { rotateZ: Math.PI / 2, scale: [d * 1.15, w, h] });
+  const box = (colour, x, y, z, w, h, d, list = parts) => place(list, colour, new THREE.BoxGeometry(w, h, d), x, y + h / 2, z);
+  const gable = (colour, x, y, z, w, d, h, list = parts) => place(list, colour, new THREE.CylinderGeometry(0.5, 0.5, 1, 3), x, y + h * 0.25, z, { rotateZ: Math.PI / 2, scale: [d * 1.15, w, h] });
+  // Windows: small quads just in front of a façade; lit or dark is decided per window.
+  const windowsOn = (x, z, w, h, rows) => {
+    const across = Math.max(1, Math.round(w / 0.55));
+    for (let r = 0; r < rows; r++) {
+      for (let k = 0; k < across; k++) {
+        if (next() < 0.25) continue;
+        const wx = x - w / 2 + (k + 0.5) * (w / across);
+        const wy = h * (rows === 1 ? 0.45 : r ? 0.72 : 0.32);
+        windows.push({ geometry: new THREE.PlaneGeometry(0.16, 0.2).translate(wx, wy, z + 0.012), lit: next() < 0.55 });
+      }
+    }
+  };
+  const house = (x, z, w, h, d, { lime = next() < 0.4, brick = false, faceWindows = true } = {}) => {
+    const wall = brick ? pick(BRICK) : lime ? pick(LIME) : pick(ADOBE);
+    box(wall, x, 0, z, w, h, d);
+    gable(pick(ROOF), x, h, z + 0.05, w, d, 0.42);
+    box(DARK, x - w * 0.2, 0, z + d / 2 + 0.008, 0.2, 0.34, 0.01); // the door
+    if (next() < 0.35) box(brick ? DARK : pick(BRICK), x + w * 0.3 * (next() < 0.5 ? -1 : 1), h + 0.05, z - d * 0.1, 0.12, 0.38, 0.12); // a chimney
+    if (faceWindows) windowsOn(x, z + d / 2, w, h, h > 0.8 ? 2 : 1);
+  };
 
-  const next = random(seed + 7);
   // Where the road comes in, the first rows of houses leave a street as wide as the road.
   const street = onRoad ? ROAD_EDGE / scale + 0.4 : 0;
-  // A big town does not end in a straight cut: the core is dense, and towards the
-  // sides the houses thin out, get lower and give way to farm sheds and corrals
-  // scattered in the fields. Villalpando spreads much wider than the villages.
-  const reach = villalpando ? 46 : 18; // half width of the town and its outskirts
-  const core = villalpando ? 17 : 9; // half width of the dense centre
+  const reach = villalpando ? 46 : 20; // half width of the town and its outskirts
+  const core = villalpando ? 17 : 10; // half width of the dense centre
+  // Rows from the front to the back of the town: z, base height, extra height.
   const rows = villalpando
-    ? [[-0.9, 0.45, 0.6], [-2.4, 0.6, 0.8], [-4.1, 0.75, 0.9], [-6, 0.8, 1.0], [-8.2, 0.9, 1.1]]
-    : [[-0.9, 0.45, 0.6], [-2.4, 0.6, 0.8], [-4.1, 0.75, 0.9]];
-  rows.forEach(([z, height, extra], row) => {
-    const rowReach = reach - row * 3 * next(); // back rows stop at different places
-    for (let x = -rowReach; x < rowReach; x += 1.1 + next() * 0.9) {
+    ? [[-0.9, 0.5, 0.5], [-2.4, 0.6, 0.7], [-4.1, 0.75, 0.9], [-6, 0.8, 1.0], [-8.2, 0.85, 1.1], [-10.6, 0.9, 1.0], [-13.2, 0.8, 0.9], [-16, 0.7, 0.8]]
+    : [[-0.9, 0.45, 0.55], [-2.4, 0.6, 0.7], [-4.1, 0.7, 0.8], [-6.2, 0.7, 0.7], [-8.6, 0.6, 0.6]];
+  rows.forEach(([z, height, more], row) => {
+    const rowReach = (reach - row * 2.6 * next()) * (1 - row * 0.03); // back rows stop at different places
+    for (let x = -rowReach; x < rowReach; x += 1.05 + next() * 0.85) {
       if (row < 2 && Math.abs(x) < street) continue; // the road goes into the town
       const out = Math.max(0, (Math.abs(x) - core) / (rowReach - core)); // 0 in the centre, 1 at the edge
       if (next() < out * 0.85) continue; // fewer houses towards the outskirts
       const w = 0.8 + next() * 1.0;
-      const h = (height + next() * extra) * (1 - out * 0.45);
+      const h = (height + next() * more) * (1 - out * 0.45);
       const d = 0.9 + next() * 0.4;
       const zz = z - next() * 0.5 - out * next() * 2;
-      box(next() < 0.45 ? 'whitewash' : 'adobe', x, 0, zz, w, h, d);
-      gable(x, h, zz + 0.05, w, d, 0.45 * (1 - out * 0.3));
+      house(x, zz, w, h, d, { brick: next() < 0.12, faceWindows: row < 4 });
+      // Trees in the yards between the rows, more of them in the back.
+      if (next() < 0.12 + row * 0.03) {
+        const r = 0.35 + next() * 0.35;
+        place(parts, pick(TREE), new THREE.SphereGeometry(r, 7, 5), x + w / 2 + 0.3, h * 0.6 + r, zz - d * 0.6, { scale: [1, 1.25, 1] });
+        box('#5a4632', x + w / 2 + 0.3, 0, zz - d * 0.6, 0.08, h * 0.6 + 0.1, 0.08);
+      }
     }
   });
-  // Farm sheds and walled corrals out in the fields, beyond the last houses.
-  for (let i = 0; i < (villalpando ? 26 : 8); i++) {
+  // Farm sheds, walled corrals and threshing floors out in the fields, beyond the last houses.
+  for (let i = 0; i < (villalpando ? 30 : 10); i++) {
     const side = next() < 0.5 ? -1 : 1;
     const x = side * (core + 2 + next() * (reach - core + 6));
-    const z = 2 - next() * 12;
+    const z = 2 - next() * 14;
     if (Math.abs(x) < street + 2) continue;
-    if (next() < 0.6) {
+    const roll = next();
+    if (roll < 0.55) {
       const w = 2.2 + next() * 2.5;
       const h = 0.5 + next() * 0.35;
-      box('adobe', x, 0, z, w, h, 1.1);
-      gable(x, h, z, w, 1.1, 0.3); // a long low shed
-    } else {
+      box(pick(ADOBE), x, 0, z, w, h, 1.1);
+      gable(next() < 0.5 ? '#8f8a7f' : pick(ROOF), x, h, z, w, 1.1, 0.3); // a long low shed, some with metal roofs
+    } else if (roll < 0.85) {
       const w = 1.6 + next() * 1.6;
       for (const [dx, dz, ww, dd] of [[0, 0.6, w, 0.12], [0, -0.6, w, 0.12], [w / 2, 0, 0.12, 1.2], [-w / 2, 0, 0.12, 1.2]]) {
-        box('adobe', x + dx, 0, z + dz, ww, 0.32, dd); // a corral: four low adobe walls
+        box(pick(ADOBE), x + dx, 0, z + dz, ww, 0.32, dd); // a corral: four low adobe walls
       }
+    } else {
+      // A round straw stack and a bale or two beside a shed.
+      place(parts, '#d9bf7c', new THREE.CylinderGeometry(0.5, 0.6, 0.7, 10), x, 0.35, z);
+      place(parts, '#c9ab68', new THREE.ConeGeometry(0.55, 0.4, 10), x, 0.9, z);
     }
   }
   // Low adobe walls between the front houses.
-  for (const [x, w] of [[-10, 3], [-4.5, 2.4], [4.2, 2.6], [10.5, 3.2]]) box('adobe', x, 0, -0.35, w, 0.35, 0.18);
+  for (const [x, w] of [[-10, 3], [-4.5, 2.4], [4.2, 2.6], [10.5, 3.2]]) box(pick(ADOBE), x, 0, -0.35, w, 0.35, 0.18);
 
-  // San Nicolás: nave, apse, a tall tower with belfry openings and a stork's nest.
-  box('stone', -6.2, 0, -3.3, 4.4, 1.7, 1.7);
-  gable(-6.2, 1.7, -3.3, 4.4, 1.7, 0.7);
-  place('stone', new THREE.CylinderGeometry(0.85, 0.85, 1.5, 12, 1, false, 0, Math.PI), -4, 0.75, -3.3, { rotateY: Math.PI / 2 });
-  box('stone', -8.8, 0, -3.3, 1.1, 4.3, 1.1);
-  for (const [dx, dz] of [[0, 0.56], [0, -0.56], [0.56, 0], [-0.56, 0]]) box('shadow', -8.8 + dx, 3.4, -3.3 + dz, dz ? 0.36 : 0.02, 0.55, dz ? 0.02 : 0.36);
-  box('stone', -8.8, 4.3, -3.3, 1.25, 0.12, 1.25);
-  place('shadow', new THREE.CylinderGeometry(0.38, 0.32, 0.22, 10), -8.8, 4.53, -3.3);
+  // The church of the town (San Nicolás in Villalpando): nave, apse, a tall tower with
+  // belfry openings and a stork's nest. It goes in its own mesh so it can be floodlit.
+  const tower = [-8.8, -3.3];
+  box(STONE, -6.2, 0, -3.3, 4.4, 1.7, 1.7, church);
+  gable(pick(ROOF), -6.2, 1.7, -3.3, 4.4, 1.7, 0.7, church);
+  place(church, STONE, new THREE.CylinderGeometry(0.85, 0.85, 1.5, 12, 1, false, 0, Math.PI), -4, 0.75, -3.3, { rotateY: Math.PI / 2 });
+  box(STONE, tower[0], 0, tower[1], 1.1, 4.3, 1.1, church);
+  for (const [dx, dz] of [[0, 0.56], [0, -0.56], [0.56, 0], [-0.56, 0]]) box(DARK, tower[0] + dx, 3.4, tower[1] + dz, dz ? 0.36 : 0.02, 0.55, dz ? 0.02 : 0.36, church);
+  box(STONE, tower[0], 4.3, tower[1], 1.25, 0.12, 1.25, church);
+  place(church, '#5b4636', new THREE.CylinderGeometry(0.38, 0.32, 0.22, 10), tower[0], 4.53, tower[1]); // the nest
 
   if (villalpando) { // the gate, the second church, the silo and the poplars are Villalpando only
     // Santa María la Antigua: a smaller nave and a tower with a spire.
-    box('stone', 7.6, 0, -4.2, 3.2, 1.4, 1.5);
-    gable(7.6, 1.4, -4.2, 3.2, 1.5, 0.6);
-    box('stone', 9.6, 0, -4.2, 0.85, 3.1, 0.85);
-    place('roof', new THREE.ConeGeometry(0.62, 1.0, 4), 9.6, 3.6, -4.2, { rotateY: Math.PI / 4 });
-
+    box(STONE, 7.6, 0, -4.2, 3.2, 1.4, 1.5, church);
+    gable(pick(ROOF), 7.6, 1.4, -4.2, 3.2, 1.5, 0.6, church);
+    box(STONE, 9.6, 0, -4.2, 0.85, 3.1, 0.85, church);
+    place(church, pick(ROOF), new THREE.ConeGeometry(0.62, 1.0, 4), 9.6, 3.6, -4.2, { rotateY: Math.PI / 4 });
     // Puerta de la Villa: two round towers with merlons and the arch, beside the street.
     const gx = -street - 1.6;
     for (const side of [gx - 0.98, gx + 0.98]) {
-      place('stone', new THREE.CylinderGeometry(0.46, 0.5, 2.3, 16), side, 1.15, 0);
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2;
-        box('stone', side + Math.cos(a) * 0.4, 2.3, Math.sin(a) * 0.4, 0.16, 0.2, 0.16);
+      place(church, STONE, new THREE.CylinderGeometry(0.46, 0.5, 2.3, 16), side, 1.15, 0);
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        box(STONE, side + Math.cos(a) * 0.4, 2.3, Math.sin(a) * 0.4, 0.16, 0.2, 0.16, church);
       }
     }
-    box('stone', gx, 1.35, 0, 1.3, 0.75, 0.8);
-    for (const x of [-0.45, 0, 0.45]) box('stone', gx + x, 2.1, 0, 0.18, 0.2, 0.8);
-    box('shadow', gx, 0, 0.41, 0.95, 1.35, 0.02); // the shade under the arch
-
+    box(STONE, gx, 1.35, 0, 1.3, 0.75, 0.8, church);
+    for (const dx of [-0.45, 0, 0.45]) box(STONE, gx + dx, 2.1, 0, 0.18, 0.2, 0.8, church);
+    box(DARK, gx, 0, 0.41, 0.95, 1.35, 0.02, church); // the shade under the arch
     // A grain silo and a water tower, the tallest shapes of Tierra de Campos.
-    box('whitewash', 12.4, 0, -2.6, 1.6, 3.4, 1.6);
-    box('whitewash', 12.4, 3.4, -2.6, 0.8, 0.9, 0.8);
-    box('stone', -14, 0, -1.5, 0.24, 1.9, 0.24);
-    place('stone', new THREE.CylinderGeometry(0.55, 0.38, 0.65, 16), -14, 2.2, -1.5);
-
+    box('#e9e2d2', 12.4, 0, -2.6, 1.6, 3.4, 1.6);
+    box('#ddd5c4', 12.4, 3.4, -2.6, 0.8, 0.9, 0.8);
+    box(STONE, -14, 0, -1.5, 0.24, 1.9, 0.24);
+    place(parts, STONE, new THREE.CylinderGeometry(0.55, 0.38, 0.65, 16), -14, 2.2, -1.5);
     // Poplars along the road before the gate.
     for (let z = 1.6; z < 8; z += 1.3) {
-      for (const side of [-street, street]) place('poplar', new THREE.ConeGeometry(0.32, 2.6, 6), side, 1.3, z + (side > 0 ? 0.5 : 0));
+      for (const side of [-street, street]) place(parts, pick(TREE), new THREE.ConeGeometry(0.32, 2.6, 6), side, 1.3, z + (side > 0 ? 0.5 : 0));
     }
   }
 
-  for (const [key, geometries] of Object.entries(pieces)) {
-    if (!geometries.length) { palette[key].dispose(); continue; }
-    const mesh = new THREE.Mesh(mergeGeometries(geometries), palette[key]);
-    mesh.name = `Pueblo · ${key}`;
+  // Bake colour, shade and haze into the vertices, then merge.
+  const haze = new THREE.Color(HORIZON);
+  const tmp = new THREE.Color();
+  const bake = (list, depthHaze = 0.032) => {
+    const geometries = list.map(([geometry, hex]) => {
+      const position = geometry.attributes.position, normal = geometry.attributes.normal;
+      const colours = new Float32Array(position.count * 3);
+      const base = new THREE.Color(hex);
+      for (let k = 0; k < position.count; k++) {
+        const shade = 0.74 + 0.22 * Math.max(0, normal.getZ(k)) + 0.18 * Math.max(0, normal.getY(k)) - 0.06 * Math.abs(normal.getX(k));
+        const amount = Math.min(0.93, 0.36 + extra + Math.max(0, -position.getZ(k)) * depthHaze);
+        tmp.copy(base).multiplyScalar(shade).lerp(haze, amount).toArray(colours, k * 3);
+      }
+      geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+      return geometry;
+    });
+    const merged = mergeGeometries(geometries);
     geometries.forEach((geometry) => geometry.dispose());
-    town.add(mesh);
+    return merged;
+  };
+  // The houses are tinted by hand too: at night the street lamps keep a faint warm light on the walls.
+  const houseMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  houseMaterial.userData.noTint = true;
+  const houses = new THREE.Mesh(bake(parts), houseMaterial);
+  houses.name = 'Pueblo · casas';
+  // The churches and the gate are tinted by hand: by day like the rest, at night floodlit.
+  const churchMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  churchMaterial.userData.noTint = true;
+  const churchMesh = new THREE.Mesh(bake(church, 0.02), churchMaterial);
+  churchMesh.name = 'Pueblo · iglesia';
+  // Windows: dark glass by day; warm at night, each one lit or not.
+  const WARM = [1, 0.72, 0.36], DIM = [0.05, 0.045, 0.04];
+  const windowGeometry = mergeGeometries(windows.map(({ geometry, lit }) => {
+    const colour = new Float32Array(geometry.attributes.position.count * 3);
+    for (let k = 0; k < colour.length; k += 3) colour.set(lit ? WARM : DIM, k);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colour, 3));
+    return geometry;
+  }));
+  windows.forEach(({ geometry }) => geometry.dispose());
+  const windowMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+  windowMaterial.userData.noTint = true;
+  const windowMesh = new THREE.Mesh(windowGeometry, windowMaterial);
+  windowMesh.name = 'Pueblo · ventanas';
+  town.add(houses, churchMesh, windowMesh);
+
+  // Storks circling the tower of San Nicolás by day (a white body, black wing tips).
+  let storks = null;
+  if (villalpando) {
+    const bird = mergeGeometries([
+      new THREE.BoxGeometry(0.06, 0.05, 0.28),
+      new THREE.BoxGeometry(0.55, 0.012, 0.09).translate(0, 0.01, 0),
+    ]);
+    storks = new THREE.InstancedMesh(bird, new THREE.MeshBasicMaterial({ color: '#f4f1ea', fog: false }), 3);
+    storks.name = 'Cigüeñas';
+    storks.frustumCulled = false;
+    town.add(storks);
   }
   root.add(town);
+
+  const glow = new THREE.Color('#a8784a'); // warm floodlight on stone, not a flat gold cut-out
+  const lamplight = new THREE.Color('#33261a'); // what the street lamps leave on the walls
+  const dayTint = new THREE.Color(1, 1, 1);
+  const dummy = new THREE.Object3D();
+  const litWindows = windows.map((w) => w.lit);
+  const colourAttribute = windowGeometry.attributes.color;
+  let nextSwitch = 2;
+  return {
+    town,
+    update({ night = 0, tint = dayTint, time = 0, still = false }) {
+      // Floodlit churches: the tint of the hour, warmed towards gold as night falls.
+      churchMaterial.color.copy(tint).lerp(glow, night * 0.42);
+      houseMaterial.color.copy(tint).lerp(lamplight, night * 0.8);
+      windowMaterial.color.setScalar(0.3 + night * 1.5).multiply(night > 0.5 ? dayTint : tint);
+      // Now and then, after dark, somebody switches a light on or off.
+      if (night > 0.3 && !still && time > nextSwitch && litWindows.length) {
+        nextSwitch = time + 0.8 + next() * 2.2;
+        const k = Math.floor(next() * litWindows.length);
+        litWindows[k] = !litWindows[k];
+        for (let v = 0; v < 4; v++) colourAttribute.setXYZ(k * 4 + v, ...(litWindows[k] ? WARM : DIM));
+        colourAttribute.needsUpdate = true;
+      }
+      if (storks) {
+        storks.visible = night < 0.4;
+        storks.material.color.copy(tint);
+        for (let k = 0; k < 3; k++) {
+          const a = (still ? 0 : time) * (0.22 + k * 0.05) + k * 2.1;
+          const r = 1.6 + k * 0.9;
+          dummy.position.set(tower[0] + Math.cos(a) * r, 5.4 + k * 0.5 + Math.sin(a * 1.7) * 0.2, tower[1] + Math.sin(a) * r);
+          dummy.rotation.set(0, -a, Math.sin(a * 3) * 0.3);
+          dummy.updateMatrix();
+          storks.setMatrixAt(k, dummy.matrix);
+        }
+        storks.instanceMatrix.needsUpdate = true;
+      }
+    },
+  };
 }
 
 // What each thing on the road is, for the card that opens when it is clicked.
@@ -1502,29 +1616,125 @@ const VEHICLES = [
   { kind: 'tractor', paint: '#2f7d3a', speed: 7 },
   { kind: 'reblan', paint: '#2a62b8', speed: 15 }, // the van of Reblán, the shop in Villalpando
 ];
-// «REBLÁN» in red on a white panel, as on the shop's van, with the trade underneath.
-function reblanTexture(THREE) {
+// The livery of the Reblán van, from a photo of the real one (a Trafic-type van):
+// white cab, blue body with white sweeps, and «REBLÁN» big on the sides and the back
+// doors, with «Venta y reparación de electrodomésticos · Todas las marcas».
+const REBLAN_BLUE = '#1f3c9a';
+function letter(g, text, x, y, size) {
+  g.font = `900 ${size}px Georgia, 'Times New Roman', serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = size * 0.16; g.strokeStyle = '#ffffff'; g.strokeText(text, x, y);
+  g.fillStyle = '#c8202a'; g.fillText(text, x, y);
+}
+function canvasTexture(THREE, width, height, draw) {
   if (typeof document === 'undefined') return null; // unit tests run without a DOM
   const canvas = document.createElement('canvas');
-  canvas.width = 1024; canvas.height = 256;
-  const g = canvas.getContext('2d');
-  g.fillStyle = '#2a62b8'; g.fillRect(0, 0, 1024, 256);
-  g.fillStyle = '#ffffff'; g.fillRect(60, 30, 904, 150);
-  g.fillStyle = '#c8102e'; g.font = 'bold 120px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText('REBLÁN', 512, 108);
-  g.fillStyle = '#ffffff'; g.font = 'bold 44px Arial, sans-serif';
-  g.fillText('ELECTRODOMÉSTICOS · VILLALPANDO', 512, 220);
+  canvas.width = width; canvas.height = height;
+  draw(canvas.getContext('2d'), width, height);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
+  texture.anisotropy = 8;
   return texture;
 }
+// One side of the body, 4.4 m long and 1.6 m tall. frontRight: the cab is at the right of the image.
+function reblanSide(THREE, frontRight) {
+  return canvasTexture(THREE, 2048, 744, (g, W, H) => {
+    const X = (x) => (frontRight ? x : W - x); // mirror the drawing, never the words
+    const cab = 0.7 * W; // the cab starts 70 % of the way to the front
+    g.fillStyle = REBLAN_BLUE; g.fillRect(0, 0, W, H);
+    // The white cab, with its window and the door line.
+    g.fillStyle = '#f2f4f6';
+    g.beginPath(); g.moveTo(X(cab - 60), 0); g.lineTo(X(W), 0); g.lineTo(X(W), H); g.lineTo(X(cab - 200), H); g.closePath(); g.fill();
+    g.fillStyle = '#1b2430';
+    g.beginPath(); g.moveTo(X(cab + 40), 60); g.lineTo(X(W - 150), 60); g.lineTo(X(W - 30), 300); g.lineTo(X(cab + 40), 300); g.closePath(); g.fill();
+    g.strokeStyle = '#c9ced4'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(X(cab + 20), 40); g.lineTo(X(cab + 10), H - 60); g.stroke();
+    g.fillStyle = '#8b939c'; g.fillRect(Math.min(X(cab + 70), X(cab + 150)), 360, 80, 14); // the handle
+    // The white sweeps across the blue, as on the real van.
+    g.strokeStyle = '#ffffff'; g.lineCap = 'round';
+    for (const [y0, y1, width] of [[H * 0.9, H * 0.12, 26], [H * 0.98, H * 0.36, 12]]) {
+      g.lineWidth = width;
+      g.beginPath(); g.moveTo(X(40), y0); g.bezierCurveTo(X(W * 0.3), y0 - 30, X(W * 0.48), y1 + 160, X(cab - 80), y1); g.stroke();
+    }
+    g.fillStyle = 'rgb(0 0 0 / 0.25)'; g.fillRect(0, H - 70, W, 70); // the dark sill
+    const middle = frontRight ? cab * 0.48 : W - cab * 0.48;
+    letter(g, 'REBLÁN', middle, H * 0.33, 230);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center';
+    g.font = '700 50px Arial, sans-serif';
+    g.fillText('VENTA Y REPARACIÓN DE ELECTRODOMÉSTICOS', middle, H * 0.6);
+    g.font = 'italic 800 56px Arial, sans-serif';
+    g.fillText('TODAS LAS MARCAS', middle, H * 0.72);
+  });
+}
+function reblanBack(THREE) {
+  return canvasTexture(THREE, 1024, 860, (g, W, H) => {
+    g.fillStyle = REBLAN_BLUE; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1b2430'; g.fillRect(70, 50, 400, 190); g.fillRect(W - 470, 50, 400, 190); // rear windows
+    g.fillStyle = '#0f1d55'; g.fillRect(W / 2 - 4, 0, 8, H); // the gap between the two doors
+    g.strokeStyle = '#ffffff'; g.lineWidth = 22; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(40, H * 0.78); g.bezierCurveTo(W * 0.35, H * 0.7, W * 0.6, H * 0.95, W - 30, H * 0.88); g.stroke();
+    letter(g, 'REBLÁN', W / 2, H * 0.44, 190);
+    g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.font = '700 38px Arial, sans-serif';
+    g.fillText('VENTA Y REPARACIÓN DE ELECTRODOMÉSTICOS', W / 2, H * 0.6);
+    g.fillStyle = '#f4f4f0'; g.fillRect(W / 2 - 130, H - 150, 260, 60); // the plate, left blank
+    g.fillStyle = 'rgb(0 0 0 / 0.3)'; g.fillRect(0, H - 60, W, 60);
+  });
+}
+// The pool of light a pair of headlights throws on the road: bright and narrow by the
+// car, wider and fading further ahead.
+function beamTexture(THREE) {
+  return canvasTexture(THREE, 128, 512, (g, W, H) => {
+    const fade = g.createLinearGradient(0, H, 0, 0);
+    fade.addColorStop(0, 'rgb(255 255 255 / 0.95)');
+    fade.addColorStop(0.35, 'rgb(255 255 255 / 0.45)');
+    fade.addColorStop(1, 'rgb(255 255 255 / 0)');
+    g.fillStyle = fade;
+    g.beginPath(); g.moveTo(W * 0.32, H); g.lineTo(W * 0.68, H); g.lineTo(W, 0); g.lineTo(0, 0); g.closePath(); g.fill();
+    g.globalCompositeOperation = 'destination-in'; // soften the sides of the cone
+    const sides = g.createLinearGradient(0, 0, W, 0);
+    sides.addColorStop(0, 'rgb(0 0 0 / 0)'); sides.addColorStop(0.3, '#000'); sides.addColorStop(0.7, '#000'); sides.addColorStop(1, 'rgb(0 0 0 / 0)');
+    g.fillStyle = sides; g.fillRect(0, 0, W, H);
+  });
+}
+// A soft glare on each lamp, so a car at night reads as two lights and not a dark box.
+const GLARE_VERTEX = `attribute vec3 aColor;
+attribute float aSize;
+uniform float uAlpha;
+uniform float uPixelRatio;
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(aSize * 260.0 / -mv.z, 2.0, 70.0) * uPixelRatio;
+  vColor = aColor;
+  vAlpha = uAlpha;
+}`;
+const GLARE_FRAGMENT = `varying vec3 vColor;
+varying float vAlpha;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float core = smoothstep(0.35, 0.0, d);
+  float halo = exp(-d * d * 4.0) * 0.45;
+  gl_FragColor = vec4(vColor * (core * 1.6 + halo), (core + halo) * vAlpha);
+}`;
 function vehicleMesh(THREE, spec, shared) {
   const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
   const group = new THREE.Group();
   group.name = 'Coche';
   let paint, glass, tyres, heads, tails;
-  if (spec.kind === 'tractor') {
+  const reblan = spec.kind === 'reblan';
+  if (reblan) {
+    // One volume from the bumper to the back doors, a short bonnet and a raked windscreen.
+    paint = [box(1.96, 1.55, 4.4, 0, 1.28, 0.3), box(1.92, 0.62, 0.62, 0, 0.82, -2.21), box(1.9, 0.1, 4.3, 0, 2.07, 0.35)];
+    glass = [new THREE.BoxGeometry(1.78, 0.04, 0.9).rotateX(-0.95).translate(0, 1.63, -2.17)];
+    const wheel = new THREE.CylinderGeometry(0.36, 0.36, 0.26, 16).rotateZ(Math.PI / 2);
+    tyres = [[-0.86, -1.55], [0.86, -1.55], [-0.86, 1.6], [0.86, 1.6]].map(([x, z]) => wheel.clone().translate(x, 0.36, z));
+    tyres.push(box(2.0, 0.26, 0.2, 0, 0.5, -2.54), box(2.0, 0.24, 0.16, 0, 0.5, 2.55)); // black bumpers
+    heads = [-0.68, 0.68].map((x) => box(0.42, 0.16, 0.05, x, 1.0, -2.53));
+    tails = [-0.92, 0.92].map((x) => box(0.12, 0.55, 0.05, x, 1.25, 2.52)); // tall tail lights on the rear pillars
+  } else if (spec.kind === 'tractor') {
     paint = [box(1.5, 0.9, 2.6, 0, 1.0, 0.2), box(1.3, 0.08, 1.3, 0, 2.55, 0.9)];
     glass = [box(1.25, 1.05, 1.2, 0, 1.95, 0.9)];
     const big = new THREE.CylinderGeometry(0.75, 0.75, 0.45, 14).rotateZ(Math.PI / 2);
@@ -1548,26 +1758,44 @@ function vehicleMesh(THREE, spec, shared) {
     heads = [-0.6, 0.6].map((x) => box(0.35, 0.14, 0.04, x, 0.65, -length / 2 - 0.01));
     tails = [-0.6, 0.6].map((x) => box(0.35, 0.14, 0.04, x, 0.65, length / 2 + 0.01));
   }
-  const paintMaterial = new THREE.MeshStandardMaterial({ color: spec.paint, roughness: 0.4, metalness: spec.kind === 'tractor' ? 0.05 : 0.3 });
+  const paintMaterial = new THREE.MeshStandardMaterial({ color: reblan ? '#f2f4f6' : spec.paint, roughness: 0.4, metalness: spec.kind === 'tractor' ? 0.05 : 0.3 });
   // Each vehicle has its own copies of the materials so it can fade in and out alone.
   const own = { glass: shared.glass.clone(), tyre: shared.tyre.clone(), lamp: shared.lamp.clone(), tail: shared.tail.clone() };
   const sets = [[paint, paintMaterial], [glass, own.glass], [tyres, own.tyre], [heads, own.lamp], [tails, own.tail]];
-  if (spec.kind === 'reblan') {
-    // The shop's lettering on both sides of the van, drawn on a canvas.
-    const side = (x, flip) => new THREE.PlaneGeometry(3.1, 0.78).rotateY(flip ? -Math.PI / 2 : Math.PI / 2).translate(x, 1.45, 0.8);
-    const decal = new THREE.MeshStandardMaterial({ map: reblanTexture(THREE), color: '#ffffff', roughness: 0.5 });
-    // Just outside the cargo box (half-width 0.975), on both sides and on the back doors.
-    const back = new THREE.PlaneGeometry(1.7, 0.43).translate(0, 1.55, 2.415);
-    sets.push([[side(0.99, false), side(-0.99, true), back], decal]);
-    own.decal = decal;
+  if (reblan) {
+    // The livery, just outside the body (half-width 0.98): one texture per side and the back doors.
+    const side = (x, turn) => new THREE.PlaneGeometry(4.4, 1.6).rotateY(turn).translate(x, 1.28, 0.3);
+    const livery = (map) => new THREE.MeshStandardMaterial({ map, color: '#ffffff', roughness: 0.45, metalness: 0.15 });
+    own.right = livery(reblanSide(THREE, true));
+    own.left = livery(reblanSide(THREE, false));
+    own.back = livery(reblanBack(THREE));
+    sets.push([[side(0.99, Math.PI / 2)], own.right], [[side(-0.99, -Math.PI / 2)], own.left], [[new THREE.PlaneGeometry(1.9, 1.6).translate(0, 1.28, 2.511)], own.back]);
   }
   group.userData.materials = [paintMaterial, ...Object.values(own)];
+  // Where the lamps are, for the glare and the beam (taken before the parts are merged).
+  const centre = (g) => { g.computeBoundingBox(); return g.boundingBox.getCenter(new THREE.Vector3()); };
+  const lamps = [...heads.map((g) => [centre(g), [1, 0.93, 0.78], 1.0]), ...tails.map((g) => [centre(g), [1, 0.12, 0.08], 0.6])];
+  const frontZ = Math.min(...heads.map((g) => centre(g).z));
   for (const [parts, material] of sets) {
     const mesh = new THREE.Mesh(mergeGeometries(parts), material);
-    mesh.castShadow = material !== own.lamp && material !== own.tail && material !== own.decal;
+    mesh.castShadow = material === paintMaterial || material === own.tyre;
     group.add(mesh);
     for (const g of parts) g.dispose();
   }
+  const beamMaterial = new THREE.MeshBasicMaterial({ map: beamTexture(THREE), color: '#ffe2b0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 16).rotateX(-Math.PI / 2).translate(0, 0.04, frontZ - 8.2), beamMaterial);
+  beam.name = 'Faros';
+  beam.renderOrder = 2;
+  const glareGeometry = new THREE.BufferGeometry();
+  glareGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lamps.flatMap(([c]) => [c.x, c.y, c.z]), 3));
+  glareGeometry.setAttribute('aColor', new THREE.Float32BufferAttribute(lamps.flatMap(([, colour]) => colour), 3));
+  glareGeometry.setAttribute('aSize', new THREE.Float32BufferAttribute(lamps.map(([, , size]) => size), 1));
+  const glareMaterial = new THREE.ShaderMaterial({ uniforms: { uAlpha: { value: 0 }, uPixelRatio: { value: 1 } }, vertexShader: GLARE_VERTEX, fragmentShader: GLARE_FRAGMENT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const glare = new THREE.Points(glareGeometry, glareMaterial);
+  glare.name = 'Brillo de los faros';
+  glare.frustumCulled = false;
+  group.add(beam, glare);
+  group.userData.night = { beam: beamMaterial, glare: glareMaterial };
   group.userData.paint = paintMaterial;
   return group;
 }
@@ -1593,6 +1821,7 @@ function passingTraffic(THREE, root, seed = 7) {
   function fade(v) {
     const along = Math.min(Math.abs(v.z - enter(v.towardsTown)), Math.abs(v.z - leave(v.towardsTown)));
     const alpha = Math.min(1, Math.max(0, along / TRAFFIC.fade));
+    v.alpha = alpha;
     const solid = alpha >= 1;
     for (const m of v.mesh.userData.materials) {
       if (m.transparent !== !solid) { m.transparent = !solid; m.needsUpdate = true; }
@@ -1602,7 +1831,7 @@ function passingTraffic(THREE, root, seed = 7) {
   }
   // Nobody enters a lane on top of the last vehicle that entered it.
   const laneFree = (towardsTown) => vehicles.every((v) => !v.mesh.visible || v.towardsTown !== towardsTown || Math.abs(v.z - enter(towardsTown)) > TRAFFIC.spacing);
-  let nextTrickle = 1.5, sinceBeat = TRAFFIC.beatGap;
+  let nextTrickle = 1.5, sinceBeat = TRAFFIC.beatGap, pixelRatio = 1;
   let launched = 0;
   // The first frames draw every vehicle once, invisible, so the GPU has them all from
   // the start: later arrivals never add geometry in the middle of a song.
@@ -1627,6 +1856,7 @@ function passingTraffic(THREE, root, seed = 7) {
   return {
     vehicles,
     get moving() { return vehicles.filter((v) => v.mesh.visible).length; },
+    resize(ratio) { pixelRatio = ratio; },
     update(beat, delta, still, light = 1) {
       const dt = Math.min(Math.max(Number.isFinite(delta) ? delta : 0, 0), 0.1);
       if (warm > 0) {
@@ -1649,6 +1879,11 @@ function passingTraffic(THREE, root, seed = 7) {
         const [, , , lamp, tail] = v.mesh.userData.materials;
         lamp.emissiveIntensity = 1.2 + night * 2.5;
         tail.emissiveIntensity = 0.8 + night * 1.6;
+        // Lights on from dusk: the beam on the road and the glare on the lamps.
+        const lit = Math.min(1, night * 1.4) * (v.alpha ?? 1);
+        v.mesh.userData.night.beam.opacity = lit * 0.5;
+        v.mesh.userData.night.glare.uniforms.uAlpha.value = lit;
+        v.mesh.userData.night.glare.uniforms.uPixelRatio.value = pixelRatio;
         // Keep a safe distance from the vehicle ahead in the same lane (the tractor holds people up).
         const ahead = vehicles.filter((o) => o !== v && o.mesh.visible && o.towardsTown === v.towardsTown && (v.towardsTown ? o.z < v.z : o.z > v.z));
         const gap = ahead.reduce((m, o) => Math.min(m, Math.abs(o.z - v.z)), Infinity);
@@ -1689,7 +1924,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   let rattle = 0;
   // Villalpando ahead, Villamayor de Campos behind at the other end of the road, and
   // another village across the road, so far away it is almost lost in the haze.
-  for (const town of TOWNS) farTown(THREE, root, (options.seed ?? 1979) + town.seed, town);
+  const towns = TOWNS.map((town) => farTown(THREE, root, (options.seed ?? 1979) + town.seed, town));
   tierraDeCampos(THREE, root, options.seed ?? 1979, uniforms);
   const cloudLayer = clouds(THREE, root, options.seed ?? 1979);
 
@@ -1713,7 +1948,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   root.children.forEach((child) => {
     if (hazed.has(child.name) || child.isPoints) return;
     child.traverse((object) => {
-      (Array.isArray(object.material) ? object.material : [object.material]).forEach((material) => { if (material) material.fog = true; });
+      (Array.isArray(object.material) ? object.material : [object.material]).forEach((material) => { if (material && !material.isShaderMaterial && !material.userData.noTint) material.fog = true; });
     });
   });
 
@@ -1808,11 +2043,13 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       sun.intensity = light.sunBase * (0.85 + values.glow * 0.2);
       // A trickle of traffic all the time, and a strong beat sends one more car (none with reduced motion).
       traffic.update(values.beat ?? 0, delta ?? 1 / 60, still, light.daylight);
+      for (const town of towns) town.update({ night: light.night, tint: light.tint, time: motionTime ?? time ?? 0, still });
       root.userData.features = { bass: features.bass, rms: features.rms, high: features.high };
     },
     resize({ width, height, pixelRatio }) {
       root.userData.viewport = { width, height, pixelRatio };
       sky.resize(pixelRatio);
+      traffic.resize(pixelRatio);
     },
     dispose() {
       if (disposed) return;

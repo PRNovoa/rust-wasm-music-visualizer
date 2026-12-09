@@ -50,7 +50,7 @@ Las pruebas de Rust van compiladas a WASI (`scripts/wasi-runner.mjs`) porque el 
 
 | Archivo | Qué es |
 | --- | --- |
-| `src/visualizers/campo-de-trigo.js` | `createVisualizer`: trigo instanciado doblado en el sombreador (viento, olas, mano, ráfagas, madurez y siega), carretera, señales, carteles, palomares, pueblos, tráfico en los dos sentidos (con la furgoneta de Reblán) y `dispose()` |
+| `src/visualizers/campo-de-trigo.js` | `createVisualizer`: trigo instanciado doblado en el sombreador (viento, olas, mano, ráfagas, madurez y siega), carretera, señales, carteles, palomares, pueblos con ventanas e iglesias iluminadas de noche y cigüeñas, tráfico en los dos sentidos con faros (con la furgoneta de Reblán) y `dispose()` |
 | `src/visualizers/cielo.js` | Sol con su recorrido real de julio, cielo físico (Preetham) con noche y hora azul, luna, estrellas, Vía Láctea y luces de los pueblos |
 | `src/visualizers/palomas.js` | Bandada que sale de un palomar, da vueltas sobre el campo y vuelve |
 | `src/main.js` | Une audio, Rust y escena: transporte, paneles, modos, mano, vientos, estaciones, «What moves what», hora, micrófono, atajos y diagnóstico |
@@ -62,7 +62,7 @@ Las pruebas de Rust van compiladas a WASI (`scripts/wasi-runner.mjs`) porque el 
 | `rust/src/lib.rs` | Mi núcleo, con 15 pruebas |
 | `scripts/make-field-track.py` | Sintetiza la pista «Tierra de Campos» |
 | `docs/CONCEPTO.md` | Concepto, tabla característica → propiedad → percepción, flujo de datos y predicciones comprobadas |
-| `docs/DECISIONES.md` | Las 17 decisiones del proyecto, con su porqué |
+| `docs/DECISIONES.md` | Las 22 decisiones del proyecto, con su porqué |
 | `AI-USE.md` · `CREDITS.md` | Uso de IA y créditos |
 
 ## Mi núcleo Rust en lenguaje llano

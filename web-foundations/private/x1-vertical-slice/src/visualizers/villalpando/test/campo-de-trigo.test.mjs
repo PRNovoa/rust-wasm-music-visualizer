@@ -77,7 +77,8 @@ test('the land reaches the horizon: far wheat, a long road and a whole town', ()
   ground.geometry.computeBoundingSphere();
   assert.ok(ground.geometry.boundingSphere.radius > 100, 'the ground goes beyond what the camera can see');
   const town = root.getObjectByName('Pueblo de Villalpando');
-  assert.ok(town.children.length >= 5 && town.children.length <= 8, 'the town is merged into a few meshes');
+  assert.ok(town.children.length >= 3 && town.children.length <= 5, 'the town is merged into a few meshes (houses, church, windows, storks)');
+  assert.ok(town.getObjectByName('Pueblo · casas').geometry.attributes.color, 'colour and haze are baked into the vertices');
   visualizer.dispose();
 });
 

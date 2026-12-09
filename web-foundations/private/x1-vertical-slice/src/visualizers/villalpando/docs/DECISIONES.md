@@ -21,3 +21,8 @@ Registro de las decisiones de diseño, por orden, con el porqué. Las que tomó 
 | 15 | 09/12 | Un panel abierto cada vez, que acaba justo encima de la barra | El campo nunca queda tapado del todo; Esc lo cierra y el foco vuelve a donde estaba |
 | 16 | 09/12 | Cuatro «modos del campo» que solo mueven mandos que el oyente también puede mover | Un modo es un punto de partida, no un modo oculto; si tocas un mando pasa a «tu propia mezcla» |
 | 17 | 09/12 | Entrega en `src/visualizers/villalpando/` con la app X1 completa **(A)** | Igual que la entrega de Iván, ya fusionada: no se toca nada fuera de la carpeta |
+| 18 | 09/12 | Tráfico en los dos sentidos con la furgoneta de Reblán, que entra y sale con fundido **(A)** | Más vida en la carretera; que nada aparezca ni desaparezca de golpe |
+| 19 | 09/12 | La furgoneta copia la de verdad a partir de una foto: cabina blanca, carrocería azul con curvas blancas y «REBLÁN» en los costados y en las puertas **(A)** | Que se reconozca; se dibuja con canvas, sin usar la foto en el proyecto |
+| 20 | 09/12 | Noche realista: faros que alumbran la carretera y deslumbran, farolas de sodio con halo y charcos de luz, ventanas que se encienden y apagan, iglesias iluminadas y muros con la luz tenue de las farolas **(A)** | La noche de un pueblo de verdad, no puntos sueltos sobre un horizonte negro |
+| 21 | 09/12 | Los pueblos con el color, la sombra y la neblina guardados en los vértices **(IA→A)** | Profundidad (lo de atrás se pierde en la neblina) y variedad de casas con una sola llamada de dibujo por pueblo |
+| 22 | 09/12 | Cigüeñas dando vueltas a la torre de San Nicolás de día | Vida en el pueblo; de noche no vuelan |

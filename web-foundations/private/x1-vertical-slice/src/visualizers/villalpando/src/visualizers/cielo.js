@@ -1,3 +1,4 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // El cielo de Tierra de Campos a lo largo de un día de julio, con la siega cerca.
 // The sun follows its real path over Villalpando (latitude 41.87° N) in early July:
 // it rises in the east behind the camera, crosses the south and sets behind the town.
@@ -259,13 +260,13 @@ function townLights(THREE, towns, seed) {
     const big = town.villalpando !== false;
     const halfWidth = (big ? 17 : 8) * town.scale;
     const halfDepth = (big ? 7 : 3.5) * town.scale;
-    const count = big ? 170 : 45;
+    const count = big ? 70 : 22; // street lamps; the windows are drawn on the houses
     for (let i = 0; i < count; i++) {
       const x = (next() * 2 - 1) * halfWidth;
       const z = (next() * 2 - 1) * halfDepth;
       const turn = town.turn ?? 0;
       positions.push(town.x + x * Math.cos(turn) + z * Math.sin(town.turn ?? 0), -1.2 + (0.25 + next() * 2.2) * town.scale, town.z - x * Math.sin(turn) + z * Math.cos(turn));
-      const c = next() < 0.55 ? warm : next() < 0.6 ? sodium : led;
+      const c = next() < 0.65 ? sodium : next() < 0.5 ? warm : led;
       colours.push(c.r, c.g, c.b);
       sizes.push(1.2 + next() * 1.6);
     }
@@ -296,6 +297,27 @@ export function createSky(THREE, root, { scene, sun, hemi, clouds, towns, roadX,
       lit.sizes.push(2.6);
     }
   }
+  // Under each entrance lamp, a warm pool of light on the road and the verge.
+  const poolTexture = typeof document === 'undefined' ? null : (() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d');
+    const radial = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    radial.addColorStop(0, 'rgb(255 255 255 / 0.9)'); radial.addColorStop(0.45, 'rgb(255 255 255 / 0.35)'); radial.addColorStop(1, 'rgb(255 255 255 / 0)');
+    g.fillStyle = radial; g.fillRect(0, 0, 128, 128);
+    return new THREE.CanvasTexture(canvas);
+  })();
+  const poolParts = [];
+  for (let z = townZ + 4; z < townZ + 22; z += 3.2) {
+    for (const side of [-1, 1]) poolParts.push(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2).translate(roadX + side * 3.4, -1.17, z));
+  }
+  const poolMaterial = new THREE.MeshBasicMaterial({ map: poolTexture, color: '#ff9d45', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  poolMaterial.userData.noTint = true;
+  const pools = new THREE.Mesh(mergeGeometries(poolParts), poolMaterial);
+  poolParts.forEach((g) => g.dispose());
+  pools.name = 'Luz de las farolas';
+  pools.visible = false;
+  root.add(pools);
   const lightsGeometry = new THREE.BufferGeometry();
   lightsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lit.positions, 3));
   lightsGeometry.setAttribute('aColor', new THREE.Float32BufferAttribute(lit.colours, 3));
@@ -314,16 +336,18 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   // Far lights stay small but never vanish: a lamp is a point, whatever the distance.
-  gl_PointSize = clamp(aSize * 90.0 / -mv.z, 1.2, 9.0) * uPixelRatio * (1.0 + 0.35 * uBreath);
+  gl_PointSize = clamp(aSize * 150.0 / -mv.z, 2.5, 16.0) * uPixelRatio * (1.0 + 0.35 * uBreath);
   vColor = aColor;
   vAlpha = uOn;
 }`,
     fragmentShader: `varying vec3 vColor;
 varying float vAlpha;
 void main() {
-  float d = length(gl_PointCoord - 0.5);
-  float core = smoothstep(0.5, 0.0, d);
-  gl_FragColor = vec4(vColor * (0.6 + core), core * core * vAlpha);
+  // A small hot core and a soft halo, as a lamp looks through the warm night air.
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float core = smoothstep(0.28, 0.0, d);
+  float halo = exp(-d * d * 5.0) * 0.4;
+  gl_FragColor = vec4(vColor * (core * 1.5 + halo), (core + halo) * vAlpha);
 }`,
     transparent: true,
     depthWrite: false,
@@ -340,7 +364,7 @@ void main() {
   const flat = [];
   root.traverse((object) => {
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material?.isMeshBasicMaterial && object !== sky) flat.push([material, material.color.clone()]);
+      if (material?.isMeshBasicMaterial && object !== sky && !material.userData.noTint) flat.push([material, material.color.clone()]);
     }
   });
   // Road signs glow a little by day (retroreflective sheeting catching the sun);
@@ -357,7 +381,7 @@ void main() {
   const sunVector = new THREE.Vector3();
   const moonVector = new THREE.Vector3();
   let lastHour = NaN;
-  const state = { elevation: 0, night: 0, daylight: 1, sunBase: 0 };
+  const state = { elevation: 0, night: 0, daylight: 1, sunBase: 0, tint: new THREE.Color(1, 1, 1) };
 
   return {
     state,
@@ -406,7 +430,10 @@ void main() {
       stars.quaternion.setFromAxisAngle(poleAxis, -(hour / 24) * Math.PI * 2);
       lightsMaterial.uniforms.uOn.value = smoothstep(-4, -10, e) * 0.9 + smoothstep(2, -4, e) * 0.1;
       lights.visible = lightsMaterial.uniforms.uOn.value > 0.01;
+      state.tint.copy(light.tint);
       for (const [material, base] of flat) material.color.copy(base).multiply(light.tint);
+      poolMaterial.opacity = lightsMaterial.uniforms.uOn.value * 0.55;
+      pools.visible = poolMaterial.opacity > 0.01;
       for (const [material, base] of glowing) material.emissiveIntensity = base * (0.04 + 0.96 * smoothstep(-6, 4, e));
       for (const material of cloudSprites) { material.color.copy(light.cloud); material.opacity = light.cloudOpacity; }
       return state;
