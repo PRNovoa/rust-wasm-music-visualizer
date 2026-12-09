@@ -21,7 +21,9 @@ use crate::onset::{
     strike_reference,
 };
 use crate::prescan::{SONG_LEN, Song};
-use crate::scene_effects::{Accent, EFFECTS_HEAD, EFFECTS_LEN, FLARE, Gesture, SceneEffects};
+use crate::scene_effects::{
+    Accent, CLOTH_LIFT, EFFECTS_HEAD, EFFECTS_LEN, FLARE, Gesture, SceneEffects,
+};
 use crate::tempo::Tempo;
 use crate::util::{approach, frame, unit};
 
@@ -39,7 +41,7 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// flare (scene_effects.rs, which documents ranges); `forward` is the seconds the shown song
 /// position moved forward this step (0 while it holds or across a jump). After it, the pulses'
 /// ages and strengths, the breath and the reduced-motion warmth (scene_effects.rs).
-pub const OUTPUT: [&str; 61] = [
+pub const OUTPUT: [&str; 63] = [
     "rms",
     "bass",
     "mid",
@@ -101,6 +103,8 @@ pub const OUTPUT: [&str; 61] = [
     "breathStrength",
     "warmRadius",
     "warmLevel",
+    "reach",
+    "unfurl",
 ];
 /// Live fallback (no timeline): a permitted accent at least this strong, in a storm at least
 /// LIVE_GESTURE_STORM and LIVE_GESTURE_GAP real seconds after the last, is a gesture (Designed,
@@ -110,7 +114,17 @@ const LIVE_GESTURE_STORM: f32 = 0.4;
 const LIVE_GESTURE_GAP: f64 = 8.0;
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 const FORWARD: usize = slot("forward");
-const _: () = assert!(FORWARD == OUTPUT_LEN - EFFECTS_LEN - 1 + EFFECTS_HEAD);
+/// Task 5's outputs, after the effects.
+const REACH: usize = slot("reach");
+const UNFURL: usize = slot("unfurl");
+const TAIL: usize = 2;
+const _: () = assert!(FORWARD == OUTPUT_LEN - TAIL - EFFECTS_LEN - 1 + EFFECTS_HEAD);
+const _: () = assert!(REACH == OUTPUT_LEN - TAIL && UNFURL == REACH + 1);
+/// Without a scan, reach follows the level over LIVE_REACH s, from LIVE_REACH_LOW (0) to
+/// LIVE_REACH_HIGH (1): causal, so it lags the song (Designed).
+const LIVE_REACH: f32 = 10.0;
+const LIVE_REACH_LOW: f32 = 0.2;
+const LIVE_REACH_HIGH: f32 = 0.7;
 
 /// The index of output `name` (a compile error if it is not in OUTPUT): consumers that read
 /// a copy of the output (swarm.rs) address it by name.
@@ -187,6 +201,8 @@ pub struct Signal {
     /// Where JS copies a finished scan's SONG values (`signal_song` reads them).
     pub song_input: [f32; SONG_LEN],
     output: [f32; OUTPUT_LEN],
+    /// The live level's slow follower (reach without a scan).
+    live_reach: f32,
     bass_env: f32,
     /// Slow bass envelope for the cloth.
     slow_bass: f32,
@@ -259,6 +275,7 @@ impl Signal {
             spectrum: [f32::NEG_INFINITY; SPECTRUM_LEN],
             song_input: [0.0; SONG_LEN],
             output: [0.0; OUTPUT_LEN],
+            live_reach: 0.0,
             bass_env: 0.0,
             slow_bass: 0.0,
             mid: 0.0,
@@ -619,6 +636,12 @@ impl Signal {
                 absolute_intensity(f64::from(self.power)),
             )
         };
+        let reach = if self.cues.is_active() {
+            self.cues.reach(t)
+        } else {
+            self.live_reach = approach(self.live_reach, level, delta, LIVE_REACH);
+            unit((self.live_reach - LIVE_REACH_LOW) / (LIVE_REACH_HIGH - LIVE_REACH_LOW))
+        };
         self.mid = envelope(self.mid, scene_mid, delta, MID_ATTACK, MID_RELEASE);
         self.high = light(self.high, scene_high);
         // Falling follows the target at once (it decays on its own, and a stall has aged it).
@@ -644,12 +667,8 @@ impl Signal {
             self.mist += forward * MIST_SPEED * (1.0 + MIST_STORM * f64::from(self.atmosphere));
         }
         let drift = self.mist as f32;
-        // Reach (how far a breath travels) follows the song's level at launch; Task 5 replaces it
-        // with the song-scale reach curve.
-        let gesture = breath.map(|strength| Gesture {
-            strength,
-            reach: level,
-        });
+        // A breath travels as far as the song-scale reach at its launch.
+        let gesture = breath.map(|strength| Gesture { strength, reach });
         let effects = self.effects.step_with(
             scene_bass,
             self.mid,
@@ -662,13 +681,16 @@ impl Signal {
             reduced,
         );
         let reduced = if reduced { 1.0 } else { 0.0 };
-        let scene: [f32; OUTPUT_LEN - EFFECTS_LEN - 1] = [
+        let unfurl = self.effects.unfurl();
+        let scene: [f32; OUTPUT_LEN - TAIL - EFFECTS_LEN - 1] = [
             raw[0],
             raw[1],
             raw[2],
             raw[3],
-            // A breath flicks the cloth with its flare.
-            unit(cloth(self.slow_bass, self.atmosphere) + 0.5 * effects[FLARE]),
+            // The mids lengthen the cloth; a breath flicks it with its flare.
+            unit(
+                cloth(self.slow_bass, self.atmosphere) + CLOTH_LIFT * unfurl + 0.5 * effects[FLARE],
+            ),
             glow,
             fireflies(self.high),
             fog,
@@ -700,7 +722,9 @@ impl Signal {
         self.output[..scene.len()].copy_from_slice(&scene);
         self.output[scene.len()..FORWARD].copy_from_slice(&effects[..EFFECTS_HEAD]);
         self.output[FORWARD] = forward as f32;
-        self.output[FORWARD + 1..].copy_from_slice(&effects[EFFECTS_HEAD..]);
+        self.output[FORWARD + 1..REACH].copy_from_slice(&effects[EFFECTS_HEAD..]);
+        self.output[REACH] = reach;
+        self.output[UNFURL] = unfurl;
         &self.output
     }
 }
@@ -853,8 +877,14 @@ mod tests {
 
     /// The output without the float (hover, tilt, sway, floatPhase), the aura, the wind, its
     /// clocks and the mist's drift: they survive resets so nothing snaps (the pulses do not).
+    /// What glides on across a reset: the float, the wind and its clocks, the mist, and the
+    /// unfurl (geometry: it settles, never snaps). The cloth keeps the unfurl's lift; the rest
+    /// of it must match.
     fn no_float(mut o: [f32; OUTPUT_LEN]) -> [f32; OUTPUT_LEN] {
+        let (cloth, unfurl) = (slot("cloth"), slot("unfurl"));
+        o[cloth] = ((o[cloth] - CLOTH_LIFT * o[unfurl]) * 1e5).round() / 1e5;
         for name in [
+            "unfurl",
             "hover",
             "tilt",
             "sway",
@@ -2382,5 +2412,87 @@ mod tests {
             (0.0, 0.0),
             "a jump puts it out"
         );
+    }
+
+    #[test]
+    fn mids_lengthen_the_cloth_up_to_its_cap() {
+        // Equal bass and level, mids off or full: unfurl 0 or ~1.
+        let cloth_with = |bass: f32, mid: f32| {
+            let mut s = Signal::new();
+            let o = run(&mut s, 0.0, 12.0, 1.0, false, |_| [0.05, bass, mid, 0.0]);
+            (at(&o, "cloth"), at(&o, "unfurl"))
+        };
+        let ((plain, u0), (open, u1)) = (cloth_with(0.02, 0.0), cloth_with(0.02, 0.3));
+        assert!(u0 < 0.01 && u1 > 0.95, "{u0} {u1}");
+        assert!(plain <= 0.8, "headroom: {plain}");
+        assert!(open >= plain + 0.15, "{open} vs {plain}");
+        // Saturated: exactly at the cap.
+        let saturated = |mid: f32| {
+            let mut s = Signal::new();
+            at(
+                &run(&mut s, 0.0, 40.0, 1.5, false, |_| [0.8, 1.0, mid, 0.0]),
+                "cloth",
+            )
+        };
+        let (plain, open) = (saturated(0.0), saturated(0.3));
+        assert!(plain > 0.99 && open == 1.0, "{plain} {open}");
+    }
+
+    #[test]
+    fn no_scan_reach_is_causal_bounded_and_silent_to_zero() {
+        let mut s = Signal::new();
+        // Silence: 0. A loud passage: it climbs over ~10 s (not at once) toward 1.
+        let o = run(&mut s, 0.0, 20.0, 1.0, false, |_| [0.0; 4]);
+        assert_eq!(at(&o, "reach"), 0.0);
+        let quick = at(
+            &run(&mut s, 20.0, 1.0, 1.0, false, |_| [0.6, 0.1, 0.1, 0.1]),
+            "reach",
+        );
+        let later = at(
+            &run(&mut s, 21.0, 40.0, 1.0, false, |_| [0.6, 0.1, 0.1, 0.1]),
+            "reach",
+        );
+        assert!(quick < 0.1 && later > 0.9, "{quick} {later}");
+        // Hostile input stays in range.
+        let o = run(&mut s, 61.0, 1.0, 1.0, false, |_| {
+            [f32::NAN, f32::INFINITY, -1.0, 9.0]
+        });
+        assert!((0.0..=1.0).contains(&at(&o, "reach")));
+    }
+
+    #[test]
+    fn a_scan_gives_the_reach_and_the_breath_travels_that_far() {
+        // A verse then a chorus on the loud curve, a gesture in each.
+        let attacks = [
+            (5.0, 0.3),
+            (6.0, 0.3),
+            (7.0, 0.3),
+            (8.0, 0.3),
+            (60.0, 0.95),
+            (170.0, 0.95),
+        ];
+        let mut d = crate::cues::tests::timeline(200.0, [0.8, 0.5, 0.5], &attacks);
+        let n = 200 * 60;
+        for k in 0..n {
+            d[crate::cues::HEADER + 4 * n + k] = if k < 140 * 60 { 0.5 } else { 0.7 };
+        }
+        let mut s = Signal::new();
+        let input = s.cues_input(d.len()).unwrap();
+        input.copy_from_slice(&d);
+        assert!(s.use_cues());
+        let mut ends = vec![];
+        let mut last = 0.0;
+        for i in 0..200 * 60 {
+            let t = i as f64 / 60.0;
+            let o = *s.advance([0.0; 4], t, DT, 1.0, 0.22, false);
+            if at(&o, "breathStrength") > 0.0 && last == 0.0 {
+                ends.push((t, at(&o, "breathEnd"), at(&o, "reach")));
+            }
+            last = at(&o, "breathStrength");
+        }
+        assert_eq!(ends.len(), 2, "{ends:?}");
+        let (verse, chorus) = (ends[0], ends[1]);
+        assert!(verse.2 < 0.15 && chorus.2 > 0.85, "{ends:?}");
+        assert!(verse.1 < 3.6 && chorus.1 > 6.0, "{ends:?}");
     }
 }

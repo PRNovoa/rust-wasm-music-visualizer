@@ -6,8 +6,8 @@ import { patchFoliage } from './foliage.js';
 /** Bent world positions of the luminous tip of the three flora_glow instances nearest the
  *  clearing centre (where the kicks reach), with what Rust needs to recompute them: rest
  *  position, root, height in metres and relative height; and the tallest bent plant in the
- *  scene. `motion` ({ breath: [radius, end, age, strength], pulseAge, pulseStrength }) sets
- *  the breath and pulse uniforms for this readback only. */
+ *  scene. `motion` ({ breath: [radius, end, age, strength], pulseAge, pulseStrength, unfurl })
+ *  sets the breath, pulse and unfurl uniforms for this readback only. */
 export function probeFoliage(THREE, renderer, scene, motion) {
   const plants = [];
   scene.traverse((o) => { if (o.isInstancedMesh && o.material?.name === 'flora_glow' && o.count >= 3) plants.push(o); });
@@ -38,6 +38,9 @@ export function probeFoliage(THREE, renderer, scene, motion) {
   const previous = { target: renderer.getRenderTarget(), color: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha() };
   const motionUniforms = ['uBreath', 'uPulseAge', 'uPulseStrength'];
   const saved = motionUniforms.map((name) => shared[name].value.clone());
+  const savedUnfurl = shared.uUnfurl.value;
+  if (motion?.unfurl !== undefined) shared.uUnfurl.value = motion.unfurl;
+  const unfurl = shared.uUnfurl.value;
   if (motion) {
     shared.uBreath.value.fromArray(motion.breath);
     shared.uPulseAge.value.fromArray(motion.pulseAge);
@@ -49,6 +52,7 @@ export function probeFoliage(THREE, renderer, scene, motion) {
   renderer.clear();
   renderer.render(probeScene, new THREE.OrthographicCamera());
   motionUniforms.forEach((name, i) => shared[name].value.copy(saved[i]));
+  shared.uUnfurl.value = savedUnfurl;
   const pixels = new Float32Array(12);
   renderer.readRenderTargetPixels(target, 0, 0, 3, 1, pixels);
   renderer.setRenderTarget(previous.target);
@@ -67,7 +71,7 @@ export function probeFoliage(THREE, renderer, scene, motion) {
   return {
     tallest,
     windPhase: uniform('uWindPhase'), windStrength: uniform('uWindStrength'), flutterPhase: uniform('uFlutter'),
-    breath: used.uBreath, pulseAge: used.uPulseAge, pulseStrength: used.uPulseStrength,
+    breath: used.uBreath, pulseAge: used.uPulseAge, pulseStrength: used.uPulseStrength, unfurl,
     plants: picks.map((at, i) => {
       real.getMatrixAt(at, m);
       const placed = real.matrixWorld.clone().multiply(m);

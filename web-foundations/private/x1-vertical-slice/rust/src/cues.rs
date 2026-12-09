@@ -1,9 +1,10 @@
 //! The song's cue timeline: what the scan heard, indexed by media time, so playback reads the
 //! part of the song it is at instead of rebuilding it from the live analyser.
 //!
-//! - Four curves, one value per scan frame (60 Hz): overall intensity (how loud this part is
-//!   for this song, 0..1), the song-scaled mid and high levels, and the local rhythm (how well
-//!   this part of the song keeps the beat grid, 0..1; prescan.rs `local_rhythm`).
+//! - Five curves, one value per scan frame (60 Hz): overall intensity (how loud this part is
+//!   for this song, 0..1), the song-scaled mid and high levels, the local rhythm (how well
+//!   this part of the song keeps the beat grid, 0..1; prescan.rs `local_rhythm`), and the
+//!   frame's loudness on a fixed dB scale (`loud`, what the song-scale reach is read from).
 //! - Bass attacks: the time and strength (0..1) of every strike the scan detected.
 //!
 //! Timestamps are the centre of each frame's analysis window: frame i's 2048-sample window
@@ -12,13 +13,13 @@
 //!
 //! Flat layout (what the scan returns and the playing `Signal` copies once per song):
 //! `[origin, hop, frames, attacks, intensity * frames, mid * frames, high * frames,
-//!   rhythm * frames, attack time * attacks, attack strength * attacks]`.
+//!   rhythm * frames, loud * frames, attack time * attacks, attack strength * attacks]`.
 
 use crate::onset::FLASH_COOLDOWN;
 use crate::util::unit;
 
 pub const HEADER: usize = 4;
-pub const CURVES: usize = 4;
+pub const CURVES: usize = 5;
 /// The scan accepts up to an hour (prescan.rs) at 60 frames a second.
 pub const MAX_FRAMES: usize = 3600 * 60 + 2;
 /// The strike lockout (0.1 s) allows at most one attack every 6 frames.
@@ -67,6 +68,64 @@ pub const SUSTAIN_FLOOR: f32 = 0.4;
 pub const RISE: f32 = 0.12;
 pub const HOLD_SLACK: f32 = 0.05;
 
+/// Reach (how far a breath travels, Task 12f Step 5): `loud` = (dBFS + 80) / 80, the frame's
+/// physical level (power / 4 is its mean square). A frame is voiced from VOICED (-60 dBFS).
+/// m(t) is the voiced mean over [t - REACH_WINDOW, t + REACH_WINDOW]; reach maps m from the
+/// song's 20th to 80th percentile (of voiced frames) to 0..1, or, when those are closer than
+/// REACH_SPAN (6 dB), around the median over REACH_FLAT (12 dB). A gain change shifts every
+/// voiced `loud` equally, so the mapping cancels it.
+pub const VOICED: f32 = 0.25;
+pub const REACH_WINDOW: f64 = 10.0;
+const REACH_SPAN: f32 = 0.075;
+const REACH_FLAT: f32 = 0.15;
+
+/// `loud` of one frame from its scan power (4 x mean square, uncapped); 0 for none.
+pub fn loud(power: f32) -> f32 {
+    if !(power.is_finite() && power > 0.0) {
+        return 0.0;
+    }
+    unit((10.0 * (power / 4.0).log10() + 80.0) / 80.0)
+}
+
+/// The reach of each frame from the `loud` curve (see VOICED).
+pub fn reach_curve(loud: &[f32], hop: f64) -> Vec<f32> {
+    let n = loud.len();
+    let mut sum = Vec::with_capacity(n + 1);
+    let mut count = Vec::with_capacity(n + 1);
+    sum.push(0.0f64);
+    count.push(0u32);
+    for &l in loud {
+        let voiced = l >= VOICED;
+        sum.push(sum[sum.len() - 1] + if voiced { f64::from(l) } else { 0.0 });
+        count.push(count[count.len() - 1] + u32::from(voiced));
+    }
+    let half = (REACH_WINDOW / hop).round() as usize;
+    let m: Vec<Option<f32>> = (0..n)
+        .map(|k| {
+            let (a, b) = (k.saturating_sub(half), (k + half + 1).min(n));
+            let c = count[b] - count[a];
+            (c > 0).then(|| ((sum[b] - sum[a]) / f64::from(c)) as f32)
+        })
+        .collect();
+    let mut voiced: Vec<f32> = (0..n)
+        .filter(|&k| loud[k] >= VOICED)
+        .filter_map(|k| m[k])
+        .collect();
+    if voiced.is_empty() {
+        return vec![0.0; n];
+    }
+    voiced.sort_by(f32::total_cmp);
+    let at = |p: f32| voiced[((voiced.len() - 1) as f32 * p).round() as usize];
+    let (q20, q50, q80) = (at(0.2), at(0.5), at(0.8));
+    m.iter()
+        .map(|m| match *m {
+            None => 0.0,
+            Some(m) if q80 - q20 >= REACH_SPAN => unit((m - q20) / (q80 - q20)),
+            Some(m) => unit(0.5 + (m - q50) / REACH_FLAT),
+        })
+        .collect()
+}
+
 /// What an attack is to playback, decided once at `commit()`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Kind {
@@ -102,6 +161,8 @@ pub struct Cues {
     gestures: Vec<(f64, f32)>,
     /// Next gesture not yet consumed or dropped (its own cursor, F5).
     gesture_cursor: usize,
+    /// The song-scale reach of each frame (from the `loud` curve at `commit()`).
+    reach: Vec<f32>,
 }
 
 impl Cues {
@@ -129,6 +190,8 @@ impl Cues {
             (self.frames, self.attacks) = (d[2] as usize, d[3] as usize);
             self.cursor = 0;
             self.select();
+            let loud = &self.data[HEADER + 4 * self.frames..HEADER + 5 * self.frames];
+            self.reach = reach_curve(loud, self.hop);
         } else {
             *self = Cues::default();
         }
@@ -169,13 +232,23 @@ impl Cues {
                 .all(|&t| (f64::from(origin) - 1.0..=end).contains(&f64::from(t)))
     }
 
-    /// Curve `which` (0 intensity, 1 mid, 2 high, 3 rhythm) at media time `t`, linearly interpolated;
-    /// before the first or after the last sample it holds that sample. 0 without a timeline.
+    /// Curve `which` (0 intensity, 1 mid, 2 high, 3 rhythm, 4 loud) at media time `t`,
+    /// linearly interpolated; before the first or after the last sample it holds that sample.
+    /// 0 without a timeline.
     fn curve(&self, which: usize, t: f64) -> f32 {
-        if self.frames == 0 || !t.is_finite() {
+        if self.frames == 0 {
             return 0.0;
         }
-        let v = &self.data[HEADER + which * self.frames..HEADER + (which + 1) * self.frames];
+        self.sample(
+            &self.data[HEADER + which * self.frames..HEADER + (which + 1) * self.frames],
+            t,
+        )
+    }
+
+    fn sample(&self, v: &[f32], t: f64) -> f32 {
+        if v.is_empty() || !t.is_finite() {
+            return 0.0;
+        }
         let x = ((t - self.origin) / self.hop).clamp(0.0, (self.frames - 1) as f64);
         let i = x as usize;
         let j = (i + 1).min(self.frames - 1);
@@ -194,6 +267,10 @@ impl Cues {
     }
     pub fn rhythm(&self, t: f64) -> f32 {
         self.curve(3, t)
+    }
+    /// The song-scale reach at `t` (a pure function of t: seek-safe). 0 without a timeline.
+    pub fn reach(&self, t: f64) -> f32 {
+        self.sample(&self.reach, t)
     }
 
     fn time(&self, k: usize) -> f64 {
@@ -380,6 +457,7 @@ pub fn build(
     tuned: f64,
 ) -> Vec<f32> {
     let n = frames.len();
+    let frame_power = power;
     let mut out = Vec::with_capacity(HEADER + CURVES * n + 2 * strikes.len());
     out.extend([
         (hop - centre) as f32,
@@ -430,6 +508,8 @@ pub fn build(
         out.extend(frames.iter().map(|f| level(band, f[band + 1])));
     }
     out.extend((0..n).map(|i| rhythm.get(i).copied().map_or(0.0, unit)));
+    // The physical level as heard (reach applies its own VOICED threshold).
+    out.extend((0..n).map(|i| frame_power.get(i).copied().map_or(0.0, loud)));
     out.extend(
         strikes
             .iter()
@@ -476,6 +556,7 @@ pub mod tests {
             d.extend(std::iter::repeat_n(c, n));
         }
         d.extend((0..n).map(|k| rhythm(k as f64 / 60.0)));
+        d.extend(std::iter::repeat_n(0.5, n)); // loud: voiced, flat
         d.extend(attacks.iter().map(|a| a.0 as f32));
         d.extend(attacks.iter().map(|a| a.1));
         d
@@ -605,6 +686,77 @@ pub mod tests {
             d[HEADER + k] = intensity(k as f64 / 60.0);
         }
         d
+    }
+
+    /// A flat timeline whose `loud` curve is `loud(t)`.
+    fn loudness(seconds: f64, loud: impl Fn(f64) -> f32) -> Cues {
+        let mut d = timeline(seconds, [0.5, 0.2, 0.1], &[]);
+        let n = (seconds * 60.0) as usize;
+        for k in 0..n {
+            d[HEADER + 4 * n + k] = loud(k as f64 / 60.0);
+        }
+        load(&d)
+    }
+
+    #[test]
+    fn reach_quantile_mapping() {
+        // Majority quiet: 140 s of verse (-40 dBFS) then 60 s of chorus (-24 dBFS).
+        let c = loudness(200.0, |t| if t < 140.0 { 0.5 } else { 0.7 });
+        for t in [5.0, 60.0, 129.0] {
+            assert!(c.reach(t) < 0.15, "verse {t}: {}", c.reach(t));
+        }
+        for t in [151.0, 170.0, 189.0] {
+            assert!(c.reach(t) > 0.85, "chorus {t}: {}", c.reach(t));
+        }
+        // Flat (a constant level +- 1 dB): near the middle.
+        let c = loudness(120.0, |t| 0.6 + 0.0125 * (t * 0.7).sin() as f32);
+        for k in 0..240 {
+            let r = c.reach(k as f64 * 0.5);
+            assert!((0.4..=0.6).contains(&r), "flat {r}");
+        }
+        // All silence, and a silent stretch longer than the window: 0.
+        let c = loudness(60.0, |_| 0.0);
+        assert!((0..120).all(|k| c.reach(k as f64 * 0.5) == 0.0));
+        let c = loudness(120.0, |t| if (40.0..80.0).contains(&t) { 0.1 } else { 0.6 });
+        assert_eq!(c.reach(60.0), 0.0);
+        assert!(c.reach(10.0) > 0.0);
+        // A gain change (+6 dB = +0.075 on every voiced frame) changes nothing.
+        let song = |t: f64| 0.45 + 0.2 * ((t / 20.0).sin() as f32).max(0.0);
+        let (a, b) = (loudness(120.0, song), loudness(120.0, |t| song(t) + 0.075));
+        for k in 0..240 {
+            let t = k as f64 * 0.5;
+            assert!(
+                (a.reach(t) - b.reach(t)).abs() < 0.02,
+                "{t}: {} vs {}",
+                a.reach(t),
+                b.reach(t)
+            );
+        }
+    }
+
+    #[test]
+    fn reach_is_seek_safe() {
+        let mut c = loudness(200.0, |t| if t < 140.0 { 0.5 } else { 0.7 });
+        let before: Vec<f32> = (0..400).map(|k| c.reach(k as f64 * 0.5)).collect();
+        c.seek(170.0);
+        c.take(171.0);
+        c.seek(3.0);
+        let after: Vec<f32> = (0..400).map(|k| c.reach(k as f64 * 0.5)).collect();
+        assert_eq!(before, after);
+        assert_eq!(c.reach(f64::NAN), 0.0);
+        assert_eq!(Cues::default().reach(5.0), 0.0);
+    }
+
+    #[test]
+    fn loud_is_physical_dbfs() {
+        // power = 4 x mean square: a full-scale square wave (ms 1) is 0 dBFS = 1, -80 dBFS = 0.
+        assert_eq!(loud(4.0), 1.0);
+        assert!((loud(4.0 * 1e-4) - 0.5).abs() < 1e-6); // -40 dBFS
+        assert_eq!(loud(4.0 * 1e-9), 0.0);
+        assert_eq!(loud(0.0), 0.0);
+        assert_eq!(loud(f32::NAN), 0.0);
+        assert_eq!(loud(16.0), 1.0); // uncapped power above full scale stays in range
+        assert!((loud(0.000_003_24) - 0.238_56).abs() < 1e-4); // quiet, not silent: kept
     }
 
     fn times(c: &Cues) -> Vec<f64> {

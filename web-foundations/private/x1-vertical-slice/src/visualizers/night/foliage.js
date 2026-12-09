@@ -9,17 +9,19 @@ const GLOWING = 'flora_glow';
 const GOLD = '#ff8f2e';
 // One coherent wind direction across the clearing (x, z; Designed; foliage.rs WIND_DIR).
 const WIND = [0.86, 0.5];
-// Metres added to every bound: the most foliage.rs `bend` + `push` + four `kick`s move any
+// Metres added to every bound: the most foliage.rs `bend` + `push` + four `kick`s + `open` move any
 // plant up to TALLEST m (test/visualizer.test.mjs checks it against the Rust kernel).
 export const TALLEST = 20;
-export const BEND_BOUND = 2.8;
+export const BEND_BOUND = 3.0;
 // A ring's glow on the flora (scene_effects.rs PULSE_OPACITY): the breath's at this level.
 const BREATH_GLOW = 0.35;
+// The reach in metres (rust/src/scene_effects.rs REACH_MIN, REACH_MAX - REACH_MIN).
+const REACH_MIN = 3, REACH_SPAN = 3.5;
 
 // Bend in the instance's (or hero tree's) model space: a world-space offset turned back into
 // geometry space (rotation and uniform scale), so lighting, fog and depth all see it.
 const VERTEX_HEAD = /* glsl */ `
-  uniform float uWindPhase, uWindStrength, uFlutter, uHeight;
+  uniform float uWindPhase, uWindStrength, uFlutter, uHeight, uUnfurl;
   uniform vec2 uWindDir;
   uniform vec4 uBreath, uPulseAge, uPulseStrength;
   varying vec2 vRoot;
@@ -79,6 +81,13 @@ const VERTEX_BEND = /* glsl */ `
     push += foliageKick(d, tall, uPulseAge.x, uPulseStrength.x) + foliageKick(d, tall, uPulseAge.y, uPulseStrength.y)
           + foliageKick(d, tall, uPulseAge.z, uPulseStrength.z) + foliageKick(d, tall, uPulseAge.w, uPulseStrength.w);
     if (d >= 1e-3) world += vec3(vRoot.x / d, 0.0, vRoot.y / d) * push * h * h;
+    // rust/src/foliage.rs open: plants under 1.5 m open with the mids, rising by 0.18 x unfurl
+    // x h of the point's height and spreading by 0.12 x unfurl x h from the stem.
+    if (tall < 1.5) {
+      vec3 rel = turn * position;
+      float u = clamp(uUnfurl, 0.0, 1.0) * h;
+      world += vec3(0.12 * u * rel.x, 0.18 * u * h * tall, 0.12 * u * rel.z);
+    }
     transformed += transpose(turn) * world / max(size * size, 1e-6);
   }
 `;
@@ -86,7 +95,7 @@ const FRAGMENT_HEAD = /* glsl */ `
   uniform vec4 uRadius, uOpacity, uBreath;
   uniform vec2 uWarmth;
   uniform vec3 uGold;
-  uniform float uPhrase, uSwell, uBreathGlow;
+  uniform float uPhrase, uSwell, uBreathGlow, uReachRadius;
   varying vec2 vRoot;
   float wave(float d, float radius, float opacity) {
     return opacity * exp(-pow((d - radius) / 0.7, 2.0));
@@ -102,7 +111,11 @@ const FRAGMENT_GLOW = /* glsl */ `
               + wave(d, uBreath.x, ${BREATH_GLOW} * uBreathGlow); // the breath: a fifth ring
     // Reduced motion's warmth: the flora inside its radius, a 2 m soft edge.
     float warmth = 0.5 * uWarmth.y * (1.0 - smoothstep(uWarmth.x - 2.0, uWarmth.x, d));
-    totalEmissiveRadiance = totalEmissiveRadiance * uPhrase + uGold * (min(lit, 0.5) * 5.0 + uSwell + warmth);
+    // The phrase light reaches as far as the song is loud for itself (reach); beyond it the
+    // flora keeps 0.35 of its glow, never black.
+    float near = 1.0 - smoothstep(uReachRadius - 1.5, uReachRadius + 1.5, d);
+    totalEmissiveRadiance = totalEmissiveRadiance * uPhrase * mix(0.35, 1.0, near)
+      + uGold * (min(lit, 0.5) * 5.0 + uSwell + warmth);
   }
 `;
 
@@ -151,7 +164,7 @@ export function createFoliage(THREE, { ripples }) {
     uRadius: ripples.uRadius, uOpacity: ripples.uOpacity, uGold: { value: new THREE.Color(GOLD) },
     uBreath: ripples.uBreath, uPulseAge: ripples.uPulseAge, uPulseStrength: ripples.uPulseStrength,
     uWarmth: ripples.uWarmth, uBreathGlow: { value: 0 },
-    uPhrase: { value: 1 }, uSwell: { value: 0 },
+    uPhrase: { value: 1 }, uSwell: { value: 0 }, uUnfurl: { value: 0 }, uReachRadius: { value: REACH_MIN },
   };
   const patched = new Set();
   const patch = (material, height) => patchFoliage(material, height, shared);
@@ -208,6 +221,8 @@ export function createFoliage(THREE, { ripples }) {
       shared.uSwell.value = reducedMotion ? 0.8 * values.strike : 0;
       // The breath's ring at full strength; none while reduced (the warmth shows instead).
       shared.uBreathGlow.value = reducedMotion ? 0 : values.breathStrength;
+      shared.uUnfurl.value = values.unfurl; // Rust holds it while reduced
+      shared.uReachRadius.value = REACH_MIN + REACH_SPAN * values.reach;
     },
   };
 }

@@ -3,6 +3,7 @@
 //! uses it to sit fireflies on moving plants. Offsets are world metres.
 
 use crate::scene_effects::{BREATH_TRAVEL, PULSE_LIFE, RIPPLE_START};
+use crate::util::unit;
 use core::f32::consts::TAU;
 
 /// One coherent wind direction across the clearing (x, z), normalised; foliage.js `WIND`.
@@ -191,6 +192,45 @@ pub extern "C" fn foliage_push(
     let offset = push([root_x, root_z], tall, h, end, age, strength);
     // Hostile input (never from Signal) gives 0, not NaN.
     offset
+        .get(axis as usize)
+        .copied()
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0)
+}
+
+/// Unfurl (Task 12f Step 5): plants under UNFURL_TALL open with the mids, the point at relative
+/// height `h` rising by UNFURL_RISE x unfurl x h of its height (h x tall) and spreading out
+/// from the stem by UNFURL_SPLAY x unfurl x h of its offset `rel` (x, z in metres, from the
+/// root). Its own function rather than a `bend` argument: it needs the point's offset, which
+/// the wind does not (Designed).
+pub const UNFURL_TALL: f32 = 1.5;
+pub const UNFURL_RISE: f32 = 0.18;
+pub const UNFURL_SPLAY: f32 = 0.12;
+
+pub fn open(rel: [f32; 2], tall: f32, h: f32, unfurl: f32) -> [f32; 3] {
+    // Tall plants (and NaN) stay closed.
+    if tall.is_nan() || tall >= UNFURL_TALL {
+        return [0.0; 3];
+    }
+    let u = unit(unfurl) * h;
+    [
+        UNFURL_SPLAY * u * rel[0],
+        UNFURL_RISE * u * h * tall,
+        UNFURL_SPLAY * u * rel[1],
+    ]
+}
+
+/// `open` for JS, one axis at a time.
+#[unsafe(no_mangle)]
+pub extern "C" fn foliage_open(
+    axis: u32,
+    rel_x: f32,
+    rel_z: f32,
+    tall: f32,
+    h: f32,
+    unfurl: f32,
+) -> f32 {
+    open([rel_x, rel_z], tall, h, unfurl)
         .get(axis as usize)
         .copied()
         .filter(|v| v.is_finite())
@@ -430,5 +470,22 @@ mod tests {
                 assert!((got[i] - want[i]).abs() < 1e-6, "{got:?} vs {want:?}");
             }
         }
+    }
+
+    #[test]
+    fn unfurl_opens_small_plants_only() {
+        let head = open([0.3, -0.2], 0.8, 1.0, 1.0);
+        assert!((head[1] - 0.18 * 0.8).abs() < 1e-6, "{head:?}");
+        assert!((head[0] - 0.12 * 0.3).abs() < 1e-6 && (head[2] + 0.12 * 0.2).abs() < 1e-6);
+        // Halfway up: h of the rise of the point's own height (h x tall), h of the splay.
+        let mid = open([0.3, 0.0], 0.8, 0.5, 1.0);
+        assert!(
+            (mid[1] - 0.18 * 0.5 * 0.5 * 0.8).abs() < 1e-6 && (mid[0] - 0.06 * 0.3).abs() < 1e-6
+        );
+        assert_eq!(open([0.3, 0.2], 3.0, 1.0, 1.0), [0.0; 3]);
+        assert_eq!(open([0.3, 0.2], 0.8, 1.0, 0.0), [0.0; 3]);
+        assert_eq!(open([0.3, 0.2], 0.8, 0.0, 1.0), [0.0; 3]);
+        assert_eq!(foliage_open(1, 0.3, 0.2, f32::NAN, 1.0, 1.0), 0.0);
+        assert_eq!(foliage_open(9, 0.3, 0.2, 0.8, 1.0, 1.0), 0.0);
     }
 }

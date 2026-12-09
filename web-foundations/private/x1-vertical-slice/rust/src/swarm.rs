@@ -8,7 +8,7 @@
 //! the refresh rate does not change it; a long stall advances flight by at most MAX_DEBT while
 //! lifetimes age by the whole stall. Three.js copies the output into InstancedMeshes.
 
-use crate::foliage::{bend, harmonic, kick, push};
+use crate::foliage::{bend, harmonic, kick, open, push};
 use crate::signal::{OUTPUT_LEN, slot};
 use crate::util::unit;
 use std::f64::consts::TAU;
@@ -25,7 +25,8 @@ pub const MOTE_MAX: usize = POLLEN_MAX + WISPS * WISP_POINTS;
 pub const MOTES_AT: usize = SWARM_MAX * 19 + SWARM_LIGHTS * 4;
 pub const SWARM_LEN: usize = MOTES_AT + MOTE_MAX * 19 + 1;
 /// Glowing plants the fireflies may land on, at most; each candidate row has PERCH_ROW floats:
-/// rest x, y, z (the luminous tip, world), root x, z, height m, tip's relative height, yaw.
+/// rest x, y, z (the luminous tip, world), root x, z, height m, tip's relative height, yaw
+/// (unused: the unfurl splays from rest - root).
 pub const PERCH_MAX: usize = 64;
 pub const PERCH_ROW: usize = 8;
 /// Candidate rows accepted per commit (one per flora instance; the shipped forest has far
@@ -90,6 +91,11 @@ pub const PERCH_LIFT: f32 = 0.03;
 /// Pollen rises this fast (m/s), carried by this share of the flow.
 const POLLEN_RISE: f32 = 0.15;
 const POLLEN_FLOW: f32 = 0.3;
+/// Pollen (Task 12f Step 5): POLLEN_RATE a second x unfurl from random perch heads, within
+/// POLLEN_SPREAD of the tip, living POLLEN_LIFE s (Designed).
+pub const POLLEN_RATE: f32 = 40.0;
+const POLLEN_SPREAD: f32 = 0.045;
+const POLLEN_LIFE: f32 = 3.0;
 /// Mote colours (linear RGB): pollen #fff1d6 x 0.6, wisps gold #ffb347.
 const POLLEN_RGB: [f32; 3] = [0.6, 0.567, 0.503];
 const WISP_RGB: [f32; 3] = [1.0, 0.702, 0.278];
@@ -126,6 +132,7 @@ const BREATH_RADIUS: usize = slot("breathRadius");
 const BREATH_AGE: usize = slot("breathAge");
 const BREATH_STRENGTH: usize = slot("breathStrength");
 const BREATH_END: usize = slot("breathEnd");
+const UNFURL: usize = slot("unfurl");
 const PULSE_AGE: [usize; 4] = [
     slot("pulseAge0"),
     slot("pulseAge1"),
@@ -224,9 +231,6 @@ struct Perch {
     root: [f32; 2],
     tall: f32,
     h: f32,
-    /// Kept for the unfurl splay (Task 5).
-    #[allow(dead_code)]
-    yaw: f32,
     k: u8,
     taken: bool,
 }
@@ -237,6 +241,8 @@ struct Pollen {
     vel: [f32; 3],
     life: f32,
     span: f32,
+    /// Pushed by the current breath already.
+    crossed: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -252,6 +258,8 @@ struct Wisp {
 pub struct Swarm {
     flies: [Fly; SWARM_MAX],
     rng: u32,
+    /// Pollen owed to the emission rate (fractions carry to the next substep).
+    pollen_due: f32,
     /// Song time owed to flight (s).
     debt: f64,
     /// Song time the flow has advanced (s).
@@ -353,6 +361,7 @@ impl Swarm {
         let mut swarm = Swarm {
             flies: [Fly::default(); SWARM_MAX],
             rng: seed,
+            pollen_due: 0.0,
             debt: 0.0,
             time: 0.0,
             values: [0.0; OUTPUT_LEN],
@@ -403,6 +412,7 @@ impl Swarm {
     /// pose stay.
     pub fn reseed(&mut self, seed: u32) {
         self.rng = seed;
+        self.pollen_due = 0.0;
         self.debt = 0.0;
         self.time = 0.0;
         for i in 0..SWARM_MAX {
@@ -447,6 +457,9 @@ impl Swarm {
             for f in self.flies.iter_mut() {
                 f.crossed = 0;
             }
+            for m in self.pollen.iter_mut() {
+                m.crossed = false;
+            }
             if !stall {
                 for w in 0..WISPS {
                     let a = self.anchors[w];
@@ -488,13 +501,53 @@ impl Swarm {
     /// The front moved from `from` to `to` during the substep that took each firefly from
     /// radius `before[i]` to where it is: one that was ahead of the front and is now behind
     /// it was crossed (once).
-    fn cross(&mut self, before: &[f32; SWARM_MAX], from: f32, to: f32) {
+    fn cross(&mut self, before: &[f32; SWARM_MAX], dust: &[f32; POLLEN_MAX], from: f32, to: f32) {
         let strength = unit(self.value(BREATH_STRENGTH));
         for (i, &r0) in before.iter().enumerate() {
             let f = self.flies[i];
             if f.crossed == 0 && r0 >= from && f.pos[0].hypot(f.pos[2]) < to {
                 self.flies[i].crossed = 1;
                 self.push(i, strength);
+            }
+        }
+        // The pollen joins the push (and drifts back on the flow, no return).
+        for (m, &r0) in self.pollen.iter_mut().zip(dust) {
+            let r = m.pos[0].hypot(m.pos[2]);
+            if m.life > 0.0 && !m.crossed && r0 >= from && r < to {
+                m.crossed = true;
+                let d = r.max(1e-3);
+                m.vel[0] += IMPULSE * strength * m.pos[0] / d;
+                m.vel[2] += IMPULSE * strength * m.pos[2] / d;
+                let speed = length(m.vel);
+                if speed > IMPULSE_MAX {
+                    m.vel = m.vel.map(|v| v * IMPULSE_MAX / speed);
+                }
+            }
+        }
+    }
+
+    /// Pollen from the perch heads at POLLEN_RATE x unfurl (none without perches).
+    fn emit(&mut self) {
+        if self.perch_count == 0 {
+            self.pollen_due = 0.0;
+            return;
+        }
+        self.pollen_due += POLLEN_RATE * unit(self.value(UNFURL)) * DT;
+        while self.pollen_due >= 1.0 {
+            self.pollen_due -= 1.0;
+            let perch = ((next(&mut self.rng) * self.perch_count as f64) as usize)
+                .min(self.perch_count - 1);
+            let head = self.perch_head(perch);
+            let mut jitter = || ((next(&mut self.rng) * 2.0 - 1.0) as f32) * POLLEN_SPREAD;
+            let pos = [head[0] + jitter(), head[1] + jitter(), head[2] + jitter()];
+            if let Some(m) = self.pollen.iter_mut().find(|m| m.life <= 0.0) {
+                *m = Pollen {
+                    pos,
+                    vel: [0.0, POLLEN_RISE, 0.0],
+                    life: POLLEN_LIFE,
+                    span: POLLEN_LIFE,
+                    crossed: false,
+                };
             }
         }
     }
@@ -548,6 +601,8 @@ impl Swarm {
             ),
             1.0,
         );
+        let rel = [p.rest[0] - p.root[0], p.rest[2] - p.root[1]];
+        b = add(b, open(rel, p.tall, p.h, unit(self.value(UNFURL))), 1.0);
         for (age, strength) in PULSE_AGE.iter().zip(PULSE_STRENGTH) {
             let k = kick(
                 p.root,
@@ -846,16 +901,24 @@ impl Swarm {
             let (from, to) = (self.front, self.front_to);
             let sweep = self.front_on && skipped == 0.0 && to > from;
             let mut before = [0.0f32; SWARM_MAX];
+            let mut dust = [0.0f32; POLLEN_MAX];
             for k in 1..=n {
                 if sweep {
                     for (r, f) in before.iter_mut().zip(&self.flies) {
                         *r = f.pos[0].hypot(f.pos[2]);
                     }
+                    for (r, m) in dust.iter_mut().zip(&self.pollen) {
+                        *r = m.pos[0].hypot(m.pos[2]);
+                    }
                 }
                 self.substep(calm, rise, speed, share);
+                // A stall drops births (the pollen of the skipped time is never replayed).
+                if skipped == 0.0 {
+                    self.emit();
+                }
                 if sweep {
                     let at = |k: usize| from + (to - from) * k as f32 / n as f32;
-                    self.cross(&before, at(k - 1), at(k));
+                    self.cross(&before, &dust, at(k - 1), at(k));
                 }
             }
             if n > 0 {
@@ -973,7 +1036,6 @@ impl Swarm {
                 root: [r[3], r[4]],
                 tall: r[5],
                 h: r[6],
-                yaw: r[7],
                 k: harmonic([r[3], r[4]]),
                 taken: false,
             };

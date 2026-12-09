@@ -8,9 +8,9 @@ const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'tension',
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend', 'foliage_push', 'foliage_kick',
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend', 'foliage_push', 'foliage_kick', 'foliage_open',
   'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
-const OUTPUT_LEN = 61; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs)
+const OUTPUT_LEN = 63; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs) + reach, unfurl
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
 assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
@@ -22,7 +22,7 @@ assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'firefl
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
   'clothPhase', 'flutterPhase', 'flare', 'forward',
   'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
-  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel']);
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl']);
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -125,7 +125,7 @@ const timeline = (data) => {
   new Float32Array(k.memory.buffer, at, data.length).set(data);
   return k.signal_cues(fresh);
 };
-const frames = 600, curve = Array(4 * frames).fill(0.5);
+const frames = 600, curve = Array(5 * frames).fill(0.5); // intensity, mid, high, rhythm, loud
 assert.equal(timeline([0, 1 / 60, frames, 1, ...curve, 2, 0.8]), 1, 'a valid timeline is used');
 for (const bad of [[NaN, 1 / 60, frames, 1, ...curve, 2, 0.8], [0, 1 / 60, frames, 1, ...curve, 2, 1.5], [0, 1 / 60, frames, 2, ...curve, 3, 2, 0.5, 0.5]]) {
   assert.equal(timeline(bad), 0, `refused: ${bad.slice(0, 4)}`);
@@ -140,6 +140,7 @@ for (const a of hostile) {
   for (const axis of [0, 1, 2]) {
     assert.ok(Number.isFinite(k.foliage_push(axis, a, 1, a, a, a, a, a)), `foliage_push(${a})`);
     assert.ok(Number.isFinite(k.foliage_kick(axis, 1, a, a, a, a, a)), `foliage_kick(${a})`);
+    assert.ok(Number.isFinite(k.foliage_open(axis, a, a, a, a, a)), `foliage_open(${a})`);
   }
 }
 assert.equal(k.foliage_push(7, 2, 0, 1, 1, 6, 0.5, 1), 0);

@@ -252,6 +252,7 @@ fn a_stall_replays_nothing() {
             vel: [0.0; 3],
             life: 2.0,
             span: 2.0,
+            crossed: false,
         };
     }
     s.wisps[0].life = 1.5;
@@ -260,6 +261,9 @@ fn a_stall_replays_nothing() {
     let before: Vec<[f32; 3]> = (0..SWARM_MAX).map(|i| s.flies[i].pos).collect();
     let homes: Vec<[f32; 3]> = (0..SWARM_MAX).map(|i| s.flies[i].home).collect();
     let time = s.time;
+    // Perches and full mids: the stall must not emit the pollen of its retained time either.
+    with_perches(&mut s);
+    s.values[UNFURL] = 1.0;
     s.set(LOUD, 3.0, t + 3.0);
     s.step(true, false, SWARM_MAX);
     assert!(
@@ -414,6 +418,7 @@ fn reduced_motion_holds_positions() {
         vel: [0.0, 0.1, 0.0],
         life: 3.0,
         span: 3.0,
+        crossed: false,
     };
     // One firefly mid-landing too, so every mode is held.
     let mut modes: Vec<Mode> = (0..SWARM_MAX).map(|i| s.mode(i)).collect();
@@ -817,4 +822,117 @@ fn a_stall_ends_the_return_steering() {
     s.set(CALM, 4.0, t + 4.0);
     s.step(true, false, SWARM_MAX);
     assert!((0..SWARM_MAX).all(|i| s.flies[i].back_left == 0.0));
+}
+
+#[test]
+fn pollen_rises_with_mids_from_perches() {
+    let live = |s: &Swarm| s.pollen.iter().filter(|m| m.life > 0.0).count();
+    let mut s = swarm();
+    with_perches(&mut s);
+    s.values[UNFURL] = 0.0;
+    let t = play(&mut s, CALM, 0.0, 5.0, 60.0, |_| {});
+    assert!(live(&s) <= 3, "{}", live(&s));
+    // Mids at 0.7: unfurl 0.7^0.8 settles near 0.75.
+    s.values[UNFURL] = 0.75;
+    let mut born: Vec<(usize, [f32; 3])> = vec![];
+    let mut nearest = 0.0f32;
+    let mut was = [0.0f32; POLLEN_MAX];
+    let t = play(&mut s, CALM, t, 5.0, 60.0, |s| {
+        for (k, m) in s.pollen.iter().enumerate() {
+            if m.life > was[k] {
+                born.push((k, m.pos));
+                // Against the heads as the wind bends them this frame.
+                let near = (0..s.perch_count)
+                    .map(|i| length(sub(s.perch_head(i), m.pos)))
+                    .fold(f32::MAX, f32::min);
+                nearest = nearest.max(near);
+            }
+            was[k] = m.life;
+        }
+    });
+    assert!(live(&s) >= 60, "{}", live(&s));
+    // Each mote starts at a perch head (within 0.1 m, one frame of drift included).
+    assert!(nearest < 0.1, "{nearest}");
+    // And rises: each live mote is above where it was born.
+    let mut risen = 0;
+    for &(k, p) in born.iter().rev() {
+        if s.pollen[k].life > 0.0 && s.pollen[k].life < POLLEN_LIFE - 0.5 {
+            assert!(
+                s.pollen[k].pos[1] > p[1],
+                "{k}: {:?} from {p:?}",
+                s.pollen[k].pos
+            );
+            risen += 1;
+        }
+        if risen > 40 {
+            break;
+        }
+    }
+    assert!(risen > 20);
+    // No perches: no pollen.
+    let mut bare = swarm();
+    bare.values[UNFURL] = 1.0;
+    play(&mut bare, CALM, t, 5.0, 60.0, |_| {});
+    assert_eq!(live(&bare), 0);
+}
+
+#[test]
+fn the_breath_pushes_the_pollen_once() {
+    let mut s = swarm();
+    with_perches(&mut s);
+    s.values[UNFURL] = 1.0;
+    let t = play(&mut s, CALM, 0.0, 3.0, 60.0, |_| {});
+    s.values[UNFURL] = 0.0;
+    let before: Vec<[f32; 3]> = s.pollen.iter().map(|m| m.pos).collect();
+    play_breath(&mut s, CALM, t, 1.6, 60.0, 0.0, 1.0, 6.5, |_| {});
+    // The perches are 4 m out: every live mote there was crossed and moved outward.
+    let pushed: Vec<usize> = (0..POLLEN_MAX)
+        .filter(|&k| s.pollen[k].life > 0.0 && s.pollen[k].crossed)
+        .collect();
+    assert!(pushed.len() > 20, "{}", pushed.len());
+    for &k in &pushed {
+        let (r0, r1) = (
+            before[k][0].hypot(before[k][2]),
+            s.pollen[k].pos[0].hypot(s.pollen[k].pos[2]),
+        );
+        assert!(r1 > r0 + 0.1, "{k}: {r0} -> {r1}");
+    }
+}
+
+#[test]
+fn a_perched_firefly_rides_the_unfurl() {
+    let mut s = swarm();
+    // A 0.65 m plant whose tip leans 0.2 m off its root.
+    s.perch_input = [0.2, 0.6, -2.5, 0.0, -2.5, 0.65, 1.0, 0.0].to_vec();
+    assert_eq!(s.commit_perches(1), 1);
+    (s.flies[0].mode, s.flies[0].perch) = (Mode::Perched, 0);
+    s.perches[0].taken = true;
+    s.set(CALM, 1.0 / 60.0, 1.0);
+    let still = s.perch_head(0);
+    s.values[UNFURL] = 1.0;
+    s.step(true, false, SWARM_MAX);
+    let opened = open([0.2, 0.0], 0.65, 1.0, 1.0);
+    assert!(opened[1] > 0.1 && opened[0] > 0.02, "{opened:?}");
+    assert!(
+        length(sub(s.pos(0), add(still, opened, 1.0))) < 1e-5,
+        "{:?}",
+        s.pos(0)
+    );
+}
+
+#[test]
+fn reseeding_after_pollen_replays_identically() {
+    let run = |emit: bool| {
+        let mut s = swarm();
+        with_perches(&mut s);
+        if emit {
+            s.values[UNFURL] = 1.0;
+            play(&mut s, CALM, 0.0, 0.31, 60.0, |_| {});
+        }
+        s.reseed(99);
+        s.values[UNFURL] = 0.5;
+        play(&mut s, CALM, 0.0, 3.0, 60.0, |_| {});
+        s.pollen.iter().map(|m| m.pos).collect::<Vec<_>>()
+    };
+    assert_eq!(run(true), run(false));
 }

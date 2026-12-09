@@ -72,6 +72,15 @@ pub const CHARGE_VOICE: f32 = 0.4;
 /// atmosphere (the storm the fog follows): sustained energy bends the trees, single hits do
 /// not (Designed).
 pub const WIND_BUILD: f32 = 0.8;
+/// Unfurl (Task 12f Step 5): the mid envelope to the power UNFURL_CURVE, followed over
+/// UNFURL_BUILD s up and UNFURL_RELEASE s down, so it follows phrases, not hits. It slows the
+/// cloth's clock by up to CLOTH_SLOW (longer, slower folds) and Signal lifts the cloth by
+/// CLOTH_LIFT x unfurl (Designed).
+pub const UNFURL_CURVE: f32 = 0.8;
+pub const UNFURL_BUILD: f32 = 1.0;
+pub const UNFURL_RELEASE: f32 = 2.0;
+pub const CLOTH_SLOW: f32 = 0.35;
+pub const CLOTH_LIFT: f32 = 0.2;
 pub const WIND_RELEASE: f32 = 2.0;
 pub const WIND_BASS: f32 = 0.45;
 pub const WIND_STORM: f32 = 0.75;
@@ -170,9 +179,15 @@ pub struct SceneEffects {
     phase: f32,
     cloth_phase: f32,
     flutter_phase: f32,
+    unfurl: f32,
 }
 
 impl SceneEffects {
+    /// 0..1: how far the mids have opened the plants and lengthened the cloth.
+    pub fn unfurl(&self) -> f32 {
+        self.unfurl
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -311,10 +326,22 @@ impl SceneEffects {
                 WIND_RELEASE
             };
             self.wind = approach(self.wind, gust, delta, tau);
+            let open = unit(voice).powf(UNFURL_CURVE);
+            let tau = if open > self.unfurl {
+                UNFURL_BUILD
+            } else {
+                UNFURL_RELEASE
+            };
+            // On the song's clock (capped like delta): it holds while the audio buffers and
+            // across a jump, as the plants it moves do.
+            self.unfurl = approach(self.unfurl, open, forward.min(0.1), tau);
             // Uncapped: a slow frame rate must not slow the gusts (a jump already gives 0).
             self.phase = (self.phase + forward * (WIND_RATE + WIND_RATE_STRONG * self.wind)) % TAU;
-            self.cloth_phase =
-                (self.cloth_phase + forward * (CLOTH_RATE + CLOTH_RATE_STRONG * self.wind)) % TAU;
+            self.cloth_phase = (self.cloth_phase
+                + forward
+                    * (CLOTH_RATE + CLOTH_RATE_STRONG * self.wind)
+                    * (1.0 - CLOTH_SLOW * self.unfurl))
+                % TAU;
             self.flutter_phase = (self.flutter_phase + forward * FLUTTER_RATE) % TAU;
         }
         let ring = self
@@ -888,5 +915,49 @@ mod tests {
         breathe(&mut fx, 2.0, 60.0, 0.1, 1.0, true);
         let o = fx.step_with(0.0, 0.0, 0.0, DT, DT, None, None, 0.0, false);
         assert!(o[WARM_LEVEL] > 0.0 && o[BREATH_STRENGTH] == 0.0 && o[FLARE] == 0.0);
+    }
+
+    #[test]
+    fn unfurl_follows_phrases_not_hits() {
+        let mut e = SceneEffects::new();
+        for _ in 0..60 {
+            e.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, false);
+        }
+        e.step(0.0, 1.0, 0.0, DT, DT, None, 0.0, false);
+        assert!(e.unfurl() < 0.05, "a one-frame spike: {}", e.unfurl());
+        for _ in 0..180 {
+            e.step(0.0, 0.6, 0.0, DT, DT, None, 0.0, false);
+        }
+        let open = e.unfurl();
+        assert!(open >= 0.5, "3 s of mids at 0.6: {open}");
+        // The release: about 2 s (one time constant), not a drop.
+        for _ in 0..120 {
+            e.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, false);
+        }
+        let ratio = e.unfurl() / open;
+        assert!((0.3..0.45).contains(&ratio), "{ratio}");
+        // Reduced motion holds it, and so does a held position (buffering, a jump frame).
+        let held = e.unfurl();
+        for _ in 0..60 {
+            e.step(0.0, 1.0, 0.0, DT, DT, None, 0.0, true);
+            e.step(0.0, 1.0, 0.0, DT, 0.0, None, 0.0, false);
+        }
+        assert_eq!(e.unfurl(), held);
+    }
+
+    #[test]
+    fn mids_slow_the_cloth() {
+        let rate = |voice: f32| {
+            let mut e = SceneEffects::new();
+            for _ in 0..1200 {
+                e.step(0.5, voice, 0.3, DT, DT, None, 0.0, false);
+            }
+            let a = e.step(0.5, voice, 0.3, DT, DT, None, 0.0, false)[CLOTH_PHASE];
+            let b = e.step(0.5, voice, 0.3, DT, DT, None, 0.0, false)[CLOTH_PHASE];
+            ((b - a).rem_euclid(TAU), e.unfurl())
+        };
+        let ((still, u0), (open, u1)) = (rate(0.0), rate(1.0));
+        assert!(u0 < 1e-3 && u1 > 0.99, "{u0} {u1}");
+        assert!(open <= 0.7 * still, "{open} vs {still}");
     }
 }

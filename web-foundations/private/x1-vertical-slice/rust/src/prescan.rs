@@ -1089,6 +1089,58 @@ mod tests {
         assert!(b > a + 0.1 && b > d + 0.1, "{a} {b} {d}");
     }
 
+    /// Reach from two independent scans of the same audio, the second at twice the amplitude
+    /// (+6 dB): within 0.02 everywhere (Task 12f Step 1, R5-1).
+    #[test]
+    fn reach_ignores_the_recording_level() {
+        let rate = f64::from(RATE);
+        let reach = |samples: &[f32]| {
+            let mut p = Prescan::new(RATE, samples.len() as f32 / RATE, 0.7).unwrap();
+            for chunk in samples.chunks(SLICE) {
+                p.input().unwrap()[..chunk.len()].copy_from_slice(chunk);
+                p.push(chunk.len());
+            }
+            p.finish(1.0, 0.22);
+            let mut c = cues::Cues::default();
+            c.input(p.cues().len()).unwrap().copy_from_slice(p.cues());
+            assert!(c.commit());
+            (0..(samples.len() as f64 / rate * 2.0) as usize)
+                .map(|k| c.reach(k as f64 * 0.5))
+                .collect::<Vec<f32>>()
+        };
+        let plateaus = |levels: [f64; 3], square: bool, gain: f64| -> Vec<f32> {
+            (0..(90.0 * rate) as usize)
+                .map(|i| {
+                    let t = i as f64 / rate;
+                    let rms = levels[((t / 30.0) as usize).min(2)] * gain;
+                    let x = if square {
+                        if (t * 220.0).fract() < 0.5 { rms } else { -rms }
+                    } else {
+                        rms * std::f64::consts::SQRT_2 * (TAU * 220.0 * t).sin()
+                    };
+                    x as f32
+                })
+                .collect()
+        };
+        for (levels, square) in [([0.03, 0.06, 0.12], false), ([0.15, 0.30, 0.45], true)] {
+            let (a, b) = (
+                reach(&plateaus(levels, square, 1.0)),
+                reach(&plateaus(levels, square, 2.0)),
+            );
+            assert!(
+                a.iter().any(|&r| r > 0.9) && a.iter().any(|&r| r < 0.1),
+                "{a:?}"
+            );
+            for (k, (x, y)) in a.iter().zip(&b).enumerate() {
+                assert!(
+                    (x - y).abs() < 0.02,
+                    "{levels:?} at {} s: {x} vs {y}",
+                    k as f64 * 0.5
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_flat_recording_never_becomes_a_storm() {
         let rate = f64::from(RATE);

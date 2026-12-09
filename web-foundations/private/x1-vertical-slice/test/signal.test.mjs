@@ -19,7 +19,7 @@ const CONTRACT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'f
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
   'clothPhase', 'flutterPhase', 'flare', 'forward',
   'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
-  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel'];
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel', 'reach', 'unfurl'];
 test('the JS mirror is the exact output contract, and each clock reads its own slot', () => {
   assert.deepEqual(OUTPUT, CONTRACT);
   // Half a second of song: the flutter clock (2 pi x 1.2 rad/s) is at 3.77 rad, the cloth clock
@@ -77,7 +77,10 @@ test('silence decays everything to rest', () => {
 
 // The float (hover, tilt, sway, floatPhase), the body light, the wind, its clocks and the mist's drift survive a reset on purpose:
 // Titania glides on and the trees settle instead of snapping. The pulses are put out.
-const withoutFloat = ({ hover, tilt, sway, floatPhase, auraOpacity, windPhase, windStrength, clothPhase, flutterPhase, mistDrift, ...rest }) => rest;
+// What glides on across a reset (the unfurl too: geometry settles, never snaps). The cloth
+// keeps the unfurl's lift (0.2 x unfurl, rust/src/scene_effects.rs CLOTH_LIFT).
+const withoutFloat = ({ hover, tilt, sway, floatPhase, auraOpacity, windPhase, windStrength, clothPhase, flutterPhase, mistDrift, unfurl, cloth, ...rest }) =>
+  ({ ...rest, cloth: Math.round((cloth - 0.2 * unfurl) * 1e5) / 1e5 });
 test('reset clears every envelope, the detector, the pulses and the events, but not the float', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 3, at: clicks(2) });
@@ -194,7 +197,7 @@ test('a bolt on a gesture is logged at the gesture, not at the last flash', asyn
   // A sustained loud song: an ordinary hit at 5 s, weak ones, then two gestures at 20 s and 29 s.
   const n = 40 * 60, attacks = [[5, 0.5], [8, 0.3], [9, 0.3], [11, 0.3], [12, 0.3], [20, 0.95], [29, 0.95]];
   const cues = [0, 1 / 60, n, attacks.length];
-  for (let c = 0; c < 4; c++) for (let k = 0; k < n; k++) cues.push(c === 0 ? 0.85 : 0.5);
+  for (let c = 0; c < 5; c++) for (let k = 0; k < n; k++) cues.push(c === 0 ? 0.85 : 0.5); // 5 curves; loud 0.5
   cues.push(...attacks.map(([t]) => t), ...attacks.map(([, s]) => s));
   const song = [0.01, 1, 0.01, 1, 0.01, 1, 0.1, 0.5, 0, 0, 0, attacks.length, n, 1];
   assert.equal(song.length, SONG.length);

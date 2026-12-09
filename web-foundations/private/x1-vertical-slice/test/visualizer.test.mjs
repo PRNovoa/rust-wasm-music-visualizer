@@ -52,7 +52,7 @@ const values = (overrides = {}) => ({
   cloth: 0.5, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0,
   hover: 0.12, tilt: 0.02, sway: -0.01, strikeLight: 1.6, moonbeam: 0.55, emissive: 0.7, fogCards: 0.2,
   lightning: 0, mistDrift: 3, mistOpacity: 0.2, intensity: 0.4, atmosphere: 0.4,
-  auraOpacity: 0.1, windPhase: 1, windStrength: 0.3, clothPhase: 0.5, flutterPhase: 2, flare: 0,
+  auraOpacity: 0.1, windPhase: 1, windStrength: 0.3, clothPhase: 0.5, flutterPhase: 2, flare: 0, reach: 0.5, unfurl: 0,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [[`pulseRadius${i}`, 0], [`pulseOpacity${i}`, 0]])),
   ...overrides,
 });
@@ -432,8 +432,26 @@ test('the culling bound covers the largest bend', () => {
     }
   }
   assert.ok(push > 0.7 && kick > 0.15, `push ${push} m, kick ${kick} m`);
-  most += push + 4 * kick;
+  // And the unfurl of a small plant up to twice as wide as it is tall, fully open.
+  let opened = 0;
+  for (let tall = 0.25; tall < 1.5; tall += 0.05) {
+    const [x, y, z] = [0, 1, 2].map((axis) => kernel.foliage_open(axis, 2 * tall, 0, tall, 1, 1));
+    opened = Math.max(opened, Math.hypot(x, y, z));
+  }
+  assert.ok(opened > 0.3, `unfurl ${opened} m`);
+  most += push + 4 * kick + opened;
   assert.ok(most > 0.9 && most <= BEND_BOUND, `largest bend ${most} m, bound ${BEND_BOUND} m`);
+});
+
+test('the unfurl and the reach reach the foliage uniforms', async () => {
+  const { scene, visualizer } = await setup();
+  let foliage;
+  scene.traverse((o) => { if (o.material?.userData?.foliage) foliage = o.material.userData.foliage; });
+  visualizer.update({ values: values({ unfurl: 0.6, reach: 0 }), time: 1, delta: 1 / 60, reducedMotion: false, stepped: true });
+  assert.deepEqual([foliage.uUnfurl.value, foliage.uReachRadius.value], [0.6, 3]);
+  visualizer.update({ values: values({ unfurl: 0.6, reach: 1 }), time: 1, delta: 1 / 60, reducedMotion: true, stepped: true });
+  assert.deepEqual([foliage.uUnfurl.value, foliage.uReachRadius.value], [0.6, 6.5]);
+  visualizer.dispose();
 });
 
 test('the breath and pulses reach the shared uniforms; reduced motion holds the push and darkens the ring', async () => {

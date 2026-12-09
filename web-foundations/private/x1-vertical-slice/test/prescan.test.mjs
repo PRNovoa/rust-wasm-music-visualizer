@@ -40,7 +40,7 @@ test('the scan finds the grid and the signal uses it from its first frame', () =
 test('the timeline plays the scanned attacks at their media time, volume or not', () => {
   const { values, cues } = runScan(exports, options(kicks(12, 0.5)));
   const [, hop, frames, attacks] = cues;
-  assert.equal(cues.length, 4 + 4 * frames + 2 * attacks); // intensity, mid, high, rhythm
+  assert.equal(cues.length, 4 + 5 * frames + 2 * attacks); // intensity, mid, high, rhythm, loud
   assert.ok(Math.abs(hop - 1 / 60) < 1e-6 && attacks >= 22 && attacks <= 24, `${attacks} attacks`);
   // Muted playback: the live analyser hears nothing, the timeline still drives the accents.
   const signal = createSignal(exports);

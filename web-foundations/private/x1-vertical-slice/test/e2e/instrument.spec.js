@@ -599,11 +599,12 @@ test("Titania's program compiles with the body light, and no shell surrounds her
 test('the foliage bends on the GPU exactly as Rust computes, and holds while paused @gpu', async ({ page }) => {
   test.setTimeout(120000);
   const kernel = (await WebAssembly.instantiate(await readFile(resolve('public/wasm/visualizer_kernel.wasm')))).instance.exports;
-  // rust/src/foliage.rs bend + push + the four kicks, from the uniforms the probe drew with.
+  // rust/src/foliage.rs bend + push + the four kicks + open, from the uniforms the probe drew with.
   const rust = (probe, plant) => [0, 1, 2].map((axis) => {
     const [x, z] = plant.root;
     let v = kernel.foliage_bend(axis, x, z, plant.tall, plant.h, probe.windPhase, probe.windStrength, probe.flutterPhase)
-      + kernel.foliage_push(axis, x, z, plant.tall, plant.h, probe.breath[1], probe.breath[2], probe.breath[3]);
+      + kernel.foliage_push(axis, x, z, plant.tall, plant.h, probe.breath[1], probe.breath[2], probe.breath[3])
+      + kernel.foliage_open(axis, plant.rest[0] - x, plant.rest[2] - z, plant.tall, plant.h, probe.unfurl);
     for (let i = 0; i < 4; i++) v += kernel.foliage_kick(axis, x, z, plant.tall, plant.h, probe.pulseAge[i], probe.pulseStrength[i]);
     return v;
   });
@@ -649,9 +650,11 @@ test('the foliage bends on the GPU exactly as Rust computes, and holds while pau
   const still = await page.evaluate(() => window.orreryFoliageProbe());
   let moved = 0;
   for (const [age, strength] of [[0.4, 0.8], [0.9, 1], [1.6, 0.6], [2.4, 0.9]]) {
-    const motion = { breath: [0, 6.5, age, strength], pulseAge: [0.15, 0.3, 0.5, 0.8], pulseStrength: [0.9, 0.6, 0.7, 0.5] };
+    const motion = { breath: [0, 6.5, age, strength], pulseAge: [0.15, 0.3, 0.5, 0.8], pulseStrength: [0.9, 0.6, 0.7, 0.5], unfurl: strength };
     const probe = await page.evaluate((m) => window.orreryFoliageProbe(m), motion);
     expect(probe.breath).toEqual(motion.breath);
+    expect(probe.unfurl).toBe(motion.unfurl);
+    expect(probe.plants.some((plant) => plant.tall < 1.5), 'a small plant: the unfurl is checked').toBe(true);
     probe.plants.forEach((plant, i) => {
       const want = rust(probe, plant);
       for (let axis = 0; axis < 3; axis++) expect(Math.abs(plant.gpu[axis] - plant.rest[axis] - want[axis])).toBeLessThan(0.001);
