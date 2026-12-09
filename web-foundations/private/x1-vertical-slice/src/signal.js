@@ -13,11 +13,21 @@ export const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
   'clothPhase', 'flutterPhase', 'flare',
   // Seconds the shown song position moved forward this step (the swarm's clock).
-  'forward'];
+  'forward',
+  // The pulses' ages and strengths (their plant kicks), the breath and the reduced-motion warmth.
+  'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel'];
 const WAVEFORM_LEN = 2048;
 const SONG_LEN = 14; // SONG in rust/src/prescan.rs
 const SPECTRUM_LEN = 1024;
 const EVENT_LIMIT = 64;
+
+// A bright release this frame: a flash, or a breath launched (a gesture; its age restarts).
+// `last` is the previous frame's values (null after a reset).
+export function released(values, last) {
+  const launched = values.breathStrength > 0 && (!(last?.breathStrength > 0) || values.breathAge < last.breathAge);
+  return Boolean(values.flash) || launched;
+}
 
 export function createSignal(exports) {
   const { memory } = exports;

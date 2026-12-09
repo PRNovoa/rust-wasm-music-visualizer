@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 import { AudioTransport } from './audio.js';
 import { trackLoads } from './util.js';
-import { createSignal, SIGNAL_EXPORTS } from './signal.js';
+import { createSignal, released, SIGNAL_EXPORTS } from './signal.js';
 import { METADATA_MS, PRESCAN_EXPORTS, scanSong, songObject } from './prescan.js';
 import { createQuality, createRenderer, isSoftwareRenderer, QUALITY_EXPORTS } from './render.js';
 import { createVisualizer } from './visualizers/night-sanctuary.js';
@@ -248,13 +248,15 @@ function animate(now) {
   if (stepped) {
     signal.useSong(scan?.values ?? null, scan?.cues ?? null, ANALYSER_GAIN);
     transport.read(signal.waveform, signal.spectrum);
+    const last = values;
     values = signal.step({
       sampleRate: transport.context?.sampleRate ?? 48000, fftSize: transport.analyser?.fftSize ?? 2048,
       time, delta, storm, release, reducedMotion, latency: transport.context?.outputLatency ?? 0,
     });
     if (values.jumped) { flashTimes.length = 0; lightningTimes.length = 0; }
-    if (values.flash) { flashTimes.push(time); if (flashTimes.length > FLASH_LOG) flashTimes.shift(); }
-    // A bolt starts the frame after its flash (the rise begins at 0): log the flash's time.
+    // Bright releases share one allowance: a flash or a breath's launch (a gesture). Log both.
+    if (released(values, last)) { flashTimes.push(time); if (flashTimes.length > FLASH_LOG) flashTimes.shift(); }
+    // A bolt starts the frame after its release (the rise begins at 0): log the release's time.
     if (values.lightning > 0 && lastLightning < 0.05 && values.lightning > lastLightning) {
       lightningTimes.push(flashTimes.at(-1) ?? time);
       if (lightningTimes.length > FLASH_LOG) lightningTimes.shift();
@@ -342,7 +344,7 @@ if (params.has('test')) {
 if (trace) window.orreryTrace = () => trace.splice(0); // hands over and clears the records
 // Test-only: where the GPU bent three glowing plants (test/e2e compares it with Rust's bend).
 if (params.has('test')) {
-  window.orreryFoliageProbe = async () => renderer && (await import('./visualizers/night/foliage-probe.js')).probeFoliage(THREE, renderer.renderer, scene);
+  window.orreryFoliageProbe = async (motion) => renderer && (await import('./visualizers/night/foliage-probe.js')).probeFoliage(THREE, renderer.renderer, scene, motion);
   // The fragment source of every linked program (the body-light check in test/e2e).
   window.orreryFragments = () => renderer?.renderer.info.programs.map((p) => renderer.renderer.getContext().getShaderSource(p.fragmentShader)) ?? [];
 }

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createSignal, OUTPUT } from '../src/signal.js';
+import { createSignal, OUTPUT, released } from '../src/signal.js';
+import { SONG } from '../src/prescan.js';
 
 const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
 const instantiate = async () => (await WebAssembly.instantiate(bytes)).instance.exports;
@@ -16,7 +17,9 @@ const CONTRACT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'f
   'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase', 'flare', 'forward'];
+  'clothPhase', 'flutterPhase', 'flare', 'forward',
+  'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel'];
 test('the JS mirror is the exact output contract, and each clock reads its own slot', () => {
   assert.deepEqual(OUTPUT, CONTRACT);
   // Half a second of song: the flutter clock (2 pi x 1.2 rad/s) is at 3.77 rad, the cloth clock
@@ -184,4 +187,31 @@ test('dispose is idempotent and stops the signal', () => {
   signal.dispose();
   signal.dispose();
   assert.throws(() => signal.step({ sampleRate: RATE, fftSize: 2048, time: 0, delta: DT, storm: 1, release: 0.22, reducedMotion: false }), /disposed/);
+});
+
+test('a bolt on a gesture is logged at the gesture, not at the last flash', async () => {
+  const kernel = (await WebAssembly.instantiate(await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url)))).instance.exports;
+  // A sustained loud song: an ordinary hit at 5 s, weak ones, then two gestures at 20 s and 29 s.
+  const n = 40 * 60, attacks = [[5, 0.5], [8, 0.3], [9, 0.3], [11, 0.3], [12, 0.3], [20, 0.95], [29, 0.95]];
+  const cues = [0, 1 / 60, n, attacks.length];
+  for (let c = 0; c < 4; c++) for (let k = 0; k < n; k++) cues.push(c === 0 ? 0.85 : 0.5);
+  cues.push(...attacks.map(([t]) => t), ...attacks.map(([, s]) => s));
+  const song = [0.01, 1, 0.01, 1, 0.01, 1, 0.1, 0.5, 0, 0, 0, attacks.length, n, 1];
+  assert.equal(song.length, SONG.length);
+  const signal = createSignal(kernel);
+  signal.useSong(Float32Array.from(song), Float32Array.from(cues), 1);
+  // The host's log (main.js): releases, and each bolt at the latest release.
+  const releases = [], bolts = [];
+  let values = null, lastLightning = 0;
+  for (let i = 0; i < n; i++) {
+    signal.waveform.fill(0);
+    const last = values;
+    values = signal.step({ sampleRate: 48000, fftSize: 2048, time: i / 60, delta: 1 / 60, storm: 1, release: 0.22, reducedMotion: false });
+    if (released(values, last)) releases.push(i / 60);
+    if (values.lightning > 0 && lastLightning < 0.05 && values.lightning > lastLightning) bolts.push(releases.at(-1));
+    lastLightning = values.lightning;
+  }
+  assert.deepEqual(bolts, [20, 29]);
+  assert.ok(releases.includes(5) && releases.includes(20) && releases.includes(29), `${releases}`);
+  signal.dispose();
 });

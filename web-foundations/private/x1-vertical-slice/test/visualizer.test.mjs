@@ -423,7 +423,36 @@ test('the culling bound covers the largest bend', () => {
       }
     }
   }
+  // The breath's push and four pulse kicks at their peaks, added on top (foliage.rs).
+  let push = 0, kick = 0;
+  for (let tall = 0.25; tall <= TALLEST; tall += 0.25) {
+    for (let age = 0; age < 3; age += 0.01) {
+      push = Math.max(push, Math.abs(kernel.foliage_push(0, 2, 0, tall, 1, 6.5, age, 1)));
+      kick = Math.max(kick, Math.abs(kernel.foliage_kick(0, 1.5, 0, tall, 1, age, 1)));
+    }
+  }
+  assert.ok(push > 0.7 && kick > 0.15, `push ${push} m, kick ${kick} m`);
+  most += push + 4 * kick;
   assert.ok(most > 0.9 && most <= BEND_BOUND, `largest bend ${most} m, bound ${BEND_BOUND} m`);
+});
+
+test('the breath and pulses reach the shared uniforms; reduced motion holds the push and darkens the ring', async () => {
+  const { scene, visualizer } = await setup();
+  const breath = { breathRadius: 3.2, breathEnd: 6.5, breathAge: 0.9, breathStrength: 0.7, pulseAge1: 0.3, pulseStrength1: 0.6, warmRadius: 4, warmLevel: 0.5 };
+  let foliage;
+  scene.traverse((o) => { if (o.material?.userData?.foliage) foliage = o.material.userData.foliage; });
+  const disc = scene.getObjectByName('AuraRipples').material.uniforms;
+  for (const reducedMotion of [false, true]) {
+    visualizer.update({ values: values(breath), time: 1, delta: 1 / 60, reducedMotion, stepped: true });
+    assert.deepEqual(foliage.uBreath.value.toArray(), [3.2, 6.5, 0.9, 0.7]);
+    assert.equal(foliage.uBreath, disc.uBreath, 'one shared uniform');
+    assert.deepEqual([foliage.uPulseAge.value.y, foliage.uPulseStrength.value.y], [0.3, 0.6]);
+    assert.equal(foliage.uBreathGlow.value, reducedMotion ? 0 : 0.7);
+    assert.ok(reducedMotion ? disc.uBreathGlow.value === 0 : disc.uBreathGlow.value > 0);
+    assert.deepEqual(disc.uWarmth.value.toArray(), [4, 0.5]);
+    assert.equal(scene.getObjectByName('AuraRipples').visible, true);
+  }
+  visualizer.dispose();
 });
 
 test('a missing kernel is a clear error', () => {
@@ -560,4 +589,26 @@ test('the firefly and mote meshes are disposed exactly once, their shared materi
   visualizer.dispose();
   visualizer.dispose();
   assert.deepEqual([...counts.values()], [1, 1, 1]);
+});
+
+test('the ground disc caps every ring at 0.35 of a ring\'s former brightest', async () => {
+  const { DISC_PEAK } = await import('../src/visualizers/night/aura.js');
+  assert.ok(Math.abs(DISC_PEAK - 0.35 * 0.35) < 1e-9);
+  const { scene, visualizer } = await setup();
+  const fragment = scene.getObjectByName('AuraRipples').material.fragmentShader;
+  assert.match(fragment, /a = 0\.35 \* min\(a, 0\.35\)/, 'every ring, the breath too, is scaled');
+  assert.match(fragment, /min\(a, 0\.1225\)/, 'and the whole disc capped');
+  visualizer.dispose();
+});
+
+test('reduced motion darkens the flare at once, even from values held by a pause', async () => {
+  const { scene, visualizer } = await setup();
+  let cloth;
+  scene.traverse((o) => { if (o.material?.userData?.cloth) cloth = o.material.userData.cloth; });
+  const held = values({ flare: 0.8, breathStrength: 0.8 });
+  visualizer.update({ values: held, time: 1, delta: 1 / 60, reducedMotion: false, stepped: true });
+  assert.equal(cloth.uFlare.value, 0.8);
+  visualizer.update({ values: held, time: 1, delta: 1 / 60, reducedMotion: true, stepped: false });
+  assert.equal(cloth.uFlare.value, 0);
+  visualizer.dispose();
 });

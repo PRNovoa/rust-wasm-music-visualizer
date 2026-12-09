@@ -8,7 +8,7 @@
 //! the refresh rate does not change it; a long stall advances flight by at most MAX_DEBT while
 //! lifetimes age by the whole stall. Three.js copies the output into InstancedMeshes.
 
-use crate::foliage::{bend, harmonic};
+use crate::foliage::{bend, harmonic, kick, push};
 use crate::signal::{OUTPUT_LEN, slot};
 use crate::util::unit;
 use std::f64::consts::TAU;
@@ -94,6 +94,22 @@ const POLLEN_FLOW: f32 = 0.3;
 const POLLEN_RGB: [f32; 3] = [0.6, 0.567, 0.503];
 const WISP_RGB: [f32; 3] = [1.0, 0.702, 0.278];
 const NO_PERCH: u8 = u8::MAX;
+/// The breath (Task 12f, 4): a firefly the front crosses gets one outward push of
+/// IMPULSE x strength m/s (its speed capped at IMPULSE_MAX), then for RETURN s it also steers
+/// back toward where it was pushed from at (offset / RETURN_PULL) m/s, at most RETURN_SPEED,
+/// so the swarm scatters and settles instead of drifting off (Designed).
+const IMPULSE: f32 = 1.2;
+const IMPULSE_MAX: f32 = 1.6;
+const RETURN: f32 = 3.0;
+const RETURN_PULL: f32 = 1.5;
+const RETURN_SPEED: f32 = 0.8;
+/// Wisps leave Titania's anchors at WISP_SPEED m/s outward plus the flow and fade out over
+/// WISP_LIFE s; their trail keeps a point every WISP_STEP s.
+const WISP_SPEED: f32 = 0.9;
+pub const WISP_LIFE: f32 = 1.5;
+const WISP_STEP: f32 = 0.04;
+/// Where the breath's front starts (scene_effects.rs RIPPLE_START).
+const FRONT_START: f32 = crate::scene_effects::RIPPLE_START;
 
 /// The Signal outputs the swarm reads.
 const FORWARD: usize = slot("forward");
@@ -106,6 +122,22 @@ const FLUTTER_PHASE: usize = slot("flutterPhase");
 const HOVER: usize = slot("hover");
 const TILT: usize = slot("tilt");
 const SWAY: usize = slot("sway");
+const BREATH_RADIUS: usize = slot("breathRadius");
+const BREATH_AGE: usize = slot("breathAge");
+const BREATH_STRENGTH: usize = slot("breathStrength");
+const BREATH_END: usize = slot("breathEnd");
+const PULSE_AGE: [usize; 4] = [
+    slot("pulseAge0"),
+    slot("pulseAge1"),
+    slot("pulseAge2"),
+    slot("pulseAge3"),
+];
+const PULSE_STRENGTH: [usize; 4] = [
+    slot("pulseStrength0"),
+    slot("pulseStrength1"),
+    slot("pulseStrength2"),
+    slot("pulseStrength3"),
+];
 
 /// Horizontal distance from (x, z) to the sector the camera can reach around Titania: the
 /// composed azimuth +- (arc + nudge), from the closest nudged lens to the portrait pull-back.
@@ -158,8 +190,11 @@ struct Fly {
     /// Seconds left in which the clearing's floor does not apply (after a take-off).
     grace: f32,
     perch: u8,
-    /// Set by a crossing front (Task 4); cleared with the transients.
+    /// Set once the breath's front has crossed it; cleared by a new breath or the transients.
     crossed: u8,
+    /// Where the breath pushed it from, and the seconds left steering back there.
+    back: [f32; 3],
+    back_left: f32,
     phase: f32,
     blink: f32,
 }
@@ -175,6 +210,8 @@ impl Default for Fly {
             grace: 0.0,
             perch: NO_PERCH,
             crossed: 0,
+            back: [0.0; 3],
+            back_left: 0.0,
             phase: 0.0,
             blink: 1.0,
         }
@@ -204,8 +241,12 @@ struct Pollen {
 
 #[derive(Clone, Copy, Default)]
 struct Wisp {
+    /// The trail, newest first.
     points: [[f32; 3]; WISP_POINTS],
     life: f32,
+    /// Outward direction (x, z unit) and seconds until the trail's next point.
+    dir: [f32; 2],
+    tick: f32,
 }
 
 pub struct Swarm {
@@ -228,6 +269,14 @@ pub struct Swarm {
     anchors: [[f32; 3]; 3],
     pollen: [Pollen; POLLEN_MAX],
     wisps: [Wisp; WISPS],
+    /// The breath as last seen: where its front has been swept to, where it is this frame,
+    /// its age, and whether one was live.
+    front: f32,
+    front_to: f32,
+    front_age: f32,
+    front_on: bool,
+    /// The flow's strength (1; the tests turn it off to watch one push).
+    flow_gain: f32,
     output: [f32; SWARM_LEN],
 }
 
@@ -319,6 +368,11 @@ impl Swarm {
             anchors: [fallback; 3],
             pollen: [Pollen::default(); POLLEN_MAX],
             wisps: [Wisp::default(); WISPS],
+            front: 0.0,
+            front_to: 0.0,
+            front_age: 0.0,
+            front_on: false,
+            flow_gain: 1.0,
             output: [0.0; SWARM_LEN],
         };
         swarm.reseed(seed);
@@ -365,16 +419,103 @@ impl Swarm {
             p.taken = false;
         }
         self.pollen = [Pollen::default(); POLLEN_MAX];
-        self.wisps = [Wisp::default(); WISPS];
+        self.clear_transients();
     }
 
     /// A seek or loop: forget what a gesture started (crossings, wisps; the current in Task
     /// 7). Positions stay.
     pub fn clear_transients(&mut self) {
         for f in self.flies.iter_mut() {
-            f.crossed = 0;
+            (f.crossed, f.back_left) = (0, 0.0);
         }
         self.wisps = [Wisp::default(); WISPS];
+        self.front_on = false;
+    }
+
+    /// The breath this frame: a new one clears the crossings and sends the wisps out; its
+    /// front is swept from where it was to `front_to` during the flight substeps (`cross`). In a
+    /// stall (`stall`) whatever it crossed is marked without a push and no wisp is born.
+    fn breathe(&mut self, stall: bool) {
+        let (radius, age, strength) = (
+            self.value(BREATH_RADIUS),
+            self.value(BREATH_AGE),
+            unit(self.value(BREATH_STRENGTH)),
+        );
+        let live = strength > 0.0 && radius.is_finite() && age.is_finite();
+        if live && (!self.front_on || age < self.front_age) {
+            self.front = FRONT_START;
+            for f in self.flies.iter_mut() {
+                f.crossed = 0;
+            }
+            if !stall {
+                for w in 0..WISPS {
+                    let a = self.anchors[w];
+                    let d = a[0].hypot(a[2]);
+                    let dir = if d > 0.05 {
+                        [a[0] / d, a[2] / d]
+                    } else {
+                        let angle = w as f32 * std::f32::consts::TAU / WISPS as f32;
+                        [angle.cos(), angle.sin()]
+                    };
+                    self.wisps[w] = Wisp {
+                        points: [a; WISP_POINTS],
+                        life: WISP_LIFE,
+                        dir,
+                        tick: WISP_STEP,
+                    };
+                }
+            }
+        }
+        self.front_to = if live {
+            radius.max(self.front)
+        } else {
+            self.front
+        };
+        if live && stall {
+            let (from, to) = (self.front, self.front_to);
+            for f in self.flies.iter_mut() {
+                let d = f.pos[0].hypot(f.pos[2]);
+                if d >= from && d < to {
+                    f.crossed = 1;
+                }
+            }
+            self.front = to;
+        }
+        self.front_on = live;
+        self.front_age = age;
+    }
+
+    /// The front moved from `from` to `to` during the substep that took each firefly from
+    /// radius `before[i]` to where it is: one that was ahead of the front and is now behind
+    /// it was crossed (once).
+    fn cross(&mut self, before: &[f32; SWARM_MAX], from: f32, to: f32) {
+        let strength = unit(self.value(BREATH_STRENGTH));
+        for (i, &r0) in before.iter().enumerate() {
+            let f = self.flies[i];
+            if f.crossed == 0 && r0 >= from && f.pos[0].hypot(f.pos[2]) < to {
+                self.flies[i].crossed = 1;
+                self.push(i, strength);
+            }
+        }
+    }
+
+    /// One outward push of the breath; a perched or landing firefly takes off with it.
+    fn push(&mut self, i: usize, strength: f32) {
+        match self.flies[i].mode {
+            Mode::Fading => return,
+            Mode::Perched | Mode::Landing => self.take_off(i),
+            Mode::Flying | Mode::Spawning => {}
+        }
+        let f = &mut self.flies[i];
+        let d = f.pos[0].hypot(f.pos[2]).max(1e-3);
+        let kick = IMPULSE * strength;
+        f.vel[0] += kick * f.pos[0] / d;
+        f.vel[2] += kick * f.pos[2] / d;
+        let speed = length(f.vel);
+        if speed > IMPULSE_MAX {
+            f.vel = f.vel.map(|v| v * IMPULSE_MAX / speed);
+        }
+        (f.back, f.back_left) = (f.pos, RETURN);
     }
 
     fn value(&self, at: usize) -> f32 {
@@ -394,6 +535,29 @@ impl Swarm {
             unit(self.value(WIND_STRENGTH)),
             self.value(FLUTTER_PHASE),
         );
+        // The breath's push and the pulses' kicks, as the plant's shader moves it (foliage.js).
+        let mut b = add(
+            b,
+            push(
+                p.root,
+                p.tall,
+                p.h,
+                self.value(BREATH_END),
+                self.value(BREATH_AGE),
+                unit(self.value(BREATH_STRENGTH)),
+            ),
+            1.0,
+        );
+        for (age, strength) in PULSE_AGE.iter().zip(PULSE_STRENGTH) {
+            let k = kick(
+                p.root,
+                p.tall,
+                p.h,
+                self.value(*age),
+                unit(self.value(strength)),
+            );
+            b = add(b, k, 1.0);
+        }
         [
             p.rest[0] + b[0],
             p.rest[1] + b[1] + PERCH_LIFT,
@@ -459,7 +623,17 @@ impl Swarm {
             let f = self.flies[i];
             match f.mode {
                 Mode::Flying | Mode::Spawning => {
-                    let want = flow(f.pos, self.time, speed);
+                    let mut want = flow(f.pos, self.time, speed * self.flow_gain);
+                    if f.back_left > 0.0 {
+                        let home = sub(f.back, f.pos).map(|x| x / RETURN_PULL);
+                        let pace = length(home);
+                        let k = if pace > RETURN_SPEED {
+                            RETURN_SPEED / pace
+                        } else {
+                            1.0
+                        };
+                        want = add(want, home, k);
+                    }
                     let mut acc = [
                         (want[0] - f.vel[0]) / RELAX + TETHER * (f.home[0] - f.pos[0]),
                         (want[1] - f.vel[1]) / RELAX + TETHER * (f.home[1] - f.pos[1]),
@@ -491,6 +665,7 @@ impl Swarm {
                     fly.vel = add(fly.vel, acc, DT);
                     fly.pos = add(fly.pos, fly.vel, DT);
                     fly.grace = (fly.grace - DT).max(0.0);
+                    fly.back_left = (fly.back_left - DT).max(0.0);
                     if fly.mode == Mode::Spawning {
                         fly.timer -= DT;
                         if fly.timer <= 0.0 {
@@ -571,7 +746,21 @@ impl Swarm {
             m.pos = add(m.pos, m.vel, DT);
             m.life -= DT;
         }
-        for w in self.wisps.iter_mut() {
+        for w in self.wisps.iter_mut().filter(|w| w.life > 0.0) {
+            let head = w.points[0];
+            let drift = flow(head, self.time, speed * self.flow_gain);
+            let vel = [
+                WISP_SPEED * w.dir[0] + drift[0],
+                drift[1],
+                WISP_SPEED * w.dir[1] + drift[2],
+            ];
+            let head = add(head, vel, DT);
+            w.tick -= DT;
+            if w.tick <= 0.0 {
+                w.points.copy_within(0..WISP_POINTS - 1, 1);
+                w.tick += WISP_STEP;
+            }
+            w.points[0] = head;
             w.life = (w.life - DT).max(0.0);
         }
         self.time += DT;
@@ -582,6 +771,7 @@ impl Swarm {
     fn age(&mut self, seconds: f32) {
         for i in 0..SWARM_MAX {
             let f = &mut self.flies[i];
+            f.back_left = (f.back_left - seconds).max(0.0);
             match f.mode {
                 Mode::Fading | Mode::Spawning => {
                     f.timer -= seconds;
@@ -648,13 +838,30 @@ impl Swarm {
             self.debt += f64::from(forward);
             let skipped = (self.debt - f64::from(MAX_DEBT)).max(0.0);
             self.debt -= skipped;
+            self.breathe(skipped > 0.0);
             let dt = f64::from(DT);
             // DT and forward are f32: 600 substeps carry ~3e-7 s of rounding.
-            while self.debt >= dt - 1e-6 {
+            let n = ((self.debt + 1e-6) / dt).floor() as usize;
+            // The front sweeps evenly over this frame's substeps (none: it waits for the next).
+            let (from, to) = (self.front, self.front_to);
+            let sweep = self.front_on && skipped == 0.0 && to > from;
+            let mut before = [0.0f32; SWARM_MAX];
+            for k in 1..=n {
+                if sweep {
+                    for (r, f) in before.iter_mut().zip(&self.flies) {
+                        *r = f.pos[0].hypot(f.pos[2]);
+                    }
+                }
                 self.substep(calm, rise, speed, share);
-                self.debt -= dt;
+                if sweep {
+                    let at = |k: usize| from + (to - from) * k as f32 / n as f32;
+                    self.cross(&before, at(k - 1), at(k));
+                }
             }
-            self.debt = self.debt.max(0.0);
+            if n > 0 {
+                self.front = to;
+            }
+            self.debt = (self.debt - n as f64 * dt).max(0.0);
             if skipped > 0.0 {
                 self.age(skipped as f32);
             }
@@ -721,7 +928,8 @@ impl Swarm {
         }
         for (w, wisp) in self.wisps.iter().enumerate() {
             for (j, p) in wisp.points.iter().enumerate() {
-                let k = (wisp.life / 1.5).clamp(0.0, 1.0) * (1.0 - j as f32 / WISP_POINTS as f32);
+                let k =
+                    (wisp.life / WISP_LIFE).clamp(0.0, 1.0) * (1.0 - j as f32 / WISP_POINTS as f32);
                 put(
                     &mut self.output,
                     POLLEN_MAX + w * WISP_POINTS + j,

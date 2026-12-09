@@ -1,24 +1,51 @@
 // The living forest: one material patch owner for the trees and plants. Rust gives the wind
 // (values.windPhase, windStrength, flutterPhase), the phrase light (values.emissive) and the aura's ripples
-// (aura.js `ripples`: the same rings that cross the ground); the vertex shader bends each
-// tree or plant from its root exactly as rust/src/foliage.rs `bend`, and the glowing flora lights up warm as a ring reaches it.
+// (aura.js `ripples`: the same rings that cross the ground, the breath and the pulses' kicks);
+// the vertex shader bends each tree or plant from its root exactly as rust/src/foliage.rs
+// `bend` + `push` + `kick`, and the glowing flora lights up warm as a ring reaches it.
 // Ground, rock and the far cards are never patched.
 const SKIP = new Set(['forest_floor', 'rock_moss_set_01', 'far_card', 'Ground', 'Rock', 'FarCard']);
 const GLOWING = 'flora_glow';
 const GOLD = '#ff8f2e';
 // One coherent wind direction across the clearing (x, z; Designed; foliage.rs WIND_DIR).
 const WIND = [0.86, 0.5];
-// Metres added to every bound: the most foliage.rs `bend` moves any plant up to TALLEST m
-// (test/visualizer.test.mjs checks it against the Rust kernel).
+// Metres added to every bound: the most foliage.rs `bend` + `push` + four `kick`s move any
+// plant up to TALLEST m (test/visualizer.test.mjs checks it against the Rust kernel).
 export const TALLEST = 20;
-export const BEND_BOUND = 1.2;
+export const BEND_BOUND = 2.8;
+// A ring's glow on the flora (scene_effects.rs PULSE_OPACITY): the breath's at this level.
+const BREATH_GLOW = 0.35;
 
 // Bend in the instance's (or hero tree's) model space: a world-space offset turned back into
 // geometry space (rotation and uniform scale), so lighting, fog and depth all see it.
 const VERTEX_HEAD = /* glsl */ `
   uniform float uWindPhase, uWindStrength, uFlutter, uHeight;
   uniform vec2 uWindDir;
+  uniform vec4 uBreath, uPulseAge, uPulseStrength;
   varying vec2 vRoot;
+  // rust/src/foliage.rs spring, amplitude, arrival and kick, line by line.
+  float foliageSpring(float tau, float tall) {
+    if (tau <= 0.0) return 0.0;
+    float omega = 6.283185307 / clamp(0.5 * sqrt(max(tall, 0.0)), 0.5, 2.5);
+    float zeta = mix(0.45, 0.7, smoothstep(1.0, 10.0, tall));
+    float root = sqrt(1.0 - zeta * zeta);
+    float damped = omega * root;
+    float peakT = atan(root, zeta) / damped;
+    float peak = exp(-zeta * omega * peakT) * root;
+    return exp(-zeta * omega * tau) * sin(damped * tau) / peak;
+  }
+  float foliageAmplitude(float tall) { return tall * mix(0.25, 0.04, smoothstep(1.0, 10.0, tall)); }
+  float foliageArrival(float d, float end) {
+    if (end <= 1.5) return 0.0;
+    float r = max(min(d, end), 1.5);
+    return 1.6 * (1.0 - sqrt(max(1.0 - (r - 1.5) / (end - 1.5), 0.0)));
+  }
+  float foliageKick(float d, float tall, float age, float strength) {
+    if (strength <= 0.0 || d >= 3.5) return 0.0;
+    float fade = (1.0 - smoothstep(3.0, 3.5, d)) * (1.0 - smoothstep(0.7, 1.1, age));
+    float tau = age - max(d - 1.5, 0.0) / 6.0;
+    return 0.25 * foliageAmplitude(tall) * strength * foliageSpring(tau, tall) * fade;
+  }
 `;
 const VERTEX_BEND = /* glsl */ `
   {
@@ -41,13 +68,25 @@ const VERTEX_BEND = /* glsl */ `
     float sway = reach * h * h * uWindStrength * (lean + gust);
     float flutter = 0.06 * min(tall, 1.5) * h * h * h * max(uWindStrength, 0.25) * sin(k * uFlutter + spot * 5.0);
     vec3 world = vec3(uWindDir.x, 0.0, uWindDir.y) * (sway + flutter);
+    // The breath's push and the pulses' kicks: outward from the clearing, a damped swing from
+    // when each front reaches the plant.
+    float d = length(vRoot);
+    float push = 0.0;
+    if (uBreath.w > 0.0 && d <= uBreath.y + 0.3) {
+      float band = d > uBreath.y ? 1.0 - (d - uBreath.y) / 0.3 : 1.0;
+      push = foliageAmplitude(tall) * uBreath.w * foliageSpring(uBreath.z - foliageArrival(d, uBreath.y), tall) * band;
+    }
+    push += foliageKick(d, tall, uPulseAge.x, uPulseStrength.x) + foliageKick(d, tall, uPulseAge.y, uPulseStrength.y)
+          + foliageKick(d, tall, uPulseAge.z, uPulseStrength.z) + foliageKick(d, tall, uPulseAge.w, uPulseStrength.w);
+    if (d >= 1e-3) world += vec3(vRoot.x / d, 0.0, vRoot.y / d) * push * h * h;
     transformed += transpose(turn) * world / max(size * size, 1e-6);
   }
 `;
 const FRAGMENT_HEAD = /* glsl */ `
-  uniform vec4 uRadius, uOpacity;
+  uniform vec4 uRadius, uOpacity, uBreath;
+  uniform vec2 uWarmth;
   uniform vec3 uGold;
-  uniform float uPhrase, uSwell;
+  uniform float uPhrase, uSwell, uBreathGlow;
   varying vec2 vRoot;
   float wave(float d, float radius, float opacity) {
     return opacity * exp(-pow((d - radius) / 0.7, 2.0));
@@ -59,8 +98,11 @@ const FRAGMENT_GLOW = /* glsl */ `
   {
     float d = length(vRoot);
     float lit = wave(d, uRadius.x, uOpacity.x) + wave(d, uRadius.y, uOpacity.y)
-              + wave(d, uRadius.z, uOpacity.z) + wave(d, uRadius.w, uOpacity.w);
-    totalEmissiveRadiance = totalEmissiveRadiance * uPhrase + uGold * (min(lit, 0.5) * 5.0 + uSwell);
+              + wave(d, uRadius.z, uOpacity.z) + wave(d, uRadius.w, uOpacity.w)
+              + wave(d, uBreath.x, ${BREATH_GLOW} * uBreathGlow); // the breath: a fifth ring
+    // Reduced motion's warmth: the flora inside its radius, a 2 m soft edge.
+    float warmth = 0.5 * uWarmth.y * (1.0 - smoothstep(uWarmth.x - 2.0, uWarmth.x, d));
+    totalEmissiveRadiance = totalEmissiveRadiance * uPhrase + uGold * (min(lit, 0.5) * 5.0 + uSwell + warmth);
   }
 `;
 
@@ -107,6 +149,8 @@ export function createFoliage(THREE, { ripples }) {
   const shared = {
     uWindPhase: { value: 0 }, uWindStrength: { value: 0 }, uFlutter: { value: 0 }, uWindDir: { value: new THREE.Vector2(...WIND).normalize() },
     uRadius: ripples.uRadius, uOpacity: ripples.uOpacity, uGold: { value: new THREE.Color(GOLD) },
+    uBreath: ripples.uBreath, uPulseAge: ripples.uPulseAge, uPulseStrength: ripples.uPulseStrength,
+    uWarmth: ripples.uWarmth, uBreathGlow: { value: 0 },
     uPhrase: { value: 1 }, uSwell: { value: 0 },
   };
   const patched = new Set();
@@ -162,6 +206,8 @@ export function createFoliage(THREE, { ripples }) {
       shared.uFlutter.value = values.flutterPhase;
       shared.uPhrase.value = 0.6 + 0.4 * values.emissive / 0.75;
       shared.uSwell.value = reducedMotion ? 0.8 * values.strike : 0;
+      // The breath's ring at full strength; none while reduced (the warmth shows instead).
+      shared.uBreathGlow.value = reducedMotion ? 0 : values.breathStrength;
     },
   };
 }

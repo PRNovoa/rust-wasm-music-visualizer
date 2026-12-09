@@ -8,9 +8,9 @@ const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'tension',
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend',
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend', 'foliage_push', 'foliage_kick',
   'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
-const OUTPUT_LEN = 47; // 32 scene values + 14 light/pulse/wind/clocks/flare (rust/src/scene_effects.rs) + forward
+const OUTPUT_LEN = 61; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs)
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
 assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
@@ -20,7 +20,9 @@ assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'firefl
   'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase', 'flare', 'forward']);
+  'clothPhase', 'flutterPhase', 'flare', 'forward',
+  'pulseAge0', 'pulseAge1', 'pulseAge2', 'pulseAge3', 'pulseStrength0', 'pulseStrength1', 'pulseStrength2', 'pulseStrength3',
+  'breathRadius', 'breathEnd', 'breathAge', 'breathStrength', 'warmRadius', 'warmLevel']);
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -133,6 +135,14 @@ const pages = k.memory.buffer.byteLength;
 for (let i = 0; i < 10000; i++) k.signal_step(fresh, 48000, 2048, (i % 600) / 60, 1 / 60, 1, 0.22, 0, 0.03);
 assert.equal(k.memory.buffer.byteLength, pages, 'signal steps with a timeline do not grow Wasm memory');
 k.signal_free(fresh);
+// Foliage ABI: hostile arguments stay finite, an unknown axis is 0.
+for (const a of hostile) {
+  for (const axis of [0, 1, 2]) {
+    assert.ok(Number.isFinite(k.foliage_push(axis, a, 1, a, a, a, a, a)), `foliage_push(${a})`);
+    assert.ok(Number.isFinite(k.foliage_kick(axis, 1, a, a, a, a, a)), `foliage_kick(${a})`);
+  }
+}
+assert.equal(k.foliage_push(7, 2, 0, 1, 1, 6, 0.5, 1), 0);
 // Swarm ABI: null ignored everywhere, hostile values, perches and pose stay finite, count is
 // clamped, bad perch input lengths are refused, and 10,000 steps do not grow memory.
 const SWARM_LEN = 300 * 19 + 16 + 196 * 19 + 1;

@@ -145,7 +145,19 @@ fn clearance_holds(perches: bool) {
     if perches {
         perch_grid(&mut s);
     }
+    // Breaths at full strength and reach first: their pushes head outward through the camera
+    // side of the clearing.
     let mut t = 0.0;
+    for _ in 0..4 {
+        t = play_breath(&mut s, LOUD, t, 6.0, 60.0, 0.5, 1.0, 6.5, |s| {
+            for i in 0..SWARM_MAX {
+                if s.brightness(i) > 0.0 {
+                    let d = clear(s.pos(i));
+                    assert!(d >= CAMERA_CLEAR - 0.35, "breath: firefly {i} at {d}");
+                }
+            }
+        });
+    }
     for (m, seconds) in [
         (CALM, 40.0),
         (LOUD, 40.0),
@@ -531,4 +543,278 @@ fn a_landing_never_cuts_through_the_camera_clearance() {
         });
         assert!(gave_up, "{hz} Hz: the crossing was not detected");
     }
+}
+
+/// Play `seconds` at `hz` with a breath of `strength` reaching `end`, launched `at` s in
+/// (song time from `t0`): the values Signal would give.
+#[allow(clippy::too_many_arguments)]
+fn play_breath(
+    s: &mut Swarm,
+    m: Music,
+    t0: f32,
+    seconds: f32,
+    hz: f32,
+    at: f32,
+    strength: f32,
+    end: f32,
+    mut each: impl FnMut(&Swarm),
+) -> f32 {
+    use crate::scene_effects::{BREATH_LIFE, breath_radius, breath_strength};
+    let dt = 1.0 / hz;
+    let mut t = t0;
+    for k in 0..(seconds * hz).round() as usize {
+        t += dt;
+        s.set(m, dt, t);
+        let age = k as f32 * dt - at;
+        let live = (0.0..BREATH_LIFE).contains(&age);
+        s.values[BREATH_RADIUS] = if live { breath_radius(age, end) } else { 0.0 };
+        s.values[BREATH_AGE] = if live { age } else { 0.0 };
+        s.values[BREATH_STRENGTH] = if live {
+            breath_strength(age, strength)
+        } else {
+            0.0
+        };
+        s.step(true, false, SWARM_MAX);
+        each(s);
+    }
+    t
+}
+
+#[test]
+fn one_impulse_per_crossing_then_return() {
+    for hz in [30.0, 60.0, 144.0] {
+        let mut s = swarm();
+        s.flow_gain = 0.0;
+        // One firefly at rest at its home, 5 m behind the rock; the rest out of the front's way.
+        for i in 1..SWARM_MAX {
+            s.flies[i].pos = [9.0, 2.0, 0.0];
+            s.flies[i].home = s.flies[i].pos;
+            s.flies[i].crossed = 1;
+        }
+        let start = [0.0, 1.5, -5.0];
+        (s.flies[0].pos, s.flies[0].home, s.flies[0].vel) = (start, start, [0.0; 3]);
+        let (mut pushes, mut peak, mut fastest) = (0, 0.0f32, 0.0f32);
+        let mut at_3s = None;
+        let mut last_back = 0.0f32;
+        let mut frames = 0;
+        play_breath(&mut s, CALM, 0.0, 4.0, hz, 0.1, 1.0, 6.5, |s| {
+            frames += 1;
+            let f = s.flies[0];
+            if f.back_left > last_back {
+                pushes += 1;
+                assert_eq!(f.back, start, "pushed from where it was");
+            }
+            last_back = f.back_left;
+            peak = peak.max(length(sub(f.pos, start)));
+            fastest = fastest.max(length(f.vel));
+            if frames as f32 / hz >= 3.1 && at_3s.is_none() {
+                at_3s = Some(length(sub(f.pos, start)));
+            }
+        });
+        assert_eq!(pushes, 1, "{hz} Hz");
+        assert!(fastest <= IMPULSE_MAX + 1e-4, "{hz} Hz: {fastest}");
+        assert!(peak >= 0.4, "{hz} Hz: peak {peak}");
+        assert!(
+            at_3s.unwrap() <= 0.3,
+            "{hz} Hz: {at_3s:?} 3 s after the push"
+        );
+    }
+}
+
+#[test]
+fn the_swarm_scatters_and_settles_with_the_flow_on() {
+    // Two identical swarms, one breathed on: the gap between them is the breath alone.
+    let mut s = swarm();
+    let t = play(&mut s, LOUD, 0.0, 10.0, 60.0, |_| {});
+    let mut calm = swarm();
+    play(&mut calm, LOUD, 0.0, 10.0, 60.0, |_| {});
+    let mean = |s: &Swarm| {
+        (0..SWARM_MAX)
+            .map(|i| s.flies[i].pos[0].hypot(s.flies[i].pos[2]))
+            .sum::<f32>()
+            / SWARM_MAX as f32
+    };
+    let before = mean(&s);
+    let mut trace: Vec<Vec<[f32; 3]>> = vec![];
+    let mut at = None;
+    play_breath(&mut s, LOUD, t, 4.0, 60.0, 0.0, 1.0, 6.5, |s| {
+        trace.push((0..SWARM_MAX).map(|i| s.flies[i].pos).collect());
+        if trace.len() == 210 {
+            at = Some(mean(s));
+        }
+    });
+    let mut k = 0;
+    let mut gap = vec![0.0f32; SWARM_MAX];
+    play(&mut calm, LOUD, t, 4.0, 60.0, |c| {
+        for i in 0..SWARM_MAX {
+            gap[i] = gap[i].max(length(sub(trace[k][i], c.flies[i].pos)));
+        }
+        k += 1;
+    });
+    let pushed: Vec<usize> = (0..SWARM_MAX)
+        .filter(|&i| s.flies[i].crossed == 1)
+        .collect();
+    assert!(pushed.len() > 50, "{}", pushed.len());
+    let scatter = pushed.iter().map(|&i| gap[i]).sum::<f32>() / pushed.len() as f32;
+    assert!(
+        scatter >= 0.3,
+        "they scatter: {scatter} m from where they would have been"
+    );
+    assert!(at.unwrap() <= 1.25 * before, "{before} -> {at:?} at 3.5 s");
+}
+
+#[test]
+fn the_breath_lifts_perched_fireflies_and_sends_out_the_wisps() {
+    let mut s = swarm();
+    with_perches(&mut s);
+    let t = play(&mut s, CALM, 0.0, 25.0, 60.0, |_| {});
+    let perched: Vec<usize> = (0..SWARM_MAX)
+        .filter(|&i| s.mode(i) == Mode::Perched)
+        .collect();
+    assert!(!perched.is_empty());
+    let anchors = s.anchors;
+    let mut first = None;
+    let mut lit_until = 0;
+    let mut frames = 0;
+    play_breath(&mut s, CALM, t, 2.5, 60.0, 0.0, 0.8, 6.5, |s| {
+        frames += 1;
+        if first.is_none() {
+            first = Some(s.wisps.map(|w| w.points[0]));
+        }
+        if s.wisps.iter().any(|w| w.life > 0.0) {
+            lit_until = frames;
+        }
+    });
+    assert!(
+        perched.iter().all(|&i| s.mode(i) != Mode::Perched),
+        "the front lifted them"
+    );
+    // The wisps start at the anchors, travel outward and are gone by WISP_LIFE.
+    let first = first.unwrap();
+    for w in 0..WISPS {
+        assert!(length(sub(first[w], anchors[w])) < 0.05, "{w}");
+    }
+    assert!(
+        (lit_until as f32 / 60.0 - WISP_LIFE).abs() < 0.05,
+        "{lit_until}"
+    );
+    let mut s2 = swarm();
+    play_breath(&mut s2, CALM, 0.0, 0.8, 60.0, 0.0, 0.8, 6.5, |_| {});
+    for w in &s2.wisps {
+        let (head, from) = (w.points[0], s2.anchors[0]);
+        assert!(
+            head[0].hypot(head[2]) > from[0].hypot(from[2]) + 0.4,
+            "outward: {head:?}"
+        );
+    }
+    // A seek clears them; reduced motion holds them.
+    let mut s3 = swarm();
+    play_breath(&mut s3, CALM, 0.0, 0.5, 60.0, 0.0, 0.8, 6.5, |_| {});
+    let held = s3.output;
+    s3.step(true, true, SWARM_MAX);
+    assert_eq!(s3.output[MOTES_AT..], held[MOTES_AT..]);
+    s3.clear_transients();
+    s3.step(false, false, SWARM_MAX);
+    assert_eq!(s3.output[SWARM_LEN - 1], 0.0, "no mote alive");
+}
+
+#[test]
+fn a_breath_inside_a_stall_pushes_nobody() {
+    let mut s = swarm();
+    let t = play(&mut s, CALM, 0.0, 2.0, 60.0, |_| {});
+    let before: Vec<[f32; 3]> = (0..SWARM_MAX).map(|i| s.flies[i].vel).collect();
+    // One 2 s frame: the breath launched and ran its front out inside it.
+    s.set(CALM, 2.0, t + 2.0);
+    s.values[BREATH_RADIUS] = 6.0;
+    s.values[BREATH_AGE] = 1.9;
+    s.values[BREATH_STRENGTH] = 0.9;
+    s.step(true, false, SWARM_MAX);
+    assert!((0..SWARM_MAX).all(|i| s.flies[i].back_left == 0.0));
+    assert!(s.wisps.iter().all(|w| w.life == 0.0));
+    let _ = before;
+}
+
+/// Every firefly the front passes is pushed: ahead of it at launch (radius >= 1.5) and behind
+/// it when it reaches its end means it was crossed, whatever the flight did in between.
+#[test]
+fn the_front_misses_no_firefly_it_passes() {
+    for hz in [30.0, 60.0, 144.0] {
+        let mut s = swarm();
+        let t = play(&mut s, LOUD, 0.0, 8.0, hz, |_| {});
+        let ahead: Vec<bool> = (0..SWARM_MAX)
+            .map(|i| s.flies[i].pos[0].hypot(s.flies[i].pos[2]) >= 1.5 && s.mode(i) == Mode::Flying)
+            .collect();
+        let homes: Vec<[f32; 3]> = (0..SWARM_MAX).map(|i| s.flies[i].home).collect();
+        // The flies when the front first reaches its end (it stops there).
+        let mut arrived: Option<Vec<Fly>> = None;
+        play_breath(&mut s, LOUD, t, 1.8, hz, 0.0, 1.0, 6.5, |s| {
+            if arrived.is_none() && s.values[BREATH_AGE] >= crate::scene_effects::BREATH_TRAVEL {
+                arrived = Some(s.flies.to_vec());
+            }
+        });
+        let arrived = arrived.unwrap();
+        let mut missed = vec![];
+        for i in 0..SWARM_MAX {
+            let f = arrived[i];
+            let behind = f.pos[0].hypot(f.pos[2]) < 6.5;
+            if ahead[i] && f.home == homes[i] && f.mode == Mode::Flying && behind && f.crossed == 0
+            {
+                missed.push(i);
+            }
+        }
+        assert!(missed.is_empty(), "{hz} Hz: {missed:?}");
+    }
+}
+
+#[test]
+fn a_perched_firefly_rides_the_kick_and_the_breath() {
+    let mut s = swarm();
+    let rows = [0.0, 0.6, -2.5, 0.0, -2.5, 0.65, 1.0, 0.0].to_vec();
+    s.perch_input = rows;
+    assert_eq!(s.commit_perches(1), 1);
+    (s.flies[0].mode, s.flies[0].perch) = (Mode::Perched, 0);
+    s.perches[0].taken = true;
+    let rest = |s: &Swarm| s.perch_head(0);
+    s.set(CALM, 1.0 / 60.0, 1.0);
+    let still = rest(&s);
+    // An ordinary pulse 0.3 s old at full strength: the tip moves, the firefly with it.
+    s.values[PULSE_AGE[0]] = 0.3;
+    s.values[PULSE_STRENGTH[0]] = 1.0;
+    s.step(true, false, SWARM_MAX);
+    let p = s.perches[0];
+    let k = kick(p.root, p.tall, p.h, 0.3, 1.0);
+    assert!(length(k) > 0.01, "{k:?}");
+    let want = add(still, k, 1.0);
+    assert!(
+        length(sub(s.pos(0), want)) < 1e-5,
+        "{:?} vs {want:?}",
+        s.pos(0)
+    );
+    // And the breath's push.
+    s.values[PULSE_STRENGTH[0]] = 0.0;
+    s.values[BREATH_END] = 6.0;
+    s.values[BREATH_AGE] = crate::foliage::arrival(2.5, 6.0) + 0.1;
+    s.values[BREATH_STRENGTH] = 0.8;
+    s.values[BREATH_RADIUS] = 2.6;
+    s.flies[0].crossed = 1; // already crossed: watch the perch only
+    s.front_on = true;
+    s.front_age = 0.0;
+    let pushed = push(p.root, p.tall, p.h, 6.0, s.values[BREATH_AGE], 0.8);
+    assert!(length(pushed) > 0.01);
+    assert!(length(sub(s.perch_head(0), add(still, pushed, 1.0))) < 1e-5);
+}
+
+#[test]
+fn a_stall_ends_the_return_steering() {
+    let mut s = swarm();
+    let t = play(&mut s, CALM, 0.0, 2.0, 60.0, |_| {});
+    let t = play_breath(&mut s, CALM, t, 1.0, 60.0, 0.0, 1.0, 6.5, |_| {});
+    let steering = (0..SWARM_MAX)
+        .filter(|&i| s.flies[i].back_left > 0.0)
+        .count();
+    assert!(steering > 50, "{steering}");
+    // A 4 s stall: the 3 s return is over inside it.
+    s.set(CALM, 4.0, t + 4.0);
+    s.step(true, false, SWARM_MAX);
+    assert!((0..SWARM_MAX).all(|i| s.flies[i].back_left == 0.0));
 }

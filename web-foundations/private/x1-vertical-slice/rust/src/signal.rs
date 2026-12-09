@@ -21,7 +21,7 @@ use crate::onset::{
     strike_reference,
 };
 use crate::prescan::{SONG_LEN, Song};
-use crate::scene_effects::{EFFECTS_LEN, SceneEffects};
+use crate::scene_effects::{Accent, EFFECTS_HEAD, EFFECTS_LEN, FLARE, Gesture, SceneEffects};
 use crate::tempo::Tempo;
 use crate::util::{approach, frame, unit};
 
@@ -36,9 +36,10 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
 /// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
 /// 14 are Titania's body light, the pulses, the wind, the cloth and flutter clocks and the
-/// flare (scene_effects.rs, which documents ranges); `forward` (last) is the seconds the shown
-/// song position moved forward this step (0 while it holds or across a jump).
-pub const OUTPUT: [&str; 47] = [
+/// flare (scene_effects.rs, which documents ranges); `forward` is the seconds the shown song
+/// position moved forward this step (0 while it holds or across a jump). After it, the pulses'
+/// ages and strengths, the breath and the reduced-motion warmth (scene_effects.rs).
+pub const OUTPUT: [&str; 61] = [
     "rms",
     "bass",
     "mid",
@@ -86,8 +87,30 @@ pub const OUTPUT: [&str; 47] = [
     "flutterPhase",
     "flare",
     "forward",
+    "pulseAge0",
+    "pulseAge1",
+    "pulseAge2",
+    "pulseAge3",
+    "pulseStrength0",
+    "pulseStrength1",
+    "pulseStrength2",
+    "pulseStrength3",
+    "breathRadius",
+    "breathEnd",
+    "breathAge",
+    "breathStrength",
+    "warmRadius",
+    "warmLevel",
 ];
+/// Live fallback (no timeline): a permitted accent at least this strong, in a storm at least
+/// LIVE_GESTURE_STORM and LIVE_GESTURE_GAP real seconds after the last, is a gesture (Designed,
+/// rare by construction).
+const LIVE_GESTURE_STRENGTH: f32 = 0.7;
+const LIVE_GESTURE_STORM: f32 = 0.4;
+const LIVE_GESTURE_GAP: f64 = 8.0;
 pub const OUTPUT_LEN: usize = OUTPUT.len();
+const FORWARD: usize = slot("forward");
+const _: () = assert!(FORWARD == OUTPUT_LEN - EFFECTS_LEN - 1 + EFFECTS_HEAD);
 
 /// The index of output `name` (a compile error if it is not in OUTPUT): consumers that read
 /// a copy of the output (swarm.rs) address it by name.
@@ -194,6 +217,8 @@ pub struct Signal {
     clock: f64,
     flash_clock: f64,
     bolt_clock: f64,
+    /// Real time of the last live-fallback gesture (kept like the flash clock).
+    gesture_clock: f64,
     tempo: Tempo,
     /// Kept through resets and jumps: Titania must not snap to a new height.
     float: Float,
@@ -254,6 +279,7 @@ impl Signal {
             clock: 0.0,
             flash_clock: f64::NEG_INFINITY,
             bolt_clock: f64::NEG_INFINITY,
+            gesture_clock: f64::NEG_INFINITY,
             tempo: Tempo::new(),
             float: Float::new(),
             song: Song::DEFAULT,
@@ -316,6 +342,7 @@ impl Signal {
         let (song_input, song, ratio) = (self.song_input, self.song, self.ratio);
         let cues = core::mem::take(&mut self.cues);
         let (clock, flash_clock, bolt_clock) = (self.clock, self.flash_clock, self.bolt_clock);
+        let gesture_clock = self.gesture_clock;
         // The presentation delay is the output path's, not the song's: a jump keeps it, so the
         // shown position cannot rewind on the frames after a wrap or seek.
         let (delay, media, lag) = (self.delay, self.media, self.lag);
@@ -331,6 +358,7 @@ impl Signal {
             clock,
             flash_clock,
             bolt_clock,
+            gesture_clock,
             cues,
             delay,
             media,
@@ -450,7 +478,6 @@ impl Signal {
             self.gap_left = GAP_ATTACK;
         }
         let mut flash = 0.0;
-        let mut launch = None; // a permitted accent launches one aura pulse
         // Transient lights age by the real time that passed (a stall must not hold them lit).
         let elapsed = interval as f32;
         self.bolt_age += elapsed;
@@ -469,49 +496,101 @@ impl Signal {
         // The accent: a scanned attack at this position, or the live strike without a timeline.
         // Its light fades with ACCENT_DECAY s and rises in ACCENT_RISE s, at any frame rate.
         self.accent_target *= (-elapsed / ACCENT_DECAY).exp();
-        let accent = if !timeline {
-            (fired == 1.0).then(|| self.level(0, bass))
+        if timeline && fresh {
+            self.cues.seek(t);
+        }
+        // (strength, reserved): a reserved attack sits in the cooldown before a gesture.
+        let mut accent = if !timeline {
+            (fired == 1.0).then(|| (self.level(0, bass), false))
         } else {
-            if fresh {
-                self.cues.seek(t);
-            }
             // The beat clock hears the scanned attacks at their own times.
-            self.cues.take(t).map(|(when, strength)| {
-                self.tempo.onset(when, strength);
-                strength
+            self.cues.take(t).map(|a| {
+                self.tempo.onset(a.time, a.strength);
+                (a.strength, a.reserved)
             })
         };
-        let fired = if accent.is_some() { 1.0 } else { 0.0 };
-        if let Some(strength) = accent {
+        let mut gesture = self.cues.take_gesture(t).map(|(when, strength)| {
+            self.tempo.onset(when, strength);
+            strength
+        });
+        // The cap holds in media time and in real time (across loop wraps and seeks).
+        let permitted = |s: &Self| {
+            flash_allowed((t - s.last_flash) as f32) == 1.0
+                && flash_allowed((s.clock - s.flash_clock) as f32) == 1.0
+        };
+        // Without a timeline a rare, strong accent in a storm is the gesture instead.
+        if let Some((strength, _)) = accent.filter(|_| !timeline)
+            && strength >= LIVE_GESTURE_STRENGTH
+            && self.atmosphere >= LIVE_GESTURE_STORM
+            && self.clock - self.gesture_clock >= LIVE_GESTURE_GAP
+            && permitted(self)
+        {
+            self.gesture_clock = self.clock;
+            gesture = Some(strength);
+            accent = None;
+        }
+        let fired = if accent.is_some() || gesture.is_some() {
+            1.0
+        } else {
+            0.0
+        };
+        // A gesture takes the flash permission (its flare is a bright release); while reduced
+        // it only warms (no light to count). Denied, it does not launch at all.
+        let mut breath = None;
+        // The strength of this frame's permitted release (a gesture or a flash; with reduced
+        // motion the accent it would have been): lightning may ride on it.
+        let mut released: Option<f32> = None;
+        if let Some(strength) = gesture {
             self.onsets += 1;
-            // The cap holds in media time and in real time (across loop wraps and seeks).
-            let allowed = flash_allowed((t - self.last_flash) as f32) == 1.0
-                && flash_allowed((self.clock - self.flash_clock) as f32) == 1.0;
+            if permitted(self) {
+                breath = Some(strength);
+                released = Some(strength);
+                if !reduced {
+                    self.last_flash = t;
+                    self.flash_clock = self.clock;
+                }
+            }
+        }
+        let mut launch = None;
+        if let Some((strength, true)) = accent {
+            // Reserved: a plant kick only (no flash, light, swell or permission).
+            self.onsets += 1;
+            launch = Some(Accent {
+                strength,
+                bright: false,
+            });
+        } else if let Some((strength, false)) = accent {
+            self.onsets += 1;
+            let allowed = permitted(self);
             if allowed {
                 // Reduced motion keeps the accent as a slow swell (below), never a flash.
                 self.accent_target = self.accent_target.max(unit(strength));
+                released = Some(released.map_or(strength, |r| r.max(strength)));
             }
             if !reduced && allowed {
                 flash = 1.0;
-                launch = Some(strength);
+                launch = Some(Accent {
+                    strength,
+                    bright: true,
+                });
                 self.last_flash = t;
                 self.flash_clock = self.clock;
             }
-            // Lightning rides on a strong accent's flash (so it stays inside the flash cap);
-            // with reduced motion it is a slow swell instead of a flash.
-            // A bolt waits for the previous one to fade (the slow swell outlasts the gap).
-            let faded = lightning(self.bolt_age, if reduced { 1.0 } else { 0.0 }) < 0.05;
-            if (flash == 1.0 || reduced && allowed)
-                && strength >= LIGHTNING_STRENGTH
-                && self.tension >= self.song.lightning
-                && t - self.last_bolt >= f64::from(LIGHTNING_GAP)
-                && self.clock - self.bolt_clock >= f64::from(LIGHTNING_GAP)
-                && faded
-            {
-                self.bolt_age = 0.0;
-                self.last_bolt = t;
-                self.bolt_clock = self.clock;
-            }
+        }
+        // Lightning rides on a strong release (a flash or a gesture, so it stays inside the
+        // flash cap); with reduced motion it is a slow swell instead of a flash. A bolt waits
+        // for the previous one to fade (the slow swell outlasts the gap).
+        let faded = lightning(self.bolt_age, if reduced { 1.0 } else { 0.0 }) < 0.05;
+        if let Some(strength) = released
+            && strength >= LIGHTNING_STRENGTH
+            && self.tension >= self.song.lightning
+            && t - self.last_bolt >= f64::from(LIGHTNING_GAP)
+            && self.clock - self.bolt_clock >= f64::from(LIGHTNING_GAP)
+            && faded
+        {
+            self.bolt_age = 0.0;
+            self.last_bolt = t;
+            self.bolt_clock = self.clock;
         }
         self.baseline = onset_baseline(self.baseline, bass, delta);
         self.peak = bass_peak(self.peak, bass, delta);
@@ -565,13 +644,20 @@ impl Signal {
             self.mist += forward * MIST_SPEED * (1.0 + MIST_STORM * f64::from(self.atmosphere));
         }
         let drift = self.mist as f32;
-        let effects = self.effects.step(
+        // Reach (how far a breath travels) follows the song's level at launch; Task 5 replaces it
+        // with the song-scale reach curve.
+        let gesture = breath.map(|strength| Gesture {
+            strength,
+            reach: level,
+        });
+        let effects = self.effects.step_with(
             scene_bass,
             self.mid,
             self.atmosphere,
             delta,
             forward as f32,
             launch,
+            gesture,
             self.swell,
             reduced,
         );
@@ -581,7 +667,8 @@ impl Signal {
             raw[1],
             raw[2],
             raw[3],
-            cloth(self.slow_bass, self.atmosphere),
+            // A breath flicks the cloth with its flare.
+            unit(cloth(self.slow_bass, self.atmosphere) + 0.5 * effects[FLARE]),
             glow,
             fireflies(self.high),
             fog,
@@ -611,8 +698,9 @@ impl Signal {
             self.atmosphere,
         ];
         self.output[..scene.len()].copy_from_slice(&scene);
-        self.output[scene.len()..scene.len() + EFFECTS_LEN].copy_from_slice(&effects);
-        self.output[OUTPUT_LEN - 1] = forward as f32;
+        self.output[scene.len()..FORWARD].copy_from_slice(&effects[..EFFECTS_HEAD]);
+        self.output[FORWARD] = forward as f32;
+        self.output[FORWARD + 1..].copy_from_slice(&effects[EFFECTS_HEAD..]);
         &self.output
     }
 }
@@ -1124,6 +1212,7 @@ mod tests {
     fn cloth_billows_slowly_and_ignores_single_strikes() {
         let mut s = Signal::new();
         let rest = at(&run(&mut s, 0.0, 2.0, 1.0, false, |_| QUIET), "cloth");
+        s.gesture_clock = s.clock; // an ordinary strike, not the live fallback's gesture
         let hit = *s.advance(LOUD, 2.0, DT, 1.0, 0.22, false);
         assert_eq!(at(&hit, "fired"), 1.0);
         let after = run(&mut s, 2.0 + 1.0 / 60.0, 0.3, 1.0, false, |_| QUIET);
@@ -1161,10 +1250,18 @@ mod tests {
                     at(&last, "tension") >= LIGHTNING_TENSION,
                     "{time}: {last:?}"
                 );
-                assert_eq!(at(&last, "flash"), 1.0, "a bolt is one of the flashes");
+                // A bolt rides on a bright release: a flash or a breath leaving (here the live
+                // fallback's gesture).
+                let breath = at(&last, "breathStrength") > 0.0 && at(&last, "breathAge") == 0.0;
+                assert!(
+                    at(&last, "flash") == 1.0 || breath,
+                    "a bolt is one of the releases"
+                );
                 bolts.push(time);
             }
-            if at(&o, "flash") == 1.0 {
+            if at(&o, "flash") == 1.0
+                || at(&o, "breathStrength") > 0.0 && at(&o, "breathAge") == 0.0
+            {
                 flashes.push(time);
             }
             assert!(within(lightning, 0.0, 1.0));
@@ -1445,6 +1542,7 @@ mod tests {
             let mut s = Signal::new();
             run(&mut s, 0.0, 2.0, 1.0, false, |_| [0.3, 0.002, 0.1, 0.1]);
             let base = at(&s.output, "strikeLight");
+            s.gesture_clock = s.clock; // an ordinary strike, not the live fallback's gesture
             let o = *s.advance([0.5, bass, 0.1, 0.1], 2.0, DT, 1.0, 0.22, false);
             assert_eq!((at(&o, "fired"), at(&o, "flash")), (1.0, 1.0), "{bass}");
             let peak = run(&mut s, 2.0 + 1.0 / 60.0, 0.05, 1.0, false, |_| {
@@ -2013,5 +2111,276 @@ mod tests {
             shown.push(s.last_time);
         }
         assert!(shown[3] >= shown[2] && shown[4] >= shown[3], "{shown:?}");
+    }
+
+    fn with_shaped(seconds: f64, intensity: impl Fn(f64) -> f32, attacks: &[(f64, f32)]) -> Signal {
+        let data = crate::cues::tests::shaped(seconds, intensity, attacks);
+        let mut s = Signal::new();
+        s.cues_input(data.len()).unwrap().copy_from_slice(&data);
+        assert!(s.use_cues());
+        s
+    }
+
+    fn breath_leaves(o: &[f32; OUTPUT_LEN]) -> bool {
+        at(o, "breathStrength") > 0.0 && at(o, "breathAge") == 0.0
+    }
+
+    /// Bright releases, counted once per launch: a flash, a breath leaving, or a pulse that
+    /// turns lit when the frame that launched it had no flash (a release of its own). A pulse
+    /// launched with a flash and lit a frame later is that flash's.
+    #[derive(Default)]
+    struct Releases {
+        age: [f32; 4],
+        strength: [f32; 4],
+        counted: [bool; 4],
+        times: Vec<f64>,
+    }
+
+    impl Releases {
+        fn see(&mut self, clock: f64, o: &[f32; OUTPUT_LEN]) {
+            let mut release = at(o, "flash") == 1.0 || breath_leaves(o);
+            for i in 0..4 {
+                let (age, strength) = (
+                    at(o, &format!("pulseAge{i}")),
+                    at(o, &format!("pulseStrength{i}")),
+                );
+                if strength > 0.0 && (self.strength[i] == 0.0 || age < self.age[i]) {
+                    self.counted[i] = at(o, "flash") == 1.0; // a new launch
+                }
+                if at(o, &format!("pulseOpacity{i}")) > 0.0 && !self.counted[i] {
+                    release = true;
+                    self.counted[i] = true;
+                }
+                (self.age[i], self.strength[i]) = (age, strength);
+            }
+            if release {
+                self.times.push(clock);
+            }
+        }
+
+        fn assert_capped(&self, what: &str) {
+            for (k, start) in self.times.iter().enumerate() {
+                let n = self.times[k..]
+                    .iter()
+                    .take_while(|t| **t < start + 1.0 - 1e-9)
+                    .count();
+                assert!(
+                    n <= 3,
+                    "{what}: {n} releases from {start}: {:?}",
+                    self.times
+                );
+            }
+        }
+    }
+
+    /// A loud song with attacks four times a second and a strong one every 9 s (gestures).
+    fn busy_song() -> Signal {
+        let attacks: Vec<(f64, f32)> = (0..240)
+            .map(|k| {
+                let t = 1.0 + k as f64 * 0.25;
+                (
+                    t,
+                    if k % 36 == 20 {
+                        0.95
+                    } else {
+                        0.4 + 0.1 * (k % 3) as f32
+                    },
+                )
+            })
+            .collect();
+        let s = with_shaped(62.0, |_| 0.6, &attacks);
+        assert!(s.cues.gestures().len() >= 5, "{:?}", s.cues.gestures());
+        s
+    }
+
+    #[test]
+    fn bright_releases_respect_one_allowance() {
+        let mut lcg = 7u32;
+        let mut uneven = move || {
+            lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            0.015 + 0.035 * f64::from(lcg >> 8) / f64::from(1u32 << 24)
+        };
+        // (media time of each frame, its delta): normal play, seeks, 2 s loops, uneven frames.
+        let normal: Vec<(f64, f32)> = (0..3600).map(|i| (i as f64 / 60.0, DT)).collect();
+        let seeks: Vec<(f64, f32)> = (0..3600)
+            .map(|i| {
+                let t = i as f64 / 60.0;
+                (if (i / 90) % 2 == 1 { t + 5.3 } else { t }, DT)
+            })
+            .collect();
+        // A 2 s loop around the 15 s gesture.
+        let loops: Vec<(f64, f32)> = (0..3600)
+            .map(|i| (14.0 + (i as f64 / 60.0) % 2.0, DT))
+            .collect();
+        let mut t = 0.0;
+        let ragged: Vec<(f64, f32)> = (0..2000)
+            .map(|_| {
+                let d = uneven();
+                t += d;
+                (t, d as f32)
+            })
+            .collect();
+        for (what, frames) in [
+            ("normal", normal),
+            ("seeks", seeks),
+            ("loops", loops),
+            ("uneven", ragged),
+        ] {
+            let mut s = busy_song();
+            let (mut releases, mut clock, mut breaths) = (Releases::default(), 0.0, 0);
+            for (time, delta) in frames {
+                clock += f64::from(delta);
+                let o = *s.advance([0.0; 4], time, delta, 1.0, 0.22, false);
+                releases.see(clock, &o);
+                breaths += usize::from(breath_leaves(&o));
+                assert!(within(at(&o, "flare"), 0.0, 1.0));
+            }
+            releases.assert_capped(what);
+            // A seek may land where the cap denies a gesture (it is then dropped).
+            assert!(
+                what == "seeks" || breaths >= 1,
+                "{what}: some gesture breathes"
+            );
+        }
+    }
+
+    #[test]
+    fn a_reserved_attack_kicks_without_light_and_the_gesture_breathes() {
+        // The 9.8 s attack is in the cooldown before the 10 s gesture.
+        let mut s = with_shaped(20.0, |_| 0.6, &[(5.0, 0.3), (9.8, 0.5), (10.0, 0.95)]);
+        let quiet = at(
+            &play(&mut s, 9.0, 9.75, 60.0, [0.0; 4]).last().unwrap().1,
+            "auraOpacity",
+        );
+        let out = play(&mut s, 9.75, 12.0, 60.0, [0.0; 4]);
+        let kicked = out
+            .iter()
+            .any(|(_, o)| (0..4).any(|i| at(o, &format!("pulseStrength{i}")) > 0.0));
+        assert!(kicked, "the reserved attack kicks the plants");
+        for (t, o) in &out {
+            assert!(
+                (0..4).all(|i| at(o, &format!("pulseOpacity{i}")) == 0.0),
+                "{t}: never lit"
+            );
+            assert!(
+                at(o, "auraOpacity") <= quiet + 1e-6 || at(o, "flare") > 0.0,
+                "{t}: no lift"
+            );
+            assert_eq!(at(o, "flash"), 0.0, "{t}: no strike flash");
+        }
+        let left: Vec<f64> = out
+            .iter()
+            .filter(|(_, o)| breath_leaves(o))
+            .map(|(t, _)| *t)
+            .collect();
+        assert_eq!(left.len(), 1);
+        assert!((left[0] - 10.0).abs() < 0.02, "{left:?}");
+        // The breath never uses an ordinary slot and an ordinary hit never flares.
+        let mut s = with_shaped(10.0, |_| 0.6, &[(2.0, 0.3), (3.0, 0.4), (4.0, 0.35)]);
+        assert!(s.cues.gestures().is_empty());
+        assert!(
+            play(&mut s, 0.0, 6.0, 60.0, [0.0; 4])
+                .iter()
+                .all(|(_, o)| at(o, "flare") == 0.0)
+        );
+    }
+
+    #[test]
+    fn a_late_ordinary_attack_on_uneven_frames_never_blocks_the_gesture() {
+        let mut lcg = 99u32;
+        for offset in [0.05, 0.2, 0.32, 0.36, 0.43, 0.45, 0.6, 0.9] {
+            let tg = 10.0;
+            let mut s = with_shaped(
+                20.0,
+                |_| 0.6,
+                &[(3.0, 0.3), (4.0, 0.3), (tg - offset, 0.5), (tg, 0.95)],
+            );
+            let mut t = 9.0;
+            let mut breathed = false;
+            while t < 11.0 {
+                lcg = lcg.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let d = 0.015 + 0.035 * f64::from(lcg >> 8) / f64::from(1u32 << 24);
+                // The frame that delivers the ordinary attack lands 20 ms after it.
+                let next = if t < tg - offset && t + d >= tg - offset {
+                    tg - offset + 0.02
+                } else {
+                    t + d
+                };
+                let o = *s.advance([0.0; 4], next, (next - t) as f32, 1.0, 0.22, false);
+                breathed |= breath_leaves(&o);
+                t = next;
+            }
+            assert!(breathed, "attack {offset} s before the gesture blocked it");
+        }
+    }
+
+    #[test]
+    fn a_seek_that_leaves_no_permission_drops_the_gesture() {
+        let mut s = with_shaped(20.0, |_| 0.6, &[(3.0, 0.3), (5.0, 0.5), (10.0, 0.95)]);
+        let out = play(&mut s, 4.5, 5.05, 60.0, [0.0; 4]);
+        assert!(out.iter().any(|(_, o)| at(o, "flash") == 1.0));
+        // Straight to just before the gesture: 0.1 real seconds after the flash.
+        let mut breathed = false;
+        for (t, o) in play(&mut s, 9.95, 12.0, 60.0, [0.0; 4]) {
+            breathed |= breath_leaves(&o) || at(&o, "breathStrength") > 0.0;
+            let _ = t;
+        }
+        assert!(!breathed, "denied, it never launches or replays");
+    }
+
+    #[test]
+    fn live_fallback_is_rare() {
+        // A storm with strong strikes twice a second: gestures at most every 8 s, and only once
+        // the storm has built.
+        let mut s = Signal::new();
+        let mut left = vec![];
+        for i in 0..60 * 60 {
+            let time = i as f64 / 60.0;
+            let before = s.atmosphere;
+            let o = *s.advance(storm(time), time, DT, 1.5, 0.22, false);
+            if breath_leaves(&o) {
+                assert!(before >= LIVE_GESTURE_STORM, "{time}: {before}");
+                left.push(time);
+            }
+        }
+        assert!(!left.is_empty() && left.len() <= 8, "{left:?}");
+        assert!(
+            left.windows(2)
+                .all(|w| w[1] - w[0] >= LIVE_GESTURE_GAP - 1e-6),
+            "{left:?}"
+        );
+        // Calm strikes never are.
+        let mut s = Signal::new();
+        for i in 0..60 * 30 {
+            let time = i as f64 / 60.0;
+            let o = *s.advance(click(2.0, 0.1, time), time, DT, 0.2, 0.22, false);
+            assert!(
+                !breath_leaves(&o) && at(&o, "breathStrength") == 0.0,
+                "{time}"
+            );
+        }
+    }
+
+    #[test]
+    fn reduced_motion_turns_a_gesture_into_warmth_and_a_jump_clears_both() {
+        let mut s = with_shaped(30.0, |_| 0.6, &[(3.0, 0.3), (10.0, 0.95), (20.0, 0.95)]);
+        let mut warm = 0.0f32;
+        for i in 0..(4 * 60) {
+            let t = 9.0 + i as f64 / 60.0;
+            let o = *s.advance([0.0; 4], t, DT, 1.0, 0.22, true);
+            assert_eq!((at(&o, "breathStrength"), at(&o, "flare")), (0.0, 0.0));
+            warm = warm.max(at(&o, "warmLevel"));
+        }
+        assert!(warm > 0.5);
+        let o = *s.advance([0.0; 4], 19.99, DT, 1.0, 0.22, false); // a jump
+        assert_eq!((at(&o, "warmLevel"), at(&o, "breathStrength")), (0.0, 0.0));
+        let out = play(&mut s, 20.0, 21.0, 60.0, [0.0; 4]);
+        assert!(out.iter().any(|(_, o)| breath_leaves(o)));
+        let o = *s.advance([0.0; 4], 5.0, DT, 1.0, 0.22, false);
+        assert_eq!(
+            (at(&o, "breathStrength"), at(&o, "flare")),
+            (0.0, 0.0),
+            "a jump puts it out"
+        );
     }
 }

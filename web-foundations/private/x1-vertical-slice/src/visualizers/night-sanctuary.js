@@ -173,7 +173,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       cloth.uCloth.value = values.cloth;
       cloth.uReduced.value = reducedMotion ? 1 : 0;
       cloth.uAura.value = values.auraOpacity; // her body light (cloth.js)
-      cloth.uFlare.value = values.flare;
+      // No flare while reduced, even from values held by a pause from before the switch.
+      cloth.uFlare.value = reducedMotion ? 0 : values.flare;
       const warm = fogScale > 1; // the loading reveal: link the effects' programs before playback
       aura.update({ values, reducedMotion, warm });
       foliage.update({ values, reducedMotion });

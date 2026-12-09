@@ -501,7 +501,7 @@ test('click track fires onsets and flashes at most 3 per second @gpu', async ({ 
   // keep the user-approved minimum of 55, including with the real models.
   expect(onsets).toBeGreaterThanOrEqual(55);
   expect(flashTimes.length).toBeGreaterThan(0);
-  // flashTimes keeps the last 32 flashes: any 4 of them must span more than 1 s.
+  // flashTimes keeps the last 32 bright releases (flashes and breath launches): any 4 span more than 1 s.
   for (let i = 3; i < flashTimes.length; i++) expect(flashTimes[i] - flashTimes[i - 3]).toBeGreaterThan(1);
 });
 
@@ -522,7 +522,7 @@ test('lightning at the storm peak respects the 3-per-second cap', async ({ page 
   await expect.poll(async () => (await diagnostic(page)).state, { timeout: 60000 }).toBe('ended');
   const { lightningTimes, flashTimes } = await diagnostic(page);
   expect(lightningTimes.length).toBeGreaterThan(0);
-  // Every bolt is one of the flashes, at least 3 s apart, and flashes stay within 3 per second.
+  // Every bolt is one of the releases (a flash or a breath launch), at least 3 s apart, and releases stay within 3 per second.
   // Both logs keep the last 32 entries: check the bolts the flash log still covers.
   for (const bolt of lightningTimes.filter((t) => t >= flashTimes[0])) expect(flashTimes).toContain(bolt);
   for (let i = 1; i < lightningTimes.length; i++) expect(lightningTimes[i] - lightningTimes[i - 1]).toBeGreaterThanOrEqual(3 - 1e-6); // LIGHTNING_GAP
@@ -599,6 +599,14 @@ test("Titania's program compiles with the body light, and no shell surrounds her
 test('the foliage bends on the GPU exactly as Rust computes, and holds while paused @gpu', async ({ page }) => {
   test.setTimeout(120000);
   const kernel = (await WebAssembly.instantiate(await readFile(resolve('public/wasm/visualizer_kernel.wasm')))).instance.exports;
+  // rust/src/foliage.rs bend + push + the four kicks, from the uniforms the probe drew with.
+  const rust = (probe, plant) => [0, 1, 2].map((axis) => {
+    const [x, z] = plant.root;
+    let v = kernel.foliage_bend(axis, x, z, plant.tall, plant.h, probe.windPhase, probe.windStrength, probe.flutterPhase)
+      + kernel.foliage_push(axis, x, z, plant.tall, plant.h, probe.breath[1], probe.breath[2], probe.breath[3]);
+    for (let i = 0; i < 4; i++) v += kernel.foliage_kick(axis, x, z, plant.tall, plant.h, probe.pulseAge[i], probe.pulseStrength[i]);
+    return v;
+  });
   const { TALLEST } = await import('../../src/visualizers/night/foliage.js');
   await ready(page, '&camera=fixed', { models: false });
   await expect.poll(async () => (await diagnostic(page)).modelState, { timeout: 90000 }).toBe('ready');
@@ -611,8 +619,7 @@ test('the foliage bends on the GPU exactly as Rust computes, and holds while pau
     expect(probe.tallest).toBeLessThanOrEqual(TALLEST);
     for (const plant of probe.plants) {
       expect(plant.written).toBe(1);
-      const bend = [0, 1, 2].map((axis) => kernel.foliage_bend(axis, plant.root[0], plant.root[1], plant.tall, plant.h,
-        probe.windPhase, probe.windStrength, probe.flutterPhase));
+      const bend = rust(probe, plant);
       for (let axis = 0; axis < 3; axis++) expect(Math.abs(plant.gpu[axis] - plant.rest[axis] - bend[axis])).toBeLessThan(0.001);
       bends.at(-1).push(bend);
     }
@@ -637,6 +644,23 @@ test('the foliage bends on the GPU exactly as Rust computes, and holds while pau
   const held = await plants(page);
   await page.waitForTimeout(1000);
   expect(changed(held, await plants(page))).toBe(0);
+  // A breath and four pulses set for one readback (paused, so the wind holds): the GPU still
+  // matches Rust, and they move the plants nearest the rock beyond the wind alone.
+  const still = await page.evaluate(() => window.orreryFoliageProbe());
+  let moved = 0;
+  for (const [age, strength] of [[0.4, 0.8], [0.9, 1], [1.6, 0.6], [2.4, 0.9]]) {
+    const motion = { breath: [0, 6.5, age, strength], pulseAge: [0.15, 0.3, 0.5, 0.8], pulseStrength: [0.9, 0.6, 0.7, 0.5] };
+    const probe = await page.evaluate((m) => window.orreryFoliageProbe(m), motion);
+    expect(probe.breath).toEqual(motion.breath);
+    probe.plants.forEach((plant, i) => {
+      const want = rust(probe, plant);
+      for (let axis = 0; axis < 3; axis++) expect(Math.abs(plant.gpu[axis] - plant.rest[axis] - want[axis])).toBeLessThan(0.001);
+      moved = Math.max(moved, Math.hypot(plant.gpu[0] - still.plants[i].gpu[0], plant.gpu[2] - still.plants[i].gpu[2]));
+    });
+  }
+  expect(moved).toBeGreaterThan(0.002);
+  // The probe put the scene's uniforms back.
+  expect((await page.evaluate(() => window.orreryFoliageProbe())).breath).toEqual(still.breath);
 });
 
 test('silence after sound settles the forest @gpu', async ({ page }) => {

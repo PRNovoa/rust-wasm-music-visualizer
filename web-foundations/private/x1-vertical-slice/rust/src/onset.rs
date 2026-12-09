@@ -89,10 +89,13 @@ pub extern "C" fn onset(
     if fires { 1.0 } else { 0.0 }
 }
 
-/// Photosensitivity limit: at most three flashes per second. Returns 0.0 or 1.0.
+/// Photosensitivity limit: seconds between bright releases, so at most three per second.
+pub const FLASH_COOLDOWN: f32 = 1.0 / 3.0;
+
+/// The photosensitivity limit as a test: 1.0 once FLASH_COOLDOWN has passed, else 0.0.
 #[unsafe(no_mangle)]
 pub extern "C" fn flash_allowed(since_last_flash_seconds: f32) -> f32 {
-    if elapsed(since_last_flash_seconds) >= 1.0 / 3.0 {
+    if elapsed(since_last_flash_seconds) >= FLASH_COOLDOWN {
         1.0
     } else {
         0.0

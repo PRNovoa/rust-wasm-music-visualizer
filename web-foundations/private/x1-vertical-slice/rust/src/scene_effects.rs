@@ -22,9 +22,35 @@ pub const RADIUS: usize = 3;
 pub const OPACITY: usize = RADIUS + PULSES;
 pub const CLOTH_PHASE: usize = OPACITY + PULSES;
 pub const FLUTTER_PHASE: usize = CLOTH_PHASE + 1;
-/// 0..1: the selected-gesture flare of the body light; 0 until the breath (Task 12f, 4).
+/// 0..1: the selected-gesture flare of the body light (the breath's first 0.3 s).
 pub const FLARE: usize = FLUTTER_PHASE + 1;
-pub const EFFECTS_LEN: usize = FLARE + 1;
+/// The slots before Signal's `forward`; the rest follow it (Task 12f, 4): pulseAge0..3,
+/// pulseStrength0..3, breathRadius, breathEnd, breathAge, breathStrength, warmRadius,
+/// warmLevel.
+pub const EFFECTS_HEAD: usize = FLARE + 1;
+pub const PULSE_AGE: usize = EFFECTS_HEAD;
+pub const PULSE_STRENGTH: usize = PULSE_AGE + PULSES;
+pub const BREATH_RADIUS: usize = PULSE_STRENGTH + PULSES;
+pub const BREATH_END: usize = BREATH_RADIUS + 1;
+pub const BREATH_AGE: usize = BREATH_END + 1;
+pub const BREATH_STRENGTH: usize = BREATH_AGE + 1;
+pub const WARM_RADIUS: usize = BREATH_STRENGTH + 1;
+pub const WARM_LEVEL: usize = WARM_RADIUS + 1;
+pub const EFFECTS_LEN: usize = WARM_LEVEL + 1;
+/// The breath (One Breath, Task 12f): one slot. Its front leaves at RIPPLE_START and eases out
+/// to `end` in BREATH_TRAVEL s; its strength fades to 0 over the last second of BREATH_LIFE.
+/// The end is REACH_MIN..REACH_MAX m by the song's reach at launch (Designed).
+pub const BREATH_TRAVEL: f32 = 1.6;
+pub const BREATH_LIFE: f32 = 3.0;
+pub const REACH_MIN: f32 = 3.0;
+pub const REACH_MAX: f32 = 6.5;
+/// The body light's flare decays in this many seconds after a breath leaves.
+pub const FLARE_DECAY: f32 = 0.3;
+/// Reduced motion: a gesture warms instead (no travelling line, no flare). The warmth spreads
+/// to the same end in WARM_TRAVEL s, rises in WARM_RISE s and is gone by WARM_LIFE s.
+pub const WARM_TRAVEL: f32 = 4.8;
+pub const WARM_RISE: f32 = 1.0;
+pub const WARM_LIFE: f32 = 6.0;
 /// Seconds a pulse travels and fades (Designed).
 pub const PULSE_LIFE: f32 = 1.1;
 /// Seconds a pulse takes to reach full brightness: a prompt rise, not a blink (Designed).
@@ -70,6 +96,8 @@ struct Pulse {
     /// Seconds since launch; strength 0 means the slot is free.
     age: f32,
     strength: f32,
+    /// False for a reserved attack (cues.rs): it kicks the plants but never lights.
+    bright: bool,
 }
 
 impl Pulse {
@@ -80,15 +108,63 @@ impl Pulse {
     }
 
     fn opacity(&self) -> f32 {
+        if !self.bright {
+            return 0.0;
+        }
         let p = (self.age / PULSE_LIFE).clamp(0.0, 1.0);
         let rise = (self.age / PULSE_RISE).clamp(0.0, 1.0);
         PULSE_OPACITY * self.strength * rise * (1.0 - p).powf(1.5)
     }
 }
 
+fn ease_out(p: f32) -> f32 {
+    let p = p.clamp(0.0, 1.0);
+    1.0 - (1.0 - p) * (1.0 - p)
+}
+
+fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The breath or the reduced-motion warmth: seconds since launch, strength (0 = free) and the
+/// end radius captured at launch (F12).
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+struct Front {
+    age: f32,
+    strength: f32,
+    end: f32,
+}
+
+/// The breath's front at `age` s: RIPPLE_START eased out to `end` over BREATH_TRAVEL.
+pub fn breath_radius(age: f32, end: f32) -> f32 {
+    RIPPLE_START + (end - RIPPLE_START) * ease_out(age / BREATH_TRAVEL)
+}
+
+/// The breath's strength at `age`: the launch strength, reaching 0 continuously at BREATH_LIFE.
+pub fn breath_strength(age: f32, strength: f32) -> f32 {
+    strength * (1.0 - smoothstep(BREATH_LIFE - 1.0, BREATH_LIFE, age))
+}
+
+/// A gesture this frame: its strength and the song's reach (0..1) at launch.
+#[derive(Clone, Copy, Debug)]
+pub struct Gesture {
+    pub strength: f32,
+    pub reach: f32,
+}
+
+/// An ordinary accent this frame: `bright` false for a reserved one (mechanical only).
+#[derive(Clone, Copy, Debug)]
+pub struct Accent {
+    pub strength: f32,
+    pub bright: bool,
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct SceneEffects {
     pulses: [Pulse; PULSES],
+    breath: Front,
+    warmth: Front,
     charge: f32,
     wind: f32,
     phase: f32,
@@ -101,18 +177,16 @@ impl SceneEffects {
         Self::default()
     }
 
-    /// A jump (seek, loop wrap, reset, new track) puts the pulses out; the light and the wind
-    /// settle on their own so nothing snaps.
+    /// A jump (seek, loop wrap, reset, new track) puts the pulses, the breath and the warmth
+    /// out; the light and the wind settle on their own so nothing snaps.
     pub fn clear_pulses(&mut self) {
         self.pulses = [Pulse::default(); PULSES];
+        self.breath = Front::default();
+        self.warmth = Front::default();
     }
 
-    /// One frame. `bass` and `voice` are the scene's bass level and mid envelope (0..1),
-    /// `atmosphere` the slow storm, `delta` the frame interval (followers cap it), `forward`
-    /// the seconds the shown song position moved forward (0 while it holds, as when the audio
-    /// buffers, or across a jump; a stall that moves it ages the pulses fully, so none is
-    /// replayed late), `launch` the strength of an accent Signal permitted this frame, `swell`
-    /// the reduced-motion swell. Reduced motion launches no pulse and holds the wind.
+    /// `step_with` without a gesture; `launch` a bright accent (the tests' shorthand).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -125,20 +199,80 @@ impl SceneEffects {
         swell: f32,
         reduced: bool,
     ) -> [f32; EFFECTS_LEN] {
+        let accent = launch.map(|strength| Accent {
+            strength,
+            bright: true,
+        });
+        self.step_with(
+            bass, voice, atmosphere, delta, forward, accent, None, swell, reduced,
+        )
+    }
+
+    /// One frame. `bass` and `voice` are the scene's bass level and mid envelope (0..1),
+    /// `atmosphere` the slow storm, `delta` the frame interval (followers cap it), `forward`
+    /// the seconds the shown song position moved forward (0 while it holds, as when the audio
+    /// buffers, or across a jump; a stall that moves it ages the pulses fully, so none is
+    /// replayed late), `launch` an accent Signal took this frame (bright only if permitted),
+    /// `gesture` a permitted gesture, `swell` the reduced-motion swell.
+    ///
+    /// Reduced motion holds the pulses, the breath and the wind where they are (no ageing, no
+    /// launch) and turns a gesture into the slow warmth instead of a breath.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with(
+        &mut self,
+        bass: f32,
+        voice: f32,
+        atmosphere: f32,
+        delta: f32,
+        forward: f32,
+        launch: Option<Accent>,
+        gesture: Option<Gesture>,
+        swell: f32,
+        reduced: bool,
+    ) -> [f32; EFFECTS_LEN] {
         let forward = if forward.is_finite() {
             forward.max(0.0)
         } else {
             0.0
         };
-        for p in self.pulses.iter_mut().filter(|p| p.strength > 0.0) {
-            p.age += forward;
-            if p.age >= PULSE_LIFE {
-                *p = Pulse::default();
+        // The warmth is reduced motion's own light: it ages either way.
+        if self.warmth.strength > 0.0 {
+            self.warmth.age += forward;
+            if self.warmth.age >= WARM_LIFE {
+                self.warmth = Front::default();
             }
         }
-        if reduced {
-            self.clear_pulses();
-        } else if let Some(strength) = launch {
+        if !reduced {
+            for p in self.pulses.iter_mut().filter(|p| p.strength > 0.0) {
+                p.age += forward;
+                if p.age >= PULSE_LIFE {
+                    *p = Pulse::default();
+                }
+            }
+            if self.breath.strength > 0.0 {
+                self.breath.age += forward;
+                if self.breath.age >= BREATH_LIFE {
+                    self.breath = Front::default();
+                }
+            }
+        }
+        if let Some(g) = gesture {
+            let strength = unit(g.strength);
+            if strength > 0.0 {
+                let end = REACH_MIN + (REACH_MAX - REACH_MIN) * unit(g.reach);
+                let front = Front {
+                    age: 0.0,
+                    strength,
+                    end,
+                };
+                if reduced {
+                    self.warmth = front;
+                } else {
+                    self.breath = front;
+                }
+            }
+        }
+        if let Some(Accent { strength, bright }) = launch.filter(|_| !reduced) {
             let strength = unit(strength);
             if strength > 0.0 {
                 // The first free slot, or the oldest.
@@ -151,7 +285,11 @@ impl SceneEffects {
                             .max_by(|&a, &b| pulses[a].age.total_cmp(&pulses[b].age))
                             .unwrap_or(0)
                     });
-                self.pulses[slot] = Pulse { age: 0.0, strength };
+                self.pulses[slot] = Pulse {
+                    age: 0.0,
+                    strength,
+                    bright,
+                };
             }
         }
         let target = unit(bass).max(CHARGE_VOICE * unit(voice));
@@ -204,7 +342,30 @@ impl SceneEffects {
         }
         out[CLOTH_PHASE] = self.cloth_phase;
         out[FLUTTER_PHASE] = self.flutter_phase;
-        out[FLARE] = 0.0;
+        for (i, p) in self.pulses.iter().enumerate() {
+            out[PULSE_AGE + i] = p.age;
+            out[PULSE_STRENGTH + i] = p.strength;
+        }
+        let b = self.breath;
+        if b.strength > 0.0 {
+            let strength = breath_strength(b.age, b.strength);
+            out[BREATH_RADIUS] = breath_radius(b.age, b.end);
+            out[BREATH_END] = b.end;
+            out[BREATH_AGE] = b.age;
+            out[BREATH_STRENGTH] = strength;
+            // No flare while reduced: a held breath never lights.
+            if !reduced {
+                out[FLARE] = strength * (-b.age / FLARE_DECAY).exp();
+            }
+        }
+        let w = self.warmth;
+        if w.strength > 0.0 {
+            out[WARM_RADIUS] =
+                RIPPLE_START + (w.end - RIPPLE_START) * ease_out(w.age / WARM_TRAVEL);
+            out[WARM_LEVEL] = w.strength
+                * smoothstep(0.0, WARM_RISE, w.age)
+                * (1.0 - smoothstep(WARM_TRAVEL, WARM_LIFE, w.age));
+        }
         out
     }
 }
@@ -399,13 +560,22 @@ mod tests {
     #[test]
     fn reduced_motion_launches_nothing_holds_the_wind_and_swells_slowly() {
         let mut fx = SceneEffects::new();
-        run(&mut fx, 2.0, 60.0, 0.8, &[(0.2, 1.0)], false);
+        run(&mut fx, 2.0, 60.0, 0.8, &[(1.6, 1.0)], false);
         let (before, wind) = (fx.phase, fx.wind);
         assert!(wind > 0.3);
+        let pulse = fx.pulses;
+        assert_eq!(pulse.iter().filter(|p| p.strength > 0.0).count(), 1);
         let out = run(&mut fx, 2.0, 60.0, 0.8, &[(0.1, 1.0)], true);
+        // The pulse in flight is held where it was (a frozen snapshot); none launches.
         assert!(
-            out.iter().all(|o| active(o) == 0),
-            "reduced clears and launches none"
+            out.iter().all(|o| active(o) == 1),
+            "reduced holds the one pulse and launches none"
+        );
+        assert!(
+            fx.pulses
+                .iter()
+                .zip(pulse)
+                .all(|(a, b)| a.age == b.age && a.strength == b.strength)
         );
         assert!(out.iter().all(|o| o[WIND_PHASE] == before), "phase held");
         assert!(
@@ -542,7 +712,15 @@ mod tests {
         for a in HOSTILE {
             for b in HOSTILE {
                 for reduced in [false, true] {
-                    let o = fx.step(a, b, a, b, a, Some(b), a, reduced);
+                    let accent = Some(Accent {
+                        strength: b,
+                        bright: a > 0.5,
+                    });
+                    let gesture = Some(Gesture {
+                        strength: a,
+                        reach: b,
+                    });
+                    let o = fx.step_with(a, b, a, b, a, accent, gesture, a, reduced);
                     assert!(within(o[AURA], 0.0, AURA_OPACITY), "{o:?}");
                     assert!(
                         within(o[WIND_PHASE], 0.0, TAU) && within(o[WIND_STRENGTH], 0.0, 1.0),
@@ -556,9 +734,159 @@ mod tests {
                         within(o[CLOTH_PHASE], 0.0, TAU) && within(o[FLUTTER_PHASE], 0.0, TAU),
                         "{o:?}"
                     );
-                    assert_eq!(o[FLARE], 0.0, "no flare before Task 4's breath");
+                    assert!(within(o[FLARE], 0.0, 1.0), "{o:?}");
+                    for k in PULSE_AGE..EFFECTS_LEN {
+                        assert!(o[k].is_finite() && o[k] >= 0.0, "{k}: {o:?}");
+                    }
                 }
             }
         }
+    }
+
+    /// One gesture at `at` s of strength 0.8 and reach `reach`; every frame's output.
+    fn breathe(
+        fx: &mut SceneEffects,
+        seconds: f32,
+        hz: f32,
+        at: f32,
+        reach: f32,
+        reduced: bool,
+    ) -> Vec<[f32; EFFECTS_LEN]> {
+        let dt = 1.0 / hz;
+        (0..(seconds * hz).round() as usize)
+            .map(|i| {
+                let gesture = (i == (at * hz).round() as usize).then_some(Gesture {
+                    strength: 0.8,
+                    reach,
+                });
+                fx.step_with(0.0, 0.0, 0.0, dt, dt, None, gesture, 0.0, reduced)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn breath_front_is_one_trajectory_with_a_smooth_end() {
+        for reach in [0.0, 0.5, 1.0] {
+            let out = breathe(&mut SceneEffects::new(), 4.0, 60.0, 0.5, reach, false);
+            let end = REACH_MIN + (REACH_MAX - REACH_MIN) * reach;
+            let lit: Vec<&[f32; EFFECTS_LEN]> =
+                out.iter().filter(|o| o[BREATH_END] > 0.0).collect();
+            assert!(
+                lit.iter().all(|o| o[BREATH_END] == end),
+                "captured at launch"
+            );
+            for o in &lit {
+                let age = o[BREATH_AGE];
+                assert!((o[BREATH_RADIUS] - breath_radius(age, end)).abs() < 1e-6);
+                assert!((o[BREATH_STRENGTH] - breath_strength(age, 0.8)).abs() < 1e-6);
+            }
+            // Outward only, reaching `end` by BREATH_TRAVEL and staying there.
+            assert!(
+                lit.windows(2)
+                    .all(|w| w[1][BREATH_RADIUS] >= w[0][BREATH_RADIUS])
+            );
+            let at_travel = lit.iter().find(|o| o[BREATH_AGE] >= BREATH_TRAVEL).unwrap();
+            assert!((at_travel[BREATH_RADIUS] - end).abs() < 1e-4);
+            // Its strength reaches 0 continuously: the last lit frame is nearly 0 and the step
+            // between frames is small throughout.
+            assert!(lit.last().unwrap()[BREATH_STRENGTH] < 0.002);
+            assert!(
+                lit.windows(2)
+                    .all(|w| (w[1][BREATH_STRENGTH] - w[0][BREATH_STRENGTH]).abs() < 0.03)
+            );
+            assert!((lit.len() as f32 / 60.0 - BREATH_LIFE).abs() < 0.03);
+            // The flare: the first frame is the brightest, gone within a second.
+            assert!(lit[0][FLARE] > 0.7 && lit[60][FLARE] < 0.05);
+        }
+        // A jump clears it (and the warmth).
+        let mut fx = SceneEffects::new();
+        breathe(&mut fx, 1.0, 60.0, 0.5, 1.0, false);
+        breathe(&mut fx, 0.2, 60.0, 0.1, 1.0, true);
+        fx.clear_pulses();
+        let o = fx.step_with(0.0, 0.0, 0.0, DT, DT, None, None, 0.0, false);
+        assert!(o[BREATH_STRENGTH] == 0.0 && o[WARM_LEVEL] == 0.0 && o[FLARE] == 0.0);
+        assert_eq!((fx.breath, fx.warmth), (Front::default(), Front::default()));
+    }
+
+    #[test]
+    fn the_gesture_uses_no_ordinary_pulse_slot() {
+        let out = breathe(&mut SceneEffects::new(), 3.5, 60.0, 0.5, 1.0, false);
+        assert!(out.iter().all(|o| active(o) == 0));
+        assert!(
+            out.iter()
+                .all(|o| (0..PULSES).all(|i| o[PULSE_STRENGTH + i] == 0.0))
+        );
+    }
+
+    #[test]
+    fn ordinary_hits_never_flare_and_reserved_ones_never_light() {
+        let out = run(
+            &mut SceneEffects::new(),
+            2.0,
+            60.0,
+            0.5,
+            &[(0.1, 1.0), (0.6, 0.9)],
+            false,
+        );
+        assert!(out.iter().all(|o| o[FLARE] == 0.0));
+        let mut fx = SceneEffects::new();
+        let quiet = fx.step_with(0.0, 0.0, 0.0, DT, DT, None, None, 0.0, false)[AURA];
+        let reserved = Some(Accent {
+            strength: 0.9,
+            bright: false,
+        });
+        let mut o = fx.step_with(0.0, 0.0, 0.0, DT, DT, reserved, None, 0.0, false);
+        let mut strength = 0.0f32;
+        for _ in 0..80 {
+            assert!(
+                (0..PULSES).all(|i| o[OPACITY + i] == 0.0),
+                "dark its whole life"
+            );
+            assert!(o[AURA] <= quiet + 1e-6, "no body light lift");
+            strength = strength.max(o[PULSE_STRENGTH]);
+            o = fx.step_with(0.0, 0.0, 0.0, DT, DT, None, None, 0.0, false);
+        }
+        assert_eq!(strength, 0.9, "it still kicks");
+        assert_eq!(o[PULSE_STRENGTH], 0.0, "and ends");
+    }
+
+    #[test]
+    fn reduced_warmth_is_separate_and_slow() {
+        let mut fx = SceneEffects::new();
+        // A breath in flight, then reduced motion and a gesture.
+        breathe(&mut fx, 0.8, 60.0, 0.1, 0.5, false);
+        let held = fx.breath;
+        assert!(held.strength > 0.0);
+        let out = breathe(&mut fx, 7.0, 60.0, 0.5, 1.0, true);
+        assert_eq!(fx.breath, held, "the held breath snapshot never changes");
+        assert!(out.iter().all(|o| o[FLARE] == 0.0), "no flare");
+        let warm: Vec<&[f32; EFFECTS_LEN]> = out.iter().filter(|o| o[WARM_RADIUS] > 0.0).collect();
+        let end = REACH_MAX;
+        // It spreads slowly (WARM_TRAVEL), stays lit until it reaches the end, then goes out.
+        for o in &warm {
+            if o[WARM_RADIUS] < end - 1e-3 {
+                assert!(
+                    o[WARM_LEVEL] > 0.0 || o[WARM_RADIUS] == RIPPLE_START,
+                    "{o:?}"
+                );
+            }
+        }
+        assert!(
+            warm.windows(2)
+                .all(|w| w[1][WARM_RADIUS] - w[0][WARM_RADIUS] < 0.04),
+            "slow"
+        );
+        let rise = warm
+            .iter()
+            .position(|o| o[WARM_LEVEL] >= 0.8 - 1e-5)
+            .unwrap();
+        assert!((rise as f32 / 60.0 - WARM_RISE).abs() < 0.05, "{rise}");
+        assert!((warm.len() as f32 / 60.0 - WARM_LIFE).abs() < 0.05);
+        assert_eq!(out.last().unwrap()[WARM_LEVEL], 0.0);
+        // Turned off mid-warmth: the held breath continues, no new breath starts.
+        let mut fx = SceneEffects::new();
+        breathe(&mut fx, 2.0, 60.0, 0.1, 1.0, true);
+        let o = fx.step_with(0.0, 0.0, 0.0, DT, DT, None, None, 0.0, false);
+        assert!(o[WARM_LEVEL] > 0.0 && o[BREATH_STRENGTH] == 0.0 && o[FLARE] == 0.0);
     }
 }
