@@ -2,8 +2,8 @@
 // cuándo se dispara. Todo se crea una sola vez: 2 rayos (uno por cañón) y un pool de trazadoras instanciadas.
 //
 // createWeapons({ THREE, scene }) →
-//   { fireLaser(guns, target, flash), spawnTracers(count, guns, target), update(delta, reducedMotion),
-//     beams, activeTracers, tracerPosition(i), dispose() }
+//   { fireLaser(guns, target, flash), spawnTracers(count, guns, target), impact(point, flash),
+//     update(delta, reducedMotion), beams, spark, activeTracers, tracerPosition(i), dispose() }
 
 /** Cupo de trazadoras vivas a la vez (Designed): a 10/s y ~0,2 s de vuelo sobran. */
 export const TRACER_POOL = 64;
@@ -17,6 +17,9 @@ const BEAM_STYLE = {
 };
 /** Velocidad de las trazadoras en unidades/s (Designed): lentas con movimiento reducido. */
 const TRACER_SPEED = { normal: 30, reduced: 10 };
+/** Destello de impacto en la parte golpeada (decisión 22): 0,2 s; radio con destello / sin él / reducido. */
+const SPARK_LIFE = 0.2;
+const SPARK_RADIUS = { flash: 0.35, plain: 0.18, reduced: 0.12 };
 
 export function createWeapons({ THREE, scene }) {
   const root = new THREE.Group();
@@ -37,6 +40,15 @@ export function createWeapons({ THREE, scene }) {
     return beam;
   });
   const beamState = beams.map(() => ({ life: 0, flash: false }));
+
+  // Destello de impacto: una esfera aditiva que se reutiliza en cada golpe.
+  const spark = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), glow('#fff3c4'));
+  spark.name = 'impact-spark';
+  spark.visible = false;
+  spark.frustumCulled = false;
+  root.add(spark);
+  let sparkLife = 0;
+  let sparkFlash = false;
 
   // Trazadoras: cajas finas a lo largo de +Z; las inactivas quedan con escala 0.
   const tracers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.025, 0.025, 0.5), glow('#ff6ad5'), TRACER_POOL);
@@ -64,6 +76,7 @@ export function createWeapons({ THREE, scene }) {
 
   return {
     beams,
+    spark,
     get activeTracers() { return flights.filter((f) => f.alive).length; },
     tracerPosition(i) { tracers.getMatrixAt(i, matrix); return position.setFromMatrixPosition(matrix); },
     /** Un rayo desde cada cañón hasta el blanco. */
@@ -86,9 +99,24 @@ export function createWeapons({ THREE, scene }) {
         free.travelled = 0;
       }
     },
+    /** Destello en el punto golpeado. flash: el disparo lleva destello (firing.js limita a 3/s). */
+    impact(point, flash) {
+      if (disposed) return;
+      spark.position.copy(point);
+      sparkLife = SPARK_LIFE;
+      sparkFlash = Boolean(flash);
+    },
     update(delta, reducedMotion) {
       if (disposed) return;
       const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
+      spark.visible = sparkLife > 0;
+      if (spark.visible) {
+        const k = sparkLife / SPARK_LIFE;
+        const radius = reducedMotion ? SPARK_RADIUS.reduced : sparkFlash ? SPARK_RADIUS.flash : SPARK_RADIUS.plain;
+        spark.scale.setScalar(radius * (0.6 + 0.4 * k));
+        spark.material.opacity = (reducedMotion ? 0.5 : 0.95) * k;
+        sparkLife = Math.max(0, sparkLife - dt);
+      }
       beams.forEach((beam, i) => {
         const state = beamState[i];
         beam.visible = state.life > 0;
@@ -118,6 +146,8 @@ export function createWeapons({ THREE, scene }) {
       scene.remove(root);
       beamGeometry.dispose();
       for (const beam of beams) beam.material.dispose();
+      spark.geometry.dispose();
+      spark.material.dispose();
       tracers.geometry.dispose();
       tracers.material.dispose();
       tracers.dispose();

@@ -17,6 +17,7 @@ import { createShip } from './ship.js';
 import { createFlight, createHeadLook } from './flight.js';
 import { createFiring } from './firing.js';
 import { createWeapons } from './weapons.js';
+import { createCombat } from './combat.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -90,13 +91,16 @@ function showShipStatus(state, message) {
 const FLIGHT_KEYS = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'up', shift: 'down' };
 const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
 const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) flightKeys[key] = false; };
-let flight, head;
+let flight, head, combat;
+/** Estado del combate del frame anterior: lo recibe la criatura (1 frame de retraso, ~16 ms). */
+let combatState = { health: 1, fury: 0, furies: 0, recoil: {} };
 const aimPoint = new THREE.Vector3();
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
  * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
 function setShipMode(on) {
   releaseFlightKeys();
   head?.reset();
+  combat?.reset(); // al entrar o salir de la nave, la criatura empieza con la vida llena
   document.body.classList.toggle('ship-mode', Boolean(on));
   // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
   if (on) flight?.fromPosition(camera.position.toArray());
@@ -116,7 +120,7 @@ function showModelStatus(state, message) {
 }
 let onsetEnvelope = 0;
 let presetDriver;
-function clearHistory() { smoothed = silence(); onsetEnvelope = 0; presetDriver?.reset(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
+function clearHistory() { smoothed = silence(); onsetEnvelope = 0; presetDriver?.reset(); combat?.reset(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
 const transport = new AudioTransport({
   fixtureUrl,
   onChange: renderTransport,
@@ -375,6 +379,7 @@ async function loadKernel() {
     kernel = instance.exports;
     flight = createFlight(kernel);
     head = createHeadLook(kernel);
+    combat = createCombat(kernel);
     presetDriver = createPresetDriver(kernel, $('preset').value);
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run node src/visualizers/the-eternal/scripts/build-wasm.mjs, serve over HTTP, and reload.`;
@@ -412,6 +417,8 @@ function animate(now) {
       // RMS → brillo de las estrellas; agudos → titileo. Curvas no lineales de Rust (Designed).
       starGlow: kernel.shape(boosted('rms'), 0.1, 2),
       twinkle: kernel.shape(boosted('high'), 0.15, 2),
+      // Impactos y furia (A2, paso 5): retroceso de la parte golpeada, furia al llegar a 0.
+      combat: combatState,
       // Preset activo → canales de la criatura. Cada preset tiene sus propias envolventes, así que lee la
       // energía cruda (con la ganancia de entrada), no la ya suavizada por el control "Release time".
       // onset y BPM salen del BeatTracker del host: palmada en cada onset y aleteo cada 2 golpes.
@@ -444,6 +451,8 @@ function animate(now) {
       const target = visualizer?.partPosition(laser.part, hitPoint);
       if (!target) continue;
       weapons.fireLaser(guns, target, laser.flash);
+      weapons.impact(target, laser.flash);
+      combat?.hit(laser.part);
       ship.flashGuns({ flash: laser.flash, reducedMotion: $('motion').checked });
       shots.lasers++; shots.flashes += Number(laser.flash); shots.lastPart = laser.part;
     }
@@ -451,6 +460,7 @@ function animate(now) {
     if (aim && fired.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
   }
   weapons?.update(delta, $('motion').checked);
+  if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
@@ -505,7 +515,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots },
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies },
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

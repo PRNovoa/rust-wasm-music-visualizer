@@ -394,3 +394,99 @@ test('partPosition: cabeza = hueso de la cabeza; cuerpo = punto de mira; sin ese
   assert.ok(visualizer.partPosition('tentacle', new THREE.Vector3()).distanceTo(tip) < 1e-9, 'tentáculo = su punta');
   visualizer.dispose();
 });
+
+// ---------- Impactos y furia (A2, paso 5) ----------
+
+const hitFrame = (visualizer, combat, { channels = {}, reducedMotion = false, onsetPulse = 0 } = {}) =>
+  visualizer.update(frame({ values: { glow: 0.5, onsetPulse, channels: { ...still, ...channels }, combat: { recoil: {}, fury: 0, ...combat } }, reducedMotion }));
+
+test('retroceso: la cabeza golpeada se echa atrás y vuelve a su pose al calmarse (sin acumularse)', async () => {
+  const { visualizer, get } = await rigged();
+  hitFrame(visualizer, {});
+  const rest = get('Head_1_0523').quaternion.clone();
+  const body = get('Tentacle049_0522').quaternion.clone();
+  hitFrame(visualizer, { recoil: { head: 1 } });
+  assert.ok(get('Head_1_0523').quaternion.angleTo(rest) > 0.3, 'la cabeza retrocede');
+  for (let i = 0; i < 5; i++) hitFrame(visualizer, { recoil: { body: 1 } });
+  assert.ok(get('Tentacle049_0522').quaternion.angleTo(body) > 0.15, 'el cuerpo retrocede');
+  hitFrame(visualizer, {});
+  assert.ok(get('Head_1_0523').quaternion.angleTo(rest) < 1e-6 && get('Tentacle049_0522').quaternion.angleTo(body) < 1e-6, 'vuelven sin acumular');
+  visualizer.dispose();
+});
+
+test('retroceso de un brazo: se abre hacia fuera (lo contrario de la palmada) y el pulgar lo acompaña', async () => {
+  const { scene, visualizer, get } = await rigged();
+  hitFrame(visualizer, { recoil: { upperL: 1 } });
+  assert.ok(get('DEF-upper_armL_070').rotation.z < -0.3, `hacia fuera: ${get('DEF-upper_armL_070').rotation.z}`);
+  scene.updateMatrixWorld(true);
+  const gap = get('hand-tip').getWorldPosition(new THREE.Vector3()).distanceTo(get('thumb-tip').getWorldPosition(new THREE.Vector3()));
+  assert.ok(gap < 1e-5, `pulgar pegado: ${gap}`);
+  visualizer.dispose();
+});
+
+test('con movimiento reducido el retroceso es mínimo (≤ 15 %)', async () => {
+  const angle = async (reducedMotion) => {
+    const { visualizer, get } = await rigged();
+    hitFrame(visualizer, {}, { reducedMotion });
+    const rest = get('Head_1_0523').quaternion.clone();
+    hitFrame(visualizer, { recoil: { head: 1 } }, { reducedMotion });
+    const a = get('Head_1_0523').quaternion.angleTo(rest);
+    visualizer.dispose();
+    return a;
+  };
+  const normal = await angle(false), reduced = await angle(true);
+  assert.ok(reduced <= normal * 0.15 + 1e-6, `reducido ${reduced} frente a ${normal}`);
+});
+
+test('furia: los ojos se vuelven rojos y brillan más; al acabar recuperan su color', async () => {
+  const { scene, visualizer } = await rigged();
+  const eyes = scene.getObjectByName('body').material;
+  hitFrame(visualizer, {});
+  const color = eyes.emissive.clone(), intensity = eyes.emissiveIntensity;
+  hitFrame(visualizer, { fury: 1 });
+  assert.ok(eyes.emissive.r > 0.9 && eyes.emissive.g < 0.4 && eyes.emissive.b < 0.4, `rojo: ${eyes.emissive.toArray()}`);
+  assert.ok(eyes.emissiveIntensity > intensity * 1.5);
+  hitFrame(visualizer, { fury: 0 });
+  assert.ok(eyes.emissive.equals(color) && eyes.emissiveIntensity === intensity, 'vuelve a su color');
+  visualizer.dispose();
+});
+
+test('furia: exagera los movimientos (el Sun crece más) y hace latir más fuerte el universo', async () => {
+  const sunWith = async (fury) => { const { visualizer, get } = await rigged(); hitFrame(visualizer, { fury }, { channels: { pulse: 1 } }); const s = get('Sun_0506').scale.x; visualizer.dispose(); return s; };
+  assert.ok(await sunWith(1) > await sunWith(0) * 1.2);
+  const starsWith = (fury) => { const { scene, visualizer } = make(); hitFrame(visualizer, { fury }, { onsetPulse: 1 }); const s = starsOf(scene).scale.x; visualizer.dispose(); return s; };
+  assert.ok(starsWith(1) < starsWith(0), 'el campo se encoge más');
+});
+
+// ---------- Materiales unlit (como el GLB real: KHR_materials_unlit → MeshBasicMaterial, sin emisivo) ----------
+
+async function unlitCreature() {
+  const loader = deferredLoader();
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features: silence(), options: { loadModel: loader.load, starCount: 1, tentacleWave } });
+  const gltf = riggedGltf();
+  const skin = new THREE.MeshBasicMaterial({ color: '#ffffff', name: 'TT_checker_512x512_UV_GRID' });
+  gltf.scene.getObjectByName('body').material = skin;
+  loader.resolve(gltf);
+  await tick();
+  return { visualizer, skin };
+}
+
+test('unlit (como el modelo real): el brillo de la música aclara el color de la criatura; en reposo, su color original', async () => {
+  const { visualizer, skin } = await unlitCreature();
+  hitFrame(visualizer, {}, {});
+  visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 0 } } }));
+  assert.ok(skin.color.equals(new THREE.Color('#ffffff')), `reposo: ${skin.color.toArray()}`);
+  visualizer.update(frame({ values: { glow: 2.5, channels: still, combat: { recoil: {}, fury: 0 } } }));
+  assert.ok(skin.color.r > 1.2, `más brillo: ${skin.color.toArray()}`);
+  visualizer.dispose();
+});
+
+test('unlit: la furia tiñe de rojo toda la criatura y al acabar vuelve exactamente a su color', async () => {
+  const { visualizer, skin } = await unlitCreature();
+  visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 1 } } }));
+  assert.ok(skin.color.r > 2 * skin.color.g && skin.color.r > 2 * skin.color.b, `roja: ${skin.color.toArray()}`);
+  visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 0 } } }));
+  assert.ok(skin.color.equals(new THREE.Color('#ffffff')), 'vuelve a su color');
+  visualizer.dispose();
+});

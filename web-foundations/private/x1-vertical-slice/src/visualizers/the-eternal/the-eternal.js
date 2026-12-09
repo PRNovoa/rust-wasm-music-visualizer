@@ -42,6 +42,20 @@ const PULSE_SUN = 1;
 const PULSE_SCALE = 0.06;
 const PULSE_GLOW = 1.5;
 const CLAP_ANGLE = 1;
+/** Impactos y furia (A2, paso 5), todo Designed. Retroceso con recoil = 1: cabeza 0,5 rad hacia atrás,
+ * cuerpo 0,3 rad, brazos 0,6 rad hacia fuera, tentáculo 0,5 rad en la punta. Con movimiento reducido, 15 %.
+ * Furia (0..1): ojos y Sun hacia rojo, brillo ×2,5, movimientos ×1,6 y pulso del universo ×2 (no en reducido). */
+const RECOIL_ANGLE = { head: 0.5, body: 0.3, arm: 0.6, tentacle: 0.5 };
+const REDUCED_RECOIL = 0.15;
+const FURY_COLOR = '#ff2a3a';
+const FURY_GLOW = 1.5;
+const FURY_EXAGGERATION = 0.6;
+/** Materiales UNLIT (los del GLB real: KHR_materials_unlit → MeshBasicMaterial, sin emisivo ni luces): el brillo
+ * se hace con su color, que multiplica la textura. En reposo, color original (×1); con brillo, hasta ×2,2.
+ * La furia mezcla el 75 % hacia rojo. */
+const UNLIT_GLOW_GAIN = 0.3;
+const UNLIT_GLOW_MAX = 2.2;
+const UNLIT_FURY_TINT = 0.75;
 const STRETCH_ANGLE = 0.6;
 
 export function createVisualizer({ scene, THREE, options = {} }) {
@@ -63,6 +77,9 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   let mixer = null;
   let clipTime = 0;
   let glowMaterials = [];
+  let glowBase = new Map();
+  const furyRed = new THREE.Color(FURY_COLOR);
+  const furyTint = new THREE.Color();
   let rig = null;
   let creature = null;
   const tentacleWave = options.tentacleWave ?? (() => 0);
@@ -74,6 +91,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     creature = fitCreature(THREE, gltf.scene);
     root.add(creature);
     glowMaterials = collectGlowMaterials(gltf.scene);
+    glowBase = new Map(glowMaterials.map((m) => [m, (m.isMeshBasicMaterial ? m.color : m.emissive).clone()]));
     rig = buildRig(THREE, gltf.scene);
     const clip = gltf.animations?.[0];
     if (clip) {
@@ -89,10 +107,11 @@ export function createVisualizer({ scene, THREE, options = {} }) {
 
   /** Pulso, brillo y titileo del campo de estrellas. Solo lee valores ya acotados por Rust (0..1). */
   // values.universeStill (botón "Universe", decisión 29): estrellas fijas, sin pulso, brillo ni titileo.
-  function updateUniverse(values, motionTime, reducedMotion) {
+  function updateUniverse(values, motionTime, reducedMotion, fury = 0) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
     const still = Boolean(values.universeStill);
-    stars.scale.setScalar(reducedMotion || still ? 1 : 1 - STAR_PULSE_DEPTH * unit(values.onsetPulse));
+    // En furia el universo late el doble de fuerte (decisión 36).
+    stars.scale.setScalar(reducedMotion || still ? 1 : 1 - STAR_PULSE_DEPTH * (1 + fury) * unit(values.onsetPulse));
     stars.material.color.setScalar(STAR_BRIGHT_REST + (still ? 0 : STAR_BRIGHT_GAIN * unit(values.starGlow)));
     const twinkle = reducedMotion || still || !Number.isFinite(motionTime) ? 0 : unit(values.twinkle);
     if (twinkle === 0 && !starsTwinkling) return; // nada que escribir: ahorra 1400 colores por frame
@@ -106,9 +125,10 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   }
 
   /** Canales de los presets → huesos. Se aplica DESPUÉS del clip, sobre la pose que acaba de poner el mixer. */
-  function applyChannels(channels) {
+  function applyChannels(channels, exaggerate = 1) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
-    const c = Object.fromEntries(['wave', 'pulse', 'clap', 'stretch'].map((k) => [k, unit(channels[k])]));
+    // `exaggerate` > 1 en furia: los mismos movimientos, más grandes.
+    const c = Object.fromEntries(['wave', 'pulse', 'clap', 'stretch'].map((k) => [k, unit(channels[k]) * exaggerate]));
     const flapPhase = Number.isFinite(channels.phase) ? channels.phase : 0;
     creature.scale.setScalar(creature.userData.baseScale * (1 + PULSE_SCALE * c.pulse));
     if (rig.sun) rig.sun.scale.multiplyScalar(1 + PULSE_SUN * c.pulse);
@@ -128,6 +148,21 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     return c.pulse;
   }
 
+  /** Retroceso de cada parte golpeada (recoil −1..1 de combat.js, ya con rebote). Encima del clip y los canales. */
+  function applyRecoil(recoil, scale) {
+    const r = (part) => (Number.isFinite(recoil[part]) ? Math.min(1, Math.max(-1, recoil[part])) * scale : 0);
+    if (rig.head) rig.rotate(rig.head, 'x', -RECOIL_ANGLE.head * r('head'));
+    if (rig.body) rig.rotate(rig.body, 'x', -RECOIL_ANGLE.body * r('body'));
+    // Brazos hacia fuera: lo contrario de la palmada (izquierdo −Z, derecho +Z) y los de abajo hacia abajo (−X).
+    const { upperL, upperR, lowerL, lowerR } = rig.arms;
+    if (upperL) rig.rotateArm(upperL, 'z', -RECOIL_ANGLE.arm * r('upperL'));
+    if (upperR) rig.rotateArm(upperR, 'z', RECOIL_ANGLE.arm * r('upperR'));
+    if (lowerL) rig.rotateArm(lowerL, 'x', -RECOIL_ANGLE.arm * r('lowerL'));
+    if (lowerR) rig.rotateArm(lowerR, 'x', -RECOIL_ANGLE.arm * r('lowerR'));
+    const chain = rig.chains[0] ?? [];
+    chain.forEach((bone, i) => rig.rotate(bone, 'z', RECOIL_ANGLE.tentacle * r('tentacle') * ((i + 1) / chain.length)));
+  }
+
   return {
     update({ values = {}, motionTime = 0, delta = 0, reducedMotion = false }) {
       if (disposed) return;
@@ -137,12 +172,28 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       // Orden fijo cada frame: reposo → clip del autor → canales. Así nada se acumula y la pose es repetible.
       rig?.restore();
       mixer?.setTime(clipTime);
-      const pulse = rig ? applyChannels(values.channels ?? {}) : 0;
+      const combat = values.combat ?? {};
+      const fury = Number.isFinite(combat.fury) ? Math.min(1, Math.max(0, combat.fury)) : 0;
+      const pulse = rig ? applyChannels(values.channels ?? {}, reducedMotion ? 1 : 1 + FURY_EXAGGERATION * fury) : 0;
+      if (rig) applyRecoil(combat.recoil ?? {}, reducedMotion ? REDUCED_RECOIL : 1);
       // El giro se congela donde esté (sin saltos) con movimiento reducido o con el universo quieto.
       if (!reducedMotion && !values.universeStill && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
-      updateUniverse(values, motionTime, reducedMotion);
+      updateUniverse(values, motionTime, reducedMotion, fury);
       const glow = Number.isFinite(values.glow) ? values.glow : GLOW_REST;
-      for (const material of glowMaterials) material.emissiveIntensity = glow * (1 + PULSE_GLOW * pulse);
+      const total = glow * (1 + PULSE_GLOW * pulse) * (1 + FURY_GLOW * fury);
+      for (const material of glowMaterials) {
+        if (material.isMeshBasicMaterial) {
+          // Unlit (el modelo real): el color multiplica la textura. En reposo exactamente el original.
+          const k = Math.min(UNLIT_GLOW_MAX, Math.max(1, 1 + UNLIT_GLOW_GAIN * (total - GLOW_REST)));
+          material.color.copy(glowBase.get(material)).multiplyScalar(k);
+          if (fury > 0) material.color.lerp(furyTint.copy(furyRed).multiplyScalar(k), UNLIT_FURY_TINT * fury);
+        } else {
+          material.emissiveIntensity = total;
+          // Furia: del color original hacia rojo; con fury = 0 vuelve exactamente al original.
+          material.emissive.copy(glowBase.get(material));
+          if (fury > 0) material.emissive.lerp(furyRed, fury);
+        }
+      }
     },
     /**
      * Punto de mira de la nave (A2): el torso real, a medio camino entre el hueso del cuerpo y el de la cabeza,
@@ -210,7 +261,8 @@ function buildRig(THREE, model) {
     lowerR: arm(/^DEF-upper_arm\.?R\.?002_/, /^ORG-upper_arm\.?R\.?001_/),
   };
   const armBones = Object.values(arms).filter(Boolean).flatMap((a) => [a.def, a.org]);
-  const touched = [sun, ...chains.flat(), ...armBones].filter(Boolean);
+  // Cuerpo y cabeza también: el retroceso los gira y el cuerpo no lo anima el clip (se acumularía).
+  const touched = [body, head, sun, ...chains.flat(), ...armBones].filter(Boolean);
   // Partes que pueden recibir un disparo (firing.js elige cuál). "body" usa el punto de mira (torso).
   const parts = {
     head,
@@ -272,12 +324,16 @@ function fitCreature(THREE, model) {
   return creature;
 }
 
-/** Materiales que pueden brillar: los que tienen color o mapa emisivo (ojos y Sun en el GLB). */
+/**
+ * Materiales que pueden brillar. Con emisivo (color o mapa), por su emisivo. Unlit (MeshBasicMaterial, que es
+ * lo que sale de KHR_materials_unlit, como en el GLB real), por su color: antes solo se buscaban emisivos y con
+ * el modelo real la lista quedaba VACÍA (el brillo no se veía; los tests usaban un material falso con emisivo).
+ */
 function collectGlowMaterials(model) {
   const found = new Set();
   model.traverse((o) => {
     for (const material of [].concat(o.material ?? [])) {
-      if (material.emissive && (material.emissiveMap || material.emissive.getHex() !== 0)) found.add(material);
+      if (material.isMeshBasicMaterial || (material.emissive && (material.emissiveMap || material.emissive.getHex() !== 0))) found.add(material);
     }
   });
   return [...found];

@@ -233,3 +233,18 @@ test('disparos con movimiento reducido: el láser dispara pero sin destellos', a
   await expect.poll(async () => (await state(page)).shots.lasers, { timeout: 8000 }).toBeGreaterThan(1);
   expect((await state(page)).shots.flashes).toBe(0);
 });
+
+test('combate (A2): los láseres quitan vida; en pausa se regenera; R y salir de la nave la reinician', async ({ page }) => {
+  const errors = await open(page);
+  await loadBeats(page);
+  await page.keyboard.press('n');
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).combat.health, { timeout: 10000 }).toBeLessThan(0.95);
+  await page.keyboard.press('p'); // pausa: deja de recibir y se regenera más rápido
+  const low = (await state(page)).combat.health;
+  // La vida no pasa de 1: se exige que suba hasta min(low + 0,03, 1).
+  await expect.poll(async () => (await state(page)).combat.health, { timeout: 5000 }).toBeGreaterThanOrEqual(Math.min(low + 0.03, 1));
+  await page.keyboard.press('n'); // salir de la nave: vida llena
+  expect((await state(page)).combat.health).toBe(1);
+  expect(errors).toEqual([]);
+});

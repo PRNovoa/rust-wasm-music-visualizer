@@ -82,3 +82,17 @@ test('dispose dos veces es seguro y quita todo de la escena', () => {
   weapons.fireLaser(guns, target, true); // después de dispose no rompe
   weapons.update(1 / 60, false);
 });
+
+test('destello de impacto en el punto golpeado: más grande con destello, pequeño sin él o con movimiento reducido, y se apaga solo', () => {
+  const sizeOf = (flash, reduced) => { const { weapons } = make(); weapons.impact(target, flash); weapons.update(0, reduced); const s = weapons.spark; const out = [s.visible, s.scale.x, s.position.distanceTo(target)]; weapons.dispose(); return out; };
+  const [visible, big, where] = sizeOf(true, false);
+  assert.ok(visible && where < 1e-9, 'en el punto golpeado');
+  const [, small] = sizeOf(false, false);
+  const [, reduced] = sizeOf(true, true);
+  assert.ok(big > small && reduced <= small, `con destello ${big}, sin ${small}, reducido ${reduced}`);
+  const { weapons } = make();
+  weapons.impact(target, true);
+  for (let i = 0; i < 20; i++) weapons.update(1 / 60, false);
+  assert.equal(weapons.spark.visible, false);
+  weapons.dispose();
+});
