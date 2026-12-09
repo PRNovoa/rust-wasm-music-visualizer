@@ -1,13 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createSignal } from '../src/signal.js';
+import { createSignal, OUTPUT } from '../src/signal.js';
 
 const bytes = await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url));
 const instantiate = async () => (await WebAssembly.instantiate(bytes)).instance.exports;
 const exports = await instantiate();
 
 const DT = 1 / 60;
+// The output contract at this task (.agent-context/12F-PLAN.md "Output contract").
+const CONTRACT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
+  'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
+  'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
+  'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere',
+  'auraScale', 'auraOpacity', 'windPhase', 'windStrength',
+  'pulseScale0', 'pulseScale1', 'pulseScale2', 'pulseScale3',
+  'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
+  'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
+  'clothPhase', 'flutterPhase'];
+test('the JS mirror is the exact output contract, and each clock reads its own slot', () => {
+  assert.deepEqual(OUTPUT, CONTRACT);
+  // Half a second of song: the flutter clock (2 pi x 1.2 rad/s) is at 3.77 rad, the cloth clock
+  // (0.8 + 1.1 x wind rad/s) under 1 rad: swapped names would show.
+  const signal = createSignal(exports);
+  let values;
+  for (let i = 0; i <= 30; i++) values = step(signal, quiet, i * DT);
+  assert.ok(Math.abs(values.flutterPhase - 30 * DT * 2 * Math.PI * 1.2) < 1e-3, `flutterPhase ${values.flutterPhase}`);
+  assert.ok(values.clothPhase > 0.3 && values.clothPhase < 1, `clothPhase ${values.clothPhase}`);
+  signal.dispose();
+});
 const RATE = 48000;
 const loud = { rms: 0.4, bass: 0.7, mid: 0.6, high: 0.5 };
 const quiet = { rms: 0.4, bass: 0.05, mid: 0.6, high: 0.5 };
@@ -52,9 +73,9 @@ test('silence decays everything to rest', () => {
   signal.dispose();
 });
 
-// The float (hover, tilt, sway, floatPhase), the aura, the wind and the mist's drift survive a reset on purpose:
+// The float (hover, tilt, sway, floatPhase), the aura, the wind, its clocks and the mist's drift survive a reset on purpose:
 // Titania glides on and the trees settle instead of snapping. The aura pulses are put out.
-const withoutFloat = ({ hover, tilt, sway, floatPhase, auraScale, auraOpacity, windPhase, windStrength, mistDrift, ...rest }) => rest;
+const withoutFloat = ({ hover, tilt, sway, floatPhase, auraScale, auraOpacity, windPhase, windStrength, clothPhase, flutterPhase, mistDrift, ...rest }) => rest;
 test('reset clears every envelope, the detector, the pulses and the events, but not the float', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 3, at: clicks(2) });

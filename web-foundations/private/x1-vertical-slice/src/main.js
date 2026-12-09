@@ -34,6 +34,10 @@ let kernel, kernelModule, signal, quality, renderer, rig, visualizer, fatalError
 // set by a control, by plain ?test or by a hardware failure.
 const allowSoftware = params.has('test') && params.get('allowSoftware') === '1';
 const SETUP = 'Night Sanctuary needs hardware-accelerated graphics (WebGL2). Turn on hardware acceleration in your browser settings, or choose the dedicated graphics card for this browser in your system settings, then reload.';
+// Test-only (?test&camera=fixed): the camera holds its first composed shot, so frames differ
+// only by what moves in the scene (the foliage capture in test/e2e).
+const fixedCamera = params.has('test') && params.get('camera') === 'fixed';
+let cameraPlaced = false;
 // Test-only (?test&storm=1.5): the removed Storm intensity slider, so e2e can reach the peak.
 const testStorm = params.has('test') ? Number(params.get('storm') ?? NaN) : NaN;
 // The song the menu shows; ?track=fixture keeps the test tone (tests and the A1 protocol).
@@ -260,7 +264,10 @@ function animate(now) {
     }
   }
   // The nudge eases on wall-clock delta even while paused; media time drives the composition.
-  rig?.step({ time, delta, reducedMotion, aspect: renderer?.aspect ?? 1, tension: values?.tension ?? 0 });
+  if (!(fixedCamera && cameraPlaced)) {
+    rig?.step({ time, delta, reducedMotion, aspect: renderer?.aspect ?? 1, tension: values?.tension ?? 0 });
+    cameraPlaced = Boolean(rig);
+  }
   visualizer?.update({ values, time, delta, reducedMotion, fogScale: tier?.fogScale ?? 1 });
   const key = JSON.stringify([steps, restores, modelState, tier, reducedMotion, canvas.width, canvas.height, camera.matrixWorld.elements]);
   if (transport.playing || key !== drawnKey) { renderer?.render(); drawnKey = key; }
@@ -288,6 +295,7 @@ function dispose() {
   transport.dispose();
   delete window.orreryTest;
   delete window.orreryTrace;
+  delete window.orreryFoliageProbe;
 }
 listen(window, 'pagehide', (event) => { if (!event.persisted) dispose(); });
 if (import.meta.hot) import.meta.hot.dispose(dispose);
@@ -322,6 +330,10 @@ if (params.has('test')) {
   });
 }
 if (trace) window.orreryTrace = () => trace.splice(0); // hands over and clears the records
+// Test-only: where the GPU bent three glowing plants (test/e2e compares it with Rust's bend).
+if (params.has('test')) {
+  window.orreryFoliageProbe = async () => renderer && (await import('./visualizers/night/foliage-probe.js')).probeFoliage(THREE, renderer.renderer, scene);
+}
 resize();
 showTransport();
 void loadKernel();

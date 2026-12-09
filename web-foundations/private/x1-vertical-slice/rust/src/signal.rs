@@ -35,8 +35,9 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// (a scanned attack reached, or the live detector without a timeline) and `strike` the
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
 /// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
-/// 16 are Titania's aura, its pulses and the wind (scene_effects.rs, which documents ranges).
-pub const OUTPUT: [&str; 48] = [
+/// 18 are Titania's aura, its pulses, the wind and the cloth and flutter clocks
+/// (scene_effects.rs, which documents ranges).
+pub const OUTPUT: [&str; 50] = [
     "rms",
     "bass",
     "mid",
@@ -85,6 +86,8 @@ pub const OUTPUT: [&str; 48] = [
     "pulseOpacity1",
     "pulseOpacity2",
     "pulseOpacity3",
+    "clothPhase",
+    "flutterPhase",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
@@ -741,8 +744,8 @@ mod tests {
         [0.5, bass, 0.3, 0.2]
     }
 
-    /// The output without the float (hover, tilt, sway, floatPhase), the aura, the wind and the
-    /// mist's drift: they survive resets so nothing snaps (the pulses do not).
+    /// The output without the float (hover, tilt, sway, floatPhase), the aura, the wind, its
+    /// clocks and the mist's drift: they survive resets so nothing snaps (the pulses do not).
     fn no_float(mut o: [f32; OUTPUT_LEN]) -> [f32; OUTPUT_LEN] {
         for name in [
             "hover",
@@ -753,6 +756,8 @@ mod tests {
             "auraOpacity",
             "windPhase",
             "windStrength",
+            "clothPhase",
+            "flutterPhase",
             "mistDrift",
         ] {
             o[OUTPUT.iter().position(|n| *n == name).unwrap()] = 0.0;

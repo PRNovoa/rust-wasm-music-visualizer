@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { readFile } from 'node:fs/promises';
 import { createVisualizer } from '../src/visualizers/night-sanctuary.js';
+import { BEND_BOUND, TALLEST } from '../src/visualizers/night/foliage.js';
 import { inKeepOut } from '../src/visualizers/night/atmosphere.js';
 import { groundHeight } from '../src/visualizers/night/forest.js';
 
@@ -50,7 +51,7 @@ const values = (overrides = {}) => ({
   cloth: 0.5, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0,
   hover: 0.12, tilt: 0.02, sway: -0.01, strikeLight: 1.6, moonbeam: 0.55, emissive: 0.7, fogCards: 0.2,
   lightning: 0, mistDrift: 3, mistOpacity: 0.2, intensity: 0.4, atmosphere: 0.4,
-  auraScale: 1.1, auraOpacity: 0.1, windPhase: 1, windStrength: 0.3,
+  auraScale: 1.1, auraOpacity: 0.1, windPhase: 1, windStrength: 0.3, clothPhase: 0.5, flutterPhase: 2,
   ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [[`pulseScale${i}`, 1], [`pulseRadius${i}`, 0], [`pulseOpacity${i}`, 0]])),
   ...overrides,
 });
@@ -128,8 +129,17 @@ test('values drive heights, lights and uniforms exactly', async () => {
   // Cloth uniforms follow the values; the patch adds them and reads `_cloth`.
   const clothMaterial = titania(scene).material;
   const uniforms = clothMaterial.userData.cloth;
-  visualizer.update({ values: values({ cloth: 0.9, strike: 0.7, tension: 0.6, atmosphere: 0.2 }), time: 3, delta: 0, reducedMotion: false });
-  assert.deepEqual([uniforms.uCloth.value, uniforms.uWind.value, uniforms.uTime.value, uniforms.uReduced.value], [0.9, 0.2, 3, 0]);
+  visualizer.update({ values: values({ cloth: 0.9, strike: 0.7, tension: 0.6, atmosphere: 0.2, clothPhase: 4.5 }), time: 3, delta: 0, reducedMotion: false });
+  assert.deepEqual([uniforms.uCloth.value, uniforms.uPhase.value, uniforms.uReduced.value], [0.9, 4.5, 0]);
+  assert.equal(uniforms.uTime, undefined, "the wave clock is Rust's clothPhase, not media time");
+  // Her shadow uses one depth material with the same cloth patch and uniforms.
+  const depth = titania(scene).customDepthMaterial;
+  assert.ok(depth?.isMeshDepthMaterial);
+  assert.equal(depth.userData.cloth, uniforms);
+  assert.equal(depth.customProgramCacheKey(), 'night-sanctuary-cloth');
+  const depthShader = { uniforms: {}, vertexShader: THREE.ShaderLib.depth.vertexShader, fragmentShader: THREE.ShaderLib.depth.fragmentShader };
+  depth.onBeforeCompile(depthShader);
+  assert.ok(depthShader.vertexShader.includes('uPhase') && depthShader.vertexShader.includes('attribute float _cloth'));
   assert.equal(uniforms.uStrike, undefined, 'strikes no longer snap the cloth');
   const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
   clothMaterial.onBeforeCompile(shader);
@@ -368,7 +378,7 @@ test('foliage: trees and plants bend from their roots, flora glows with the ripp
   // Rust's values reach the shared uniforms; the ripples are the aura's own.
   visualizer.update({ values: values({ windPhase: 2, windStrength: 0.7, emissive: 1.5, pulseRadius1: 3, pulseOpacity1: 0.2 }), time: 1, delta: 1 / 60, reducedMotion: false });
   const u = flora.material.userData.foliage;
-  assert.deepEqual([u.uWindPhase.value, u.uWindStrength.value, u.uSwell.value], [2, 0.7, 0]);
+  assert.deepEqual([u.uWindPhase.value, u.uWindStrength.value, u.uFlutter.value, u.uSwell.value], [2, 0.7, 2, 0]);
   assert.ok(Math.abs(u.uPhrase.value - 1.4) < 1e-9);
   assert.equal(u.uRadius, scene.getObjectByName('AuraRipples').material.uniforms.uRadius);
   // Reduced motion: no ring travels, Rust's slow swell warms the flora instead.
@@ -378,8 +388,24 @@ test('foliage: trees and plants bend from their roots, flora glows with the ripp
   const plain = new THREE.InstancedMesh(trees.geometry, trees.material, trees.count);
   for (let i = 0; i < trees.count; i++) { const m = new THREE.Matrix4(); trees.getMatrixAt(i, m); plain.setMatrixAt(i, m); }
   plain.computeBoundingSphere();
-  assert.ok(trees.boundingSphere.radius >= plain.boundingSphere.radius + 0.49, `${trees.boundingSphere.radius} vs ${plain.boundingSphere.radius}`);
+  assert.ok(trees.boundingSphere.radius >= plain.boundingSphere.radius + BEND_BOUND - 0.01, `${trees.boundingSphere.radius} vs ${plain.boundingSphere.radius}`);
   visualizer.dispose();
+});
+
+// BEND_BOUND covers the most rust/src/foliage.rs `bend` moves any plant up to TALLEST m, over
+// every phase, the strongest wind and the top of the plant (the shader mirrors `bend`).
+test('the culling bound covers the largest bend', () => {
+  let most = 0;
+  for (let tall = 0.25; tall <= TALLEST; tall += 0.25) {
+    for (let wind = 0; wind < 2 * Math.PI; wind += 0.05) {
+      for (const flutter of [0, Math.PI / 2, Math.PI, 1.5 * Math.PI]) {
+        const x = kernel.foliage_bend(0, 1.3, -2.1, tall, 1, wind, 1, flutter);
+        const z = kernel.foliage_bend(2, 1.3, -2.1, tall, 1, wind, 1, flutter);
+        most = Math.max(most, Math.hypot(x, z));
+      }
+    }
+  }
+  assert.ok(most > 0.9 && most <= BEND_BOUND, `largest bend ${most} m, bound ${BEND_BOUND} m`);
 });
 
 test('a missing kernel is a clear error', () => {
@@ -392,8 +418,9 @@ test('dispose twice frees each geometry, material, texture once and empties the 
   const resources = new Set([...models.made.geometries, ...models.made.materials, ...models.made.textures]);
   scene.traverse((o) => {
     if (o.geometry) resources.add(o.geometry);
-    for (const m of [o.material].flat().filter(Boolean)) resources.add(m);
+    for (const m of [o.material, o.customDepthMaterial].flat().filter(Boolean)) resources.add(m);
   });
+  assert.ok([...resources].some((r) => r.isMeshDepthMaterial), "Titania's shadow depth material is owned and freed");
   const counts = new Map([...resources].map((r) => [r, 0]));
   for (const r of resources) r.addEventListener('dispose', () => counts.set(r, counts.get(r) + 1));
   visualizer.dispose();

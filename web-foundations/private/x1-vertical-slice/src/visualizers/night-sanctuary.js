@@ -119,7 +119,16 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
       titania.position.y = baseY();
       pose = titania.rotation.clone(); // tilt and sway are added to the exported pose
-      titania.traverse((o) => { if (o.isMesh) { o.castShadow = true; titaniaMaterials.push(...[o.material].flat()); } });
+      // Her shadow moves with the cloth: one depth material with the same patch (the moon is a
+      // directional light, so no distance material is needed).
+      const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+      patchCloth(depth, cloth);
+      titania.traverse((o) => {
+        if (!o.isMesh) return;
+        o.castShadow = true;
+        o.customDepthMaterial = depth;
+        titaniaMaterials.push(...[o.material].flat());
+      });
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
@@ -158,9 +167,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
         titania.rotation.set(pose.x + values.tilt, pose.y, pose.z + values.sway);
         for (const m of titaniaMaterials) if ('emissiveIntensity' in m) m.emissiveIntensity = values.emissive;
       }
-      cloth.uTime.value = t;
+      cloth.uPhase.value = values.clothPhase;
       cloth.uCloth.value = values.cloth;
-      cloth.uWind.value = values.atmosphere; // the wind settles more slowly than the light
       cloth.uReduced.value = reducedMotion ? 1 : 0;
       const warm = fogScale > 1; // the loading reveal: link the effects' programs before playback
       if (titania) aura.update({ values, position: titania.position, reducedMotion, warm });
@@ -200,7 +208,7 @@ function release(root) {
   const geometries = new Set(), materials = new Set(), textures = new Set();
   root.traverse((o) => {
     if (o.geometry) geometries.add(o.geometry);
-    for (const m of [o.material].flat()) if (m) materials.add(m);
+    for (const m of [o.material, o.customDepthMaterial].flat()) if (m) materials.add(m);
     if (o.isInstancedMesh) o.dispose();
   });
   for (const m of materials) {

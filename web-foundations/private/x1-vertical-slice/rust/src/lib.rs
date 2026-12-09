@@ -17,7 +17,9 @@
 //! - `camera`: the drifting composed shot and the eased nudge (own state, `camera_new`).
 //! - `prescan`: the whole-song scan before Play: levels, lightning rule, beat grid, cues.
 //! - `cues`: the song's timeline (intensity, band curves, bass attacks) read during playback.
-//! - `scene_effects`: Titania's aura, its pulses and the forest's wind (inside `Signal`).
+//! - `scene_effects`: Titania's aura, its pulses, the forest's wind and the cloth and flutter
+//!   clocks (inside `Signal`).
+//! - `foliage`: the reference bend of a plant, mirrored by the foliage shader.
 //! - `quality`: the authored render numbers, letterbox and loading reveal (own state, `quality_new`).
 //! - `util`: shared clamping and timing helpers.
 
@@ -26,6 +28,7 @@ pub mod cues;
 pub mod envelopes;
 pub mod features;
 pub mod float;
+pub mod foliage;
 pub mod mappings;
 pub mod onset;
 pub mod prescan;

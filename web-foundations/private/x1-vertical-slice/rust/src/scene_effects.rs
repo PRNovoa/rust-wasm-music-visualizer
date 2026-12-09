@@ -13,8 +13,9 @@ use core::f32::consts::TAU;
 /// a fifth replaces the oldest.
 pub const PULSES: usize = 4;
 /// Outputs: auraScale, auraOpacity, windPhase, windStrength, then pulseScale0..3,
-/// pulseRadius0..3, pulseOpacity0..3. signal.rs appends them to OUTPUT.
-pub const EFFECTS_LEN: usize = 4 + 3 * PULSES;
+/// pulseRadius0..3, pulseOpacity0..3, then clothPhase and flutterPhase (Task 12f).
+/// signal.rs appends them to OUTPUT.
+pub const EFFECTS_LEN: usize = 4 + 3 * PULSES + 2;
 /// Seconds a pulse travels and fades (Designed).
 pub const PULSE_LIFE: f32 = 1.1;
 /// Seconds a pulse takes to reach full brightness: a prompt rise, not a blink (Designed).
@@ -46,9 +47,21 @@ pub const WIND_BUILD: f32 = 0.8;
 pub const WIND_RELEASE: f32 = 2.0;
 pub const WIND_BASS: f32 = 0.45;
 pub const WIND_STORM: f32 = 0.75;
+/// A voiced passage keeps at least WIND_FLOOR of wind, full once the mid envelope reaches
+/// VOICED_FULL, so the foliage moves in any playing passage. VOICED_FULL sits under the
+/// measured p50 mid envelope (Thais 0.17, fixture 0.27, Task 12f Step 1): a median passage
+/// gets at least 0.8 of the floor.
+pub const WIND_FLOOR: f32 = 0.3;
+pub const VOICED_FULL: f32 = 0.2;
 /// The gust phase advances this many radians a second, faster in a strong wind (Designed).
-pub const WIND_RATE: f32 = 0.45;
-pub const WIND_RATE_STRONG: f32 = 0.9;
+pub const WIND_RATE: f32 = 1.1;
+pub const WIND_RATE_STRONG: f32 = 1.4;
+/// The cloth's wave clock: radians a second, faster in a strong wind (Designed; the 12c
+/// shader's rates, now integrated so a changing wind never jumps the wave).
+pub const CLOTH_RATE: f32 = 0.8;
+pub const CLOTH_RATE_STRONG: f32 = 1.1;
+/// The leaves' flutter clock: 1.2 Hz on song time (Designed).
+pub const FLUTTER_RATE: f32 = TAU * 1.2;
 
 #[derive(Clone, Copy, Default)]
 struct Pulse {
@@ -77,6 +90,8 @@ pub struct SceneEffects {
     charge: f32,
     wind: f32,
     phase: f32,
+    cloth_phase: f32,
+    flutter_phase: f32,
 }
 
 impl SceneEffects {
@@ -144,10 +159,12 @@ impl SceneEffects {
             CHARGE_RELEASE
         };
         self.charge = approach(self.charge, target, delta, tau);
-        // Reduced motion holds the wind where it is: the vegetation stays still. The gusts
-        // move with the song (forward), so they also hold while the audio buffers.
+        // Reduced motion holds the wind and its three clocks where they are: the vegetation
+        // and the cloth stay still. The clocks move with the song (forward), so they also hold
+        // while the audio buffers or across a jump.
         if !reduced {
-            let gust = unit(WIND_BASS * unit(bass) + WIND_STORM * unit(atmosphere));
+            let floor = WIND_FLOOR * unit(unit(voice) / VOICED_FULL);
+            let gust = unit(floor.max(WIND_BASS * unit(bass) + WIND_STORM * unit(atmosphere)));
             let tau = if gust > self.wind {
                 WIND_BUILD
             } else {
@@ -156,6 +173,9 @@ impl SceneEffects {
             self.wind = approach(self.wind, gust, delta, tau);
             // Uncapped: a slow frame rate must not slow the gusts (a jump already gives 0).
             self.phase = (self.phase + forward * (WIND_RATE + WIND_RATE_STRONG * self.wind)) % TAU;
+            self.cloth_phase =
+                (self.cloth_phase + forward * (CLOTH_RATE + CLOTH_RATE_STRONG * self.wind)) % TAU;
+            self.flutter_phase = (self.flutter_phase + forward * FLUTTER_RATE) % TAU;
         }
         let ring = self
             .pulses
@@ -186,6 +206,8 @@ impl SceneEffects {
             };
             out[12 + i] = if active { p.opacity() } else { 0.0 };
         }
+        out[16] = self.cloth_phase;
+        out[17] = self.flutter_phase;
         out
     }
 }
@@ -429,6 +451,83 @@ mod tests {
         }
     }
 
+    /// The cloth's rendered wave: integer harmonics of the phase, so a wrap at TAU is seamless.
+    fn cloth_wave(p: f32) -> f32 {
+        0.7 * (p + 0.4).sin() + 0.3 * (2.0 * p + 1.1).sin()
+    }
+
+    /// 200 s at 60 Hz, the atmosphere ramping 0 -> 1 over 180..190 s, a voiced mid.
+    fn ramp() -> Vec<[f32; EFFECTS_LEN]> {
+        let mut fx = SceneEffects::new();
+        (0..12000)
+            .map(|i| {
+                let t = i as f32 * DT;
+                let atmosphere = ((t - 180.0) / 10.0).clamp(0.0, 1.0);
+                fx.step(0.2, 0.3, atmosphere, DT, DT, None, 0.0, false)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn cloth_wave_is_continuous_across_phase_wrap() {
+        let out = ramp();
+        let mut wraps = 0;
+        for w in out.windows(2) {
+            let (a, b) = (w[0][16], w[1][16]);
+            if b < a {
+                wraps += 1;
+            }
+            // |dw/dp| <= 0.7 + 0.6, and the phase moved at most this much this frame.
+            let bound = 1.3 * DT * (CLOTH_RATE + CLOTH_RATE_STRONG) + 1e-4;
+            assert!((cloth_wave(b) - cloth_wave(a)).abs() <= bound, "{a} -> {b}");
+        }
+        assert!(wraps > 10, "the test must cross the wrap: {wraps}");
+    }
+
+    #[test]
+    fn cloth_phase_rate_is_continuous_when_the_wind_changes() {
+        for w in ramp().windows(2) {
+            let step = (w[1][16] - w[0][16]).rem_euclid(TAU);
+            assert!(
+                step <= DT * (CLOTH_RATE + CLOTH_RATE_STRONG) + 1e-4,
+                "{step}"
+            );
+        }
+    }
+
+    #[test]
+    fn clocks_hold_on_pause_jump_and_reduced_motion() {
+        let mut fx = SceneEffects::new();
+        let a = run(&mut fx, 2.0, 60.0, 0.6, &[], false).pop().unwrap();
+        // Forward 0: buffering, a pause frame or a jump.
+        let held = fx.step(0.6, 0.3, 0.5, DT, 0.0, None, 0.0, false);
+        // Reduced motion with the song moving.
+        let reduced = fx.step(0.6, 0.3, 0.5, DT, DT, None, 0.0, true);
+        for o in [held, reduced] {
+            assert_eq!(
+                (o[2].to_bits(), o[16].to_bits(), o[17].to_bits()),
+                (a[2].to_bits(), a[16].to_bits(), a[17].to_bits())
+            );
+        }
+        // Moving again, they advance.
+        let moved = fx.step(0.6, 0.3, 0.5, DT, DT, None, 0.0, false);
+        assert!(moved[2] != a[2] && moved[16] != a[16] && moved[17] != a[17]);
+    }
+
+    #[test]
+    fn voiced_music_always_has_some_wind() {
+        let mut fx = SceneEffects::new();
+        let mut o = [0.0; EFFECTS_LEN];
+        for _ in 0..300 {
+            o = fx.step(0.0, VOICED_FULL, 0.0, DT, DT, None, 0.0, false);
+        }
+        assert!(o[3] >= 0.9 * WIND_FLOOR, "{}", o[3]);
+        for _ in 0..300 {
+            o = fx.step(0.0, 0.0, 0.0, DT, DT, None, 0.0, false);
+        }
+        assert!(o[3] < 0.05, "{}", o[3]);
+    }
+
     #[test]
     fn hostile_input_stays_finite_and_bounded() {
         let mut fx = SceneEffects::new();
@@ -444,6 +543,7 @@ mod tests {
                         assert!(within(o[8 + i], 0.0, RIPPLE_REACH), "{o:?}");
                         assert!(within(o[12 + i], 0.0, PULSE_OPACITY), "{o:?}");
                     }
+                    assert!(within(o[16], 0.0, TAU) && within(o[17], 0.0, TAU), "{o:?}");
                 }
             }
         }

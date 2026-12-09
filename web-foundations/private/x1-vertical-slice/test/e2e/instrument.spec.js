@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 async function capture(page, name) {
@@ -74,6 +74,16 @@ const brightness = (page) => page.locator('#scene').evaluate((canvas) => new Pro
   let sum = 0;
   for (let i = 0; i < data.length; i += 4) sum += data[i] + data[i + 1] + data[i + 2];
   resolve(sum / (data.length / 4) / 765);
+})));
+// RGBA of the foreground plants left of the player (x 7-29 %, y 64-78 % of the canvas), read
+// right after the app's own frame callback.
+const plants = (page) => page.locator('#scene').evaluate((canvas) => new Promise((resolve) => requestAnimationFrame(() => {
+  const copy = document.createElement('canvas');
+  copy.width = canvas.width; copy.height = canvas.height;
+  const context = copy.getContext('2d');
+  context.drawImage(canvas, 0, 0);
+  const [x, y] = [Math.round(canvas.width * 0.07), Math.round(canvas.height * 0.64)];
+  resolve([...context.getImageData(x, y, Math.round(canvas.width * 0.22), Math.round(canvas.height * 0.14)).data]);
 })));
 async function seek(page, value) {
   await page.locator('#progress').fill(String(value));
@@ -563,6 +573,55 @@ test("kicks launch Titania's aura pulses and the wind; pause holds, a seek puts 
     await page.waitForTimeout(250);
   }
   expect((await diagnostic(page)).time).toBeGreaterThan(1);
+});
+
+// Task 12f F20: the foliage visibly moves. The GPU's bend of three real glowing plants (read
+// back after the vertex stage) equals rust/src/foliage.rs `bend`, computed here by a separate
+// copy of the kernel; each plant moves between probes; the tallest bent plant fits the culling
+// bound; and with the camera held, the foreground plants' pixels change while playing and not
+// while paused. (Those pixels also change with the light and fog: the readback, not the
+// pixels, is the proof that the plants move.)
+test('the foliage bends on the GPU exactly as Rust computes, and holds while paused @gpu', async ({ page }) => {
+  test.setTimeout(120000);
+  const kernel = (await WebAssembly.instantiate(await readFile(resolve('public/wasm/visualizer_kernel.wasm')))).instance.exports;
+  const { TALLEST } = await import('../../src/visualizers/night/foliage.js');
+  await ready(page, '&camera=fixed', { models: false });
+  await expect.poll(async () => (await diagnostic(page)).modelState, { timeout: 90000 }).toBe('ready');
+  await page.locator('#play').click();
+  const bends = []; // [probe][plant] = Rust's bend
+  for (let n = 0; n < 3; n++) {
+    bends.push([]);
+    await page.waitForTimeout(1200);
+    const probe = await page.evaluate(() => window.orreryFoliageProbe());
+    expect(probe.tallest).toBeLessThanOrEqual(TALLEST);
+    for (const plant of probe.plants) {
+      expect(plant.written).toBe(1);
+      const bend = [0, 1, 2].map((axis) => kernel.foliage_bend(axis, plant.root[0], plant.root[1], plant.tall, plant.h,
+        probe.windPhase, probe.windStrength, probe.flutterPhase));
+      for (let axis = 0; axis < 3; axis++) expect(Math.abs(plant.gpu[axis] - plant.rest[axis] - bend[axis])).toBeLessThan(0.001);
+      bends.at(-1).push(bend);
+    }
+  }
+  // Each plant moved between successive probes (by more than 1 mm at some step).
+  for (let i = 0; i < 3; i++) {
+    const steps = [1, 2].map((n) => Math.hypot(...[0, 2].map((a) => bends[n][i][a] - bends[n - 1][i][a])));
+    expect(Math.max(...steps), `plant ${i}`).toBeGreaterThan(0.001);
+  }
+  // The foreground plants left of the player (fixed camera): the share of their pixels that
+  // changed by more than 6/255 in 2 s of play, and in 1 s of pause.
+  const changed = (a, b) => {
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) if (Math.max(...[0, 1, 2].map((c) => Math.abs(a[i + c] - b[i + c]))) > 6) n++;
+    return n / (a.length / 4);
+  };
+  const first = await plants(page);
+  await page.waitForTimeout(2000);
+  expect(changed(first, await plants(page))).toBeGreaterThan(0.02);
+  await page.locator('#play').click();
+  await page.waitForTimeout(800); // the pause lands
+  const held = await plants(page);
+  await page.waitForTimeout(1000);
+  expect(changed(held, await plants(page))).toBe(0);
 });
 
 test('silence after sound settles the forest @gpu', async ({ page }) => {
