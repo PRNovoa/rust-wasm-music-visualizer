@@ -13,6 +13,7 @@ import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
 import { DEFAULT_PRESET, PRESETS, createPresetDriver } from './presets.js';
 import { createShip } from './ship.js';
+import { createFlight } from './flight.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -22,7 +23,7 @@ import '../../style.css';
 import './the-eternal.css';
 
 /** Exports que main.js necesita de mi kernel; se comprueban por nombre al cargar. */
-const KERNEL_EXPORTS = ['envelope', 'shape', 'tentacle_wave', 'glow'];
+const KERNEL_EXPORTS = ['envelope', 'shape', 'tentacle_wave', 'glow', 'spring_pos', 'spring_vel'];
 /** Ataque de la envolvente en segundos (Designed): reacciona enseguida al sonido. */
 const ATTACK_S = 0.05;
 /** Caída mínima con movimiento reducido (Designed): todo se relaja más despacio. */
@@ -77,13 +78,24 @@ function showShipStatus(state, message) {
   element.classList.toggle('error', state === 'error');
   element.hidden = state === 'ready';
 }
-/** Modo nave (decisiones 20 y 37): botón Ship o N. En la nave, el ratón no orbita, Space/Shift suben y
- * bajan (vuelo en el paso 3) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
+/** Teclas de vuelo pulsadas ahora mismo (solo cuentan en modo nave). */
+const FLIGHT_KEYS = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'up', shift: 'down' };
+const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
+const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) flightKeys[key] = false; };
+let flight;
+/** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
+ * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
 function setShipMode(on) {
+  releaseFlightKeys();
+  // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
+  if (on) flight?.fromPosition(camera.position.toArray());
+  else orbit?.update();
+  // El foco pasa al lienzo: si se quedara en el botón Ship, Space (subir) también lo "pulsaría" y te sacaría.
+  if (on) canvas.focus({ preventScroll: true });
   ship?.setActive(on);
   $('ship').setAttribute('aria-pressed', String(Boolean(on)));
   if (orbit) orbit.enabled = !on;
-  $('motion-note').textContent = on ? 'Ship mode: P plays or pauses.' : $('motion').checked ? 'Almost still. Sound changes the light.' : 'Drag to orbit. Scroll to explore.';
+  $('motion-note').textContent = on ? 'Ship mode: WASD to fly, Space / Shift up and down, P plays or pauses.' : $('motion').checked ? 'Almost still. Sound changes the light.' : 'Drag to orbit. Scroll to explore.';
 }
 function showModelStatus(state, message) {
   const element = $('model-status');
@@ -276,6 +288,17 @@ listen(document, 'pointerdown', (event) => {
 listen(document, 'keydown', (event) => {
   if (event.key === 'Escape' && openButton) { event.preventDefault(); closePanel(); }
 });
+// Vuelo: se mantiene pulsado mientras la tecla esté abajo. No cuenta escribiendo en un control ni con
+// Ctrl/Cmd/Alt; al perder el foco la ventana se sueltan todas (si no, la nave seguiría sola).
+function flightKey(event, down) {
+  const name = FLIGHT_KEYS[event.key.toLowerCase()];
+  if (!name || !ship?.active) return;
+  if (down && (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, select, textarea'))) return;
+  flightKeys[name] = down;
+}
+listen(document, 'keydown', (event) => flightKey(event, true));
+listen(document, 'keyup', (event) => flightKey(event, false));
+listen(window, 'blur', releaseFlightKeys);
 listen(document, 'keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const element = event.target;
@@ -302,7 +325,7 @@ listen(document, 'keydown', (event) => {
   if (event.repeat && !key.startsWith('arrow')) return;
   actions[key]();
 });
-listen(document, 'visibilitychange', () => { lastFrame = performance.now(); clearHistory(); });
+listen(document, 'visibilitychange', () => { lastFrame = performance.now(); clearHistory(); releaseFlightKeys(); });
 
 async function loadKernel() {
   try {
@@ -315,6 +338,7 @@ async function loadKernel() {
       if (typeof instance.exports[name] !== 'function') throw Error(`Missing kernel export: ${name}`);
     }
     kernel = instance.exports;
+    flight = createFlight(kernel);
     presetDriver = createPresetDriver(kernel, $('preset').value);
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run node src/visualizers/the-eternal/scripts/build-wasm.mjs, serve over HTTP, and reload.`;
@@ -362,6 +386,12 @@ function animate(now) {
     };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
+  // Modo nave: la cámara la mueve el vuelo (siempre apuntando a la criatura); la cabina viaja con ella.
+  if (ship?.active && flight) {
+    const pose = flight.update({ keys: flightKeys, delta });
+    camera.position.set(...pose.position);
+    camera.lookAt(...pose.target);
+  }
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
@@ -414,7 +444,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active),
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state,
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

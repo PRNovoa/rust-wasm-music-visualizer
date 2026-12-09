@@ -159,3 +159,20 @@ test('modo nave: si la cabina no carga, el error es legible y la música sigue',
   await page.keyboard.press('p');
   await expect.poll(async () => (await state(page)).playing).toBe(true);
 });
+
+test('vuelo (A2): D rodea a la criatura, Space sube, W acerca sin pasar del límite de 5', async ({ page }) => {
+  const errors = await open(page);
+  await page.locator('#ship').click(); // entrar con el botón: el foco pasa al lienzo
+  await expect(page.locator('#scene')).toBeFocused();
+  const start = (await state(page)).flight;
+  await page.keyboard.down('d'); await page.waitForTimeout(800); await page.keyboard.up('d');
+  await expect.poll(async () => (await state(page)).flight.azimuth).toBeGreaterThan(start.azimuth + 0.2);
+  await page.keyboard.down(' '); await page.waitForTimeout(600); await page.keyboard.up(' ');
+  expect((await state(page)).shipMode).toBe(true); // Space subió, no pulsó el botón Ship
+  await expect.poll(async () => (await state(page)).flight.height).toBeGreaterThan(start.height + 0.5);
+  await page.keyboard.down('w'); await page.waitForTimeout(3000); await page.keyboard.up('w');
+  await expect.poll(async () => (await state(page)).flight.distance).toBe(5);
+  const [x, y, z] = (await state(page)).camera;
+  expect(Math.hypot(x, y - 0.1, z)).toBeGreaterThanOrEqual(5 - 1e-6); // nunca dentro de la criatura
+  expect(errors).toEqual([]);
+});
