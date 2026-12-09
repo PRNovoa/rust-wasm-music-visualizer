@@ -96,3 +96,19 @@ test('brillo de motor detrás de la cápsula, visible solo desde fuera; dispose 
   view.dispose();
   assert.equal(ship.rig.getObjectByName('engine-glow'), undefined);
 });
+
+test('luces exteriores: iluminan la cápsula desde fuera y no llegan a la criatura (≥ 5 por delante de la nave)', () => {
+  const { view, ship, run } = make();
+  const lights = ['exterior-light-0', 'exterior-light-1'].map((n) => ship.rig.getObjectByName(n));
+  assert.ok(lights.every((l) => l?.isLight && !l.visible), 'existen, apagadas dentro');
+  view.setOutside(true);
+  run(0.5);
+  for (const light of lights) {
+    assert.ok(light.visible, 'encendidas fuera');
+    const toCreature = light.position.distanceTo(new THREE.Vector3(0, 0, -5)); // la criatura, como poco, 5 por delante
+    assert.ok(light.distance < toCreature, `alcance ${light.distance} < ${toCreature.toFixed(2)}`);
+    assert.ok(light.position.z > 0, 'por detrás de la cabina');
+  }
+  view.dispose();
+  assert.equal(ship.rig.getObjectByName('exterior-light-0'), undefined);
+});

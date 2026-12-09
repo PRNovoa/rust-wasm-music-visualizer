@@ -7,6 +7,7 @@
 // Lo que no cambia se importa del host sin copiarlo.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { AudioTransport } from '../../audio.js';
 import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
@@ -48,7 +49,7 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, ship, weapons, fatalError;
+let kernel, renderer, orbit, visualizer, ship, weapons, shipEnvironment, fatalError;
 const firing = createFiring();
 /** Recuento de disparos para el diagnóstico ?test=1 (los e2e comprueban el límite de destellos con él). */
 const shots = { lasers: 0, flashes: 0, tracers: 0, lastPart: null };
@@ -189,6 +190,13 @@ try {
   orbit.addEventListener('start', () => { $('drift').checked = false; });
   weapons = createWeapons({ THREE, scene });
   ship = createShip({ THREE, scene, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
+  // Mapa de entorno solo para la nave (decisión 53): su metal reflejaba negro. Se genera una vez.
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  shipEnvironment = pmrem.fromScene(room, 0.04).texture;
+  room.dispose();
+  pmrem.dispose();
+  ship.setEnvironment(shipEnvironment);
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus, tentacleWave: (...args) => kernel?.tentacle_wave(...args) ?? 0 } });
   centerCamera();
 } catch {
@@ -499,6 +507,7 @@ function dispose() {
   visualizer?.dispose();
   exterior?.dispose(); // VISTA EXTERIOR
   ship?.dispose();
+  shipEnvironment?.dispose();
   weapons?.dispose();
   renderer?.dispose();
   transport.dispose();

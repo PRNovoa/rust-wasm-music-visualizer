@@ -13,8 +13,13 @@ const CHASE = { back: 5.5, up: 1.6, lookAhead: 2.5 };
 /** Vista por defecto en tres cuartos, 0,6 rad (≈35°) a un lado: el modelo es una cabina de interior y justo
  * desde detrás solo se ve la silueta oscura del respaldo; de lado se ve el casco, los cañones y los rayos. */
 const THREE_QUARTER = 0.6;
-/** Luz exterior solo en esta vista: la parte trasera de la cápsula no recibía ninguna luz y se veía negra. */
-const EXTERIOR_LIGHT = { color: '#bfe8ff', intensity: 6, distance: 8, position: [0, 1.5, 4] };
+/** Luces exteriores solo en esta vista (decisión 53): la parte trasera de la cápsula no recibía luz y se veía
+ * negra; con intensidad 6, la caída física (decay 2) dejaba muy poca a 3–4 m. Una alta detrás y otra baja
+ * por detrás y a un lado. Alcance 7 m: la criatura queda siempre a ≥ 9 m de ellas y no se ilumina. */
+const EXTERIOR_LIGHTS = [
+  { color: '#d6efff', intensity: 160, distance: 7, position: [0, 1.2, 3] },
+  { color: '#ffd6f4', intensity: 90, distance: 7, position: [2.2, -0.6, 2.5] },
+];
 /** Arrastrar rodea más que en la cabina: el giro de la cabeza (±70°) se multiplica por 1,6 (≈ ±112°). */
 const ORBIT_GAIN = 1.6;
 /** Transición cabina ↔ fuera: muelle crítico de 1,6 Hz (≈0,5 s) de MI kernel. */
@@ -30,11 +35,14 @@ export function createExteriorView({ THREE, kernel, ship }) {
   glow.position.set(0, -0.15, 1.75); // detrás de la cabina (su parte trasera queda en z ≈ +1,5 de la nave)
   glow.visible = false;
   ship.rig.add(glow);
-  const light = new THREE.PointLight(EXTERIOR_LIGHT.color, EXTERIOR_LIGHT.intensity, EXTERIOR_LIGHT.distance, 2);
-  light.name = 'exterior-light';
-  light.position.set(...EXTERIOR_LIGHT.position);
-  light.visible = false;
-  ship.rig.add(light);
+  const lights = EXTERIOR_LIGHTS.map(({ color, intensity, distance, position }, i) => {
+    const light = new THREE.PointLight(color, intensity, distance, 2);
+    light.name = `exterior-light-${i}`;
+    light.position.set(...position);
+    light.visible = false;
+    ship.rig.add(light);
+    return light;
+  });
 
   const blend = { value: 0, vel: 0, target: 0 };
   const distance = Math.hypot(CHASE.back, CHASE.up);
@@ -59,7 +67,8 @@ export function createExteriorView({ THREE, kernel, ship }) {
         blend.vel = kernel.spring_vel(blend.value, blend.vel, blend.target, dt, BLEND_HZ, 1);
         blend.value = Math.min(1, Math.max(0, value));
       }
-      glow.visible = light.visible = blend.value > 0.01;
+      glow.visible = blend.value > 0.01;
+      for (const light of lights) light.visible = glow.visible;
       if (blend.value < 1e-4) return; // dentro: la cámara de la cabina tal cual
       const yaw = THREE_QUARTER + (Number.isFinite(head.yaw) ? head.yaw : 0) * ORBIT_GAIN;
       const pitch = elevation + (Number.isFinite(head.pitch) ? head.pitch : 0) * 0.5;
@@ -75,8 +84,8 @@ export function createExteriorView({ THREE, kernel, ship }) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      ship.rig.remove(glow, light);
-      light.dispose();
+      ship.rig.remove(glow, ...lights);
+      for (const light of lights) light.dispose();
       glow.geometry.dispose();
       glow.material.dispose();
     },

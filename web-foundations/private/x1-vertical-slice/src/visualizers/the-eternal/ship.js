@@ -36,6 +36,10 @@ const GUN_LIGHT = { color: '#9ffcff', intensity: 8, distance: 3 };
 /** Luz interior (decisión 47): sobre la cabeza del piloto, 2,5 m de alcance (la criatura está a ≥ 5). */
 const COCKPIT_LIGHT = { color: '#cfefff', intensity: 4, distance: 2.5, position: [0, 0.35, 0.25] };
 
+/** Reflejo del entorno en la nave (decisión 53): sus materiales son metálicos y sin mapa de entorno reflejaban
+ * negro (por fuera la cápsula se veía oscura aunque hubiera luces). Solo la nave: la criatura no cambia. */
+const ENV_INTENSITY = 0.7;
+
 const unit = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
 
 export function createShip({ THREE, scene, camera, options = {} }) {
@@ -74,6 +78,19 @@ export function createShip({ THREE, scene, camera, options = {} }) {
   let loading = false;
   let disposed = false;
   let stickPivot = null;
+  let environment = null;
+  /** Aplica el mapa de entorno a todos los materiales estándar de la nave (cabina y cañones). */
+  const applyEnvironment = (root) => {
+    if (!environment) return;
+    root.traverse((o) => {
+      for (const material of [].concat(o.material ?? [])) {
+        if (!material.isMeshStandardMaterial) continue;
+        material.envMap = environment;
+        material.envMapIntensity = ENV_INTENSITY;
+        material.needsUpdate = true;
+      }
+    });
+  };
   const look = new THREE.Matrix4();
   const up = new THREE.Vector3(0, 1, 0);
   const target = new THREE.Vector3();
@@ -102,6 +119,7 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       gltf.scene.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
       cockpit.add(gltf.scene);
       stickPivot = buildStickPivot(THREE, gltf.scene);
+      applyEnvironment(gltf.scene);
       onStatus('ready', 'Ship ready.');
     }, (error) => {
       if (!disposed) onStatus('error', `The cockpit could not load (${error?.message ?? error}). Ship mode still works.`);
@@ -135,6 +153,11 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       // Palanca en coordenadas de la cabina (mira a +Z): +X de giro empuja la punta hacia delante,
       // +Z de giro la lleva a −X, que es la derecha del piloto.
       if (stickPivot) stickPivot.rotation.set(-STICK_TILT * unit(stick.y), 0, STICK_TILT * unit(stick.x));
+    },
+    /** Mapa de entorno (PMREM) solo para la nave; si la cabina carga después, se le aplica al cargar. */
+    setEnvironment(texture) {
+      environment = texture;
+      applyEnvironment(rig);
     },
     /** Fogonazo en las dos bocas al disparar el láser. flash: el disparo lleva destello (firing.js ya limita a 3/s). */
     flashGuns({ flash, reducedMotion }) {

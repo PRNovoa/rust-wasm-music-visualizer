@@ -260,3 +260,21 @@ test('cada cañón va unido al casco con un soporte que llega desde el cañón h
   }
   ship.dispose();
 });
+
+test('mapa de entorno solo para la nave: se aplica a la cabina (aunque cargue después) y a los cañones', async () => {
+  const loader = deferredLoader();
+  const { ship } = make(loader);
+  const environment = new THREE.Texture();
+  ship.setEnvironment(environment);
+  ship.setActive(true);
+  loader.resolve(fakeCockpit());
+  await tick();
+  const materials = new Set();
+  ship.rig.traverse((o) => { if (o.isMesh && o.material?.isMeshStandardMaterial) materials.add(o.material); });
+  assert.ok(materials.size >= 3, 'cabina, palanca y cañones');
+  for (const material of materials) {
+    assert.equal(material.envMap, environment);
+    assert.ok(material.envMapIntensity > 0 && material.envMapIntensity <= 1);
+  }
+  ship.dispose();
+});
