@@ -490,3 +490,17 @@ test('unlit: la furia tiñe de rojo toda la criatura y al acabar vuelve exactame
   assert.ok(skin.color.equals(new THREE.Color('#ffffff')), 'vuelve a su color');
   visualizer.dispose();
 });
+
+test('más roja con cada disparo: el rojo crece al bajar la vida y cada impacto da un golpe de rojo extra', async () => {
+  const { visualizer, skin } = await unlitCreature();
+  const greenWith = (combat) => { visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 0, health: 1, hitFlash: 0, ...combat } } })); return skin.color.g; };
+  const full = greenWith({});
+  assert.equal(full, 1, 'con la vida llena y sin golpe: su color original');
+  const half = greenWith({ health: 0.5 });
+  const almost = greenWith({ health: 0.1 });
+  const hit = greenWith({ health: 0.5, hitFlash: 1 });
+  assert.ok(half < full && almost < half, `progresivo: ${full} > ${half} > ${almost}`);
+  assert.ok(hit < half, `golpe extra: ${hit} < ${half}`);
+  assert.ok(skin.color.r >= skin.color.g, 'tira a rojo');
+  visualizer.dispose();
+});

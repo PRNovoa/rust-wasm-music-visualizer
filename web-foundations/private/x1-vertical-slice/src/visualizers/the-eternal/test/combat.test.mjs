@@ -101,3 +101,27 @@ test('reset (seek, R, salir de la nave): vida llena, sin furia ni retroceso; par
   const out = combat.update({ delta: Number.NaN, active: true });
   assert.deepEqual([out.health, out.fury, out.recoil.head], [1, 0, 0]);
 });
+
+// ---------- Más rojo con cada disparo y mega explosión a 0 (decisión 57) ----------
+
+test('cada impacto da un golpe de rojo (hitFlash = 1) que se desvanece en ~0,3 s', () => {
+  const combat = createCombat(kernel);
+  assert.equal(run(combat, 0.1).hitFlash, 0);
+  combat.hit('head');
+  assert.equal(combat.update({ delta: 0, active: true }).hitFlash, 1);
+  const half = run(combat, 0.15).hitFlash;
+  assert.ok(half > 0.1 && half < 0.9, `a medio camino: ${half}`);
+  assert.equal(run(combat, 0.3).hitFlash, 0);
+});
+
+test('al perder toda la vida "explota" una sola vez, justo en el frame en que llega a 0', () => {
+  const combat = createCombat(kernel);
+  const frames = [];
+  for (let i = 0; i < 40; i++) { combat.hit('body'); frames.push(combat.update({ delta: 1 / 60, active: true })); }
+  for (let i = 0; i < 120; i++) frames.push(combat.update({ delta: 1 / 60, active: true }));
+  const explosions = frames.filter((f) => f.exploded);
+  assert.equal(explosions.length, 1, 'una sola explosión');
+  const at = frames.findIndex((f) => f.exploded);
+  assert.equal(frames[at].health, 0);
+  assert.ok(frames[at - 1].health > 0, 'justo al llegar a 0');
+});

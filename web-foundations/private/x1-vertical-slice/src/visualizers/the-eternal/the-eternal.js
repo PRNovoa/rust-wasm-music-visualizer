@@ -56,6 +56,11 @@ const FURY_EXAGGERATION = 0.6;
 const UNLIT_GLOW_GAIN = 0.3;
 const UNLIT_GLOW_MAX = 2.2;
 const UNLIT_FURY_TINT = 0.75;
+/** Más roja con cada disparo (decisión 57): rojo = 0,9 × (vida perdida) + 0,6 × golpe de rojo (hitFlash);
+ * en furia, rojo completo. Con la vida llena y sin golpe, el color original exacto. (Con 0,6 y 0,4, a media
+ * vida apenas se notaba en las capturas.) */
+const DAMAGE_TINT = 0.9;
+const HIT_TINT = 0.6;
 const STRETCH_ANGLE = 0.6;
 
 export function createVisualizer({ scene, THREE, options = {} }) {
@@ -173,7 +178,9 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       rig?.restore();
       mixer?.setTime(clipTime);
       const combat = values.combat ?? {};
-      const fury = Number.isFinite(combat.fury) ? Math.min(1, Math.max(0, combat.fury)) : 0;
+      const unitOr = (v, fallback) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
+      const fury = unitOr(combat.fury, 0);
+      const redness = Math.max(fury, Math.min(1, DAMAGE_TINT * (1 - unitOr(combat.health, 1)) + HIT_TINT * unitOr(combat.hitFlash, 0)));
       const pulse = rig ? applyChannels(values.channels ?? {}, reducedMotion ? 1 : 1 + FURY_EXAGGERATION * fury) : 0;
       if (rig) applyRecoil(combat.recoil ?? {}, reducedMotion ? REDUCED_RECOIL : 1);
       // El giro se congela donde esté (sin saltos) con movimiento reducido o con el universo quieto.
@@ -186,12 +193,12 @@ export function createVisualizer({ scene, THREE, options = {} }) {
           // Unlit (el modelo real): el color multiplica la textura. En reposo exactamente el original.
           const k = Math.min(UNLIT_GLOW_MAX, Math.max(1, 1 + UNLIT_GLOW_GAIN * (total - GLOW_REST)));
           material.color.copy(glowBase.get(material)).multiplyScalar(k);
-          if (fury > 0) material.color.lerp(furyTint.copy(furyRed).multiplyScalar(k), UNLIT_FURY_TINT * fury);
+          if (redness > 0) material.color.lerp(furyTint.copy(furyRed).multiplyScalar(k), UNLIT_FURY_TINT * redness);
         } else {
           material.emissiveIntensity = total;
-          // Furia: del color original hacia rojo; con fury = 0 vuelve exactamente al original.
+          // Daño y furia: del color original hacia rojo; sin daño ni furia vuelve exactamente al original.
           material.emissive.copy(glowBase.get(material));
-          if (fury > 0) material.emissive.lerp(furyRed, fury);
+          if (redness > 0) material.emissive.lerp(furyRed, redness);
         }
       }
     },

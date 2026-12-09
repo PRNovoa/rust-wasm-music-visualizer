@@ -18,6 +18,7 @@ import { createFlight, createHeadLook } from './flight.js';
 import { createFiring } from './firing.js';
 import { createWeapons } from './weapons.js';
 import { createCombat } from './combat.js';
+import { createExplosion } from './explosion.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -49,7 +50,10 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, ship, weapons, shipEnvironment, fatalError;
+let kernel, renderer, orbit, visualizer, ship, weapons, explosion, shipEnvironment, fatalError;
+const shakeOffset = new THREE.Vector3();
+/** Recuento de explosiones para el diagnóstico ?test=1. */
+let explosions = 0;
 const firing = createFiring();
 /** Recuento de disparos para el diagnóstico ?test=1 (los e2e comprueban el límite de destellos con él). */
 const shots = { lasers: 0, flashes: 0, tracers: 0, lastPart: null };
@@ -189,6 +193,7 @@ try {
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
   weapons = createWeapons({ THREE, scene });
+  explosion = createExplosion({ THREE, scene });
   ship = createShip({ THREE, scene, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
   // Mapa de entorno solo para la nave (decisión 53): su metal reflejaba negro. Se genera una vez.
   const pmrem = new THREE.PMREMGenerator(renderer);
@@ -438,6 +443,7 @@ function animate(now) {
     const { azimuth, distance } = flight.motion;
     const look = head.update(delta);
     ship.update({ pose, head: look, stick: { x: azimuth, y: distance }, delta });
+    camera.position.add(explosion.shake(shakeOffset)); // sacudida de la mega explosión (0 con movimiento reducido)
   }
   // Disparos (paso 4 de A2): solo en modo nave y con la música sonando. Láser en cada onset de graves hacia
   // una parte del cuerpo; trazadoras con la energía hacia el torso. firing.js decide, weapons.js dibuja.
@@ -461,6 +467,12 @@ function animate(now) {
   }
   weapons?.update(delta, $('motion').checked);
   if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
+  // Mega explosión al perder toda la vida (decisión 57), desde el torso; justo después, la furia.
+  if (combatState.exploded) {
+    const at = visualizer?.aimPoint(hitPoint);
+    if (at) { explosion.trigger(at, $('motion').checked); explosions++; }
+  }
+  explosion?.update(delta, $('motion').checked);
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
@@ -503,6 +515,7 @@ function dispose() {
   ship?.dispose();
   shipEnvironment?.dispose();
   weapons?.dispose();
+  explosion?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
@@ -515,7 +528,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies },
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
