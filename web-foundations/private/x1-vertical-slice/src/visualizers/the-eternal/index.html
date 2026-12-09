@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Copia adaptada de index.html del host. Mismos ids de controles (main.js y los atajos dependen de ellos),
-     pero sin "ventana": el lienzo ocupa toda la página y los controles son 4 planetas-botón (decisiones 14 y 17).
-     PRUEBA de estilos de panel: Track = cristal, Settings = holograma, Info = panel inferior. -->
+     pero sin "ventana": el lienzo ocupa toda la página y la interfaz es el HUD de una cabina (decisión 24).
+     PRUEBA de estilos de HUD (decisión 21): holográfico (body.hud-holo) o caza minimalista (body.hud-fighter). -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -10,29 +10,52 @@
     <link rel="icon" href="data:," />
     <title>The Eternal — a listening creature</title>
   </head>
-  <body class="eternal">
+  <body class="eternal hud-holo">
     <canvas id="scene" tabindex="0" aria-label="3D creature floating in space. Drag to orbit, scroll to zoom." aria-describedby="mapping-note"></canvas>
     <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
 
     <main class="hud">
-      <header class="masthead">
+      <header class="masthead hud-box">
         <h1>The Eternal</h1>
         <p>It sleeps in silence. Your music wakes it.</p>
       </header>
-      <p id="fps-readout" class="fps" aria-hidden="true">Waiting for renderer</p>
+
+      <!-- Telemetría: lecturas Computed del host (BPM, relojes) y del renderer. -->
+      <aside class="hud-telemetry hud-box" aria-label="Telemetry">
+        <p id="fps-readout">Waiting for renderer</p>
+        <div class="bpm-readout"><span>Rhythm (Computed)</span><output id="bpm-output" aria-live="off">— BPM</output></div>
+        <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </aside>
+
+      <!-- Mira central: decorativa, enmarca a la criatura. -->
+      <svg class="hud-reticle" viewBox="-100 -100 200 200" aria-hidden="true" focusable="false">
+        <circle r="78" class="ring" />
+        <circle r="62" class="ring dashed" />
+        <path d="M -96 0 H -70 M 70 0 H 96 M 0 -96 V -70 M 0 70 V 96" class="tick" />
+        <path d="M -40 -8 L -40 -40 L -8 -40 M 8 -40 L 40 -40 L 40 -8 M 40 8 L 40 40 L 8 40 M -8 40 L -40 40 L -40 8" class="bracket" />
+        <circle r="2.5" class="dot" />
+      </svg>
+
+      <!-- Medidores: lecturas Measured después de la envolvente de Rust. Cada .gauge pinta un anillo con --level. -->
+      <section class="hud-gauges hud-box" aria-label="Measured audio features after the Rust envelope">
+        <div class="gauge" style="--level: 0"><label for="rms-meter">Energy</label><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="bass-meter">Bass</label><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="mid-meter">Mids</label><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="high-meter">Highs</label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div>
+      </section>
+
       <p id="render-error" role="alert" hidden></p>
       <p id="model-status" class="model-status" role="status">Waking The Eternal…</p>
 
-      <!-- Planetas: botones reales; hud.js dibuja un planeta 3D detrás de cada uno (data-planet). -->
-      <nav class="planets" aria-label="Instrument controls">
-        <button id="planet-settings" class="planet" data-planet="settings" type="button" aria-expanded="false" aria-controls="panel-settings"><span class="planet-label">Settings</span></button>
-        <button id="planet-track" class="planet" data-planet="track" type="button" aria-expanded="false" aria-controls="panel-track"><span class="planet-label">Track</span></button>
-        <button class="planet planet-play primary" id="play" data-planet="play" type="button" disabled>Play</button>
-        <button id="help-toggle" class="planet" data-planet="info" type="button" aria-expanded="false" aria-controls="help"><span class="planet-label">Info <kbd>?</kbd></span></button>
+      <!-- Pestañas del HUD: abren un panel cada una; Play en el centro. -->
+      <nav class="hud-tabs" aria-label="Instrument controls">
+        <button id="tab-track" class="hud-tab" type="button" aria-expanded="false" aria-controls="panel-track">Track</button>
+        <button id="tab-settings" class="hud-tab" type="button" aria-expanded="false" aria-controls="panel-settings">Settings</button>
+        <button class="primary hud-play" id="play" type="button" disabled>Play</button>
+        <button id="help-toggle" class="hud-tab" type="button" aria-expanded="false" aria-controls="help">Info <kbd>?</kbd></button>
       </nav>
 
-      <!-- Panel Track (estilo de prueba: cristal junto al planeta). -->
-      <section id="panel-track" class="panel panel-glass" aria-labelledby="panel-track-heading" hidden>
+      <section id="panel-track" class="panel hud-box" aria-labelledby="panel-track-heading" hidden>
         <h2 id="panel-track-heading" tabindex="-1">Give it something to hear</h2>
         <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
         <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button></div></div>
@@ -40,8 +63,7 @@
         <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
       </section>
 
-      <!-- Panel Settings (estilo de prueba: holograma sin fondo). -->
-      <section id="panel-settings" class="panel panel-holo" aria-labelledby="panel-settings-heading" hidden>
+      <section id="panel-settings" class="panel hud-box" aria-labelledby="panel-settings-heading" hidden>
         <h2 id="panel-settings-heading" tabindex="-1">Settings</h2>
         <div class="transport-row">
           <button id="mute" type="button" aria-pressed="false">Mute</button>
@@ -58,21 +80,15 @@
         <label for="angle">View angle <output id="angle-output" for="angle">24°</output></label>
         <input id="angle" type="range" min="-180" max="180" step="1" value="24" />
         <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+        <label for="hud-style">HUD style (trial)
+          <select id="hud-style"><option value="holo" selected>Holographic</option><option value="fighter">Fighter</option></select>
+        </label>
       </section>
 
-      <!-- Panel Info (estilo de prueba: panel inferior deslizable). Es el #help del host. -->
-      <section id="help" class="panel panel-sheet" aria-labelledby="help-heading" hidden>
+      <section id="help" class="panel hud-box panel-wide" aria-labelledby="help-heading" hidden>
         <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
-        <p>Choose an audio file in Track, then press the big planet. The creature breathes slowly even in silence; the music swells its body, ripples its tentacles and lights its eyes. Reduce motion keeps it almost still while light still follows the sound.</p>
+        <p>Choose an audio file in Track, then press Play. The creature breathes slowly even in silence; the music swells its body, ripples its tentacles and lights its eyes. Reduce motion keeps it almost still while light still follows the sound.</p>
         <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide info</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close panel</dd></div></dl>
-        <section class="readings" aria-label="Measured audio features after the Rust envelope">
-          <div><label for="rms-meter">Energy <span>Measured → envelope</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
-          <div><label for="bass-meter">Bass <span>Measured → envelope</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
-          <div><label for="mid-meter">Mids <span>Measured → envelope</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
-          <div><label for="high-meter">Highs <span>Measured → envelope</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
-          <div class="bpm-readout"><span>Rhythm estimate (Computed)</span><output id="bpm-output" aria-live="off">— BPM</output></div>
-          <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
-        </section>
         <section class="correspondence" aria-labelledby="correspondence-heading">
           <h3 id="correspondence-heading">Declared correspondence</h3>
           <p>Every visual change names its source. Measured / Computed inputs pass through my Rust kernel into Designed, bounded values — not a simulation of a real creature.</p>
@@ -82,7 +98,7 @@
               <tr><td>RMS, bass, mid, high</td><td>Measured</td><td><code>envelope</code></td><td>Fast attack (0.05 s), slow release (0.08–1.5 s): reacts at once, relaxes slowly</td></tr>
               <tr><td>Enveloped feature</td><td>Designed curve</td><td><code>shape</code></td><td>Silent below a threshold, then a power curve: soft sound moves little, loud sound a lot</td></tr>
               <tr><td>High band</td><td>Measured</td><td><code>tentacle_wave</code></td><td>Wave travelling from body to tentacle tip, ±0.6 rad</td></tr>
-              <tr><td>RMS energy</td><td>Measured</td><td><code>glow</code></td><td>Eye, sun and planet glow; never fully dark</td></tr>
+              <tr><td>RMS energy</td><td>Measured</td><td><code>glow</code></td><td>Eye and sun glow 0.2–2.5; never fully dark</td></tr>
               <tr><td>Silence</td><td>—</td><td>all</td><td>Rest pose: the creature sleeps</td></tr>
             </tbody>
           </table>

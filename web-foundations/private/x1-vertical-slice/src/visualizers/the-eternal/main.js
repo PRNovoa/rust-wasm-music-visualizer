@@ -11,7 +11,6 @@ import { AudioTransport } from '../../audio.js';
 import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
-import { createHud } from './hud.js';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
 import fixtureUrl from '../../../public/audio/fixture-tone.wav?url';
@@ -32,7 +31,7 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, hud, fatalError;
+let kernel, renderer, orbit, visualizer, fatalError;
 let disposed = false;
 let contextLost = false;
 let smoothed = silence();
@@ -101,15 +100,6 @@ function placeCamera(offset) {
   camera.position.set(Math.sin(angle) * distance, 3.25, Math.cos(angle) * distance);
   camera.lookAt(0, 0.1, 0);
 }
-/** Centro y diámetro de cada planeta-botón, en píxeles del lienzo: hud.js dibuja ahí su planeta 3D. */
-function layoutPlanets() {
-  if (!hud) return;
-  const origin = canvas.getBoundingClientRect();
-  hud.layout([...document.querySelectorAll('[data-planet]')].map((button) => {
-    const box = button.getBoundingClientRect();
-    return { key: button.dataset.planet, x: box.left - origin.left + box.width / 2, y: box.top - origin.top + box.height / 2, size: Math.min(box.width, box.height) };
-  }));
-}
 function resize() {
   if (!renderer || disposed) return;
   const { width, height } = canvas.getBoundingClientRect();
@@ -121,8 +111,6 @@ function resize() {
   camera.updateProjectionMatrix();
   if ($('drift').checked) placeCamera(0);
   visualizer?.resize({ width, height, pixelRatio });
-  hud?.resize(width, height);
-  layoutPlanets();
 }
 
 try {
@@ -132,7 +120,6 @@ try {
   renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.info.autoReset = false; // dos pasadas por frame (escena + planetas): se reinicia a mano en animate
   $('fps-readout').textContent = 'WebGL2 ready';
   orbit = new OrbitControls(camera, canvas);
   orbit.enablePan = false;
@@ -143,7 +130,6 @@ try {
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus } });
-  hud = createHud({ THREE });
   centerCamera();
 } catch {
   fatalError = 'WebGL2 is unavailable. Try a browser with hardware acceleration, then reload.';
@@ -202,9 +188,16 @@ function reset() {
   centerCamera();
 }
 listen($('reset'), 'click', reset);
-// Paneles de los planetas: uno abierto a la vez. Se cierran con Esc, con clic fuera o con su planeta,
-// y el foco vuelve al planeta que lo abrió. Info es el #help del host (atajo ?).
-const panelButtons = [...document.querySelectorAll('.planet[aria-controls]')];
+// Prueba de estilos de HUD (decisión 21): holográfico o caza minimalista, en directo.
+function applyHudStyle() {
+  document.body.classList.toggle('hud-holo', $('hud-style').value === 'holo');
+  document.body.classList.toggle('hud-fighter', $('hud-style').value === 'fighter');
+}
+listen($('hud-style'), 'change', applyHudStyle);
+applyHudStyle();
+// Paneles del HUD: uno abierto a la vez. Se cierran con Esc, con clic fuera o con su pestaña,
+// y el foco vuelve a la pestaña que lo abrió. Info es el #help del host (atajo ?).
+const panelButtons = [...document.querySelectorAll('.hud-tab[aria-controls]')];
 let openButton = null;
 function openPanel(button) {
   if (openButton && openButton !== button) closePanel({ returnFocus: false });
@@ -302,12 +295,7 @@ function animate(now) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
   }
-  if (renderer) {
-    renderer.info.reset();
-    renderer.render(scene, camera);
-    hud?.update({ glow: values.glow, motionTime, reducedMotion: $('motion').checked });
-    hud?.render(renderer);
-  }
+  if (renderer) renderer.render(scene, camera);
   frameCount++;
   if (now - fpsStart >= 1000) {
     fps = Math.round(frameCount * 1000 / (now - fpsStart));
@@ -317,6 +305,8 @@ function animate(now) {
   if (now - lastReadout > 100) {
     for (const name of ['rms', 'bass', 'mid', 'high']) {
       $(`${name}-meter`).value = features[name];
+      // El indicador circular del HUD lee la misma lectura (variable CSS --level, 0..1).
+      $(`${name}-meter`).closest('.gauge')?.style.setProperty('--level', features[name].toFixed(3));
       $(`${name}-output`).textContent = `${Math.round(features[name] * 100)}%`;
     }
     $('bpm-output').textContent = features.bpm ? `${features.bpm} BPM` : '— BPM';
@@ -340,7 +330,6 @@ function dispose() {
   observer.disconnect();
   orbit?.dispose();
   visualizer?.dispose();
-  hud?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
