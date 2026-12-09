@@ -106,6 +106,7 @@ function setShipMode(on) {
   head?.reset();
   combat?.reset(); // al entrar o salir de la nave, la criatura empieza con la vida llena
   document.body.classList.toggle('ship-mode', Boolean(on));
+  $('health-panel').hidden = !on;
   // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
   if (on) flight?.fromPosition(camera.position.toArray());
   else orbit?.update();
@@ -467,6 +468,7 @@ function animate(now) {
   }
   weapons?.update(delta, $('motion').checked);
   if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
+  ship?.setDisplay({ health: combatState.health, bpm: features.bpm, fury: combatState.fury }); // pantallas de la cabina
   // Mega explosión al perder toda la vida (decisión 57), desde el torso; justo después, la furia.
   if (combatState.exploded) {
     const at = visualizer?.aimPoint(hitPoint);
@@ -492,6 +494,10 @@ function animate(now) {
       $(`${name}-output`).textContent = `${Math.round(features[name] * 100)}%`;
     }
     $('bpm-output').textContent = features.bpm ? `${features.bpm} BPM` : '— BPM';
+    // Barra de vida (modo nave): <meter> nativo, el lector de pantalla lee su valor.
+    $('health-meter').value = combatState.health;
+    $('health-output').textContent = `${Math.round(combatState.health * 100)}%`;
+    $('fury-label').hidden = !(combatState.fury > 0);
     const clocks = transport.clocks(now, delta);
     const clockEl = $('clock-readout');
     if (clockEl) {

@@ -44,6 +44,13 @@
         <div class="gauge" style="--level: 0"><label for="high-meter">Highs</label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div>
       </section>
 
+      <!-- Vida de la criatura (A2, decisión 43): solo en modo nave. <meter> nativo: accesible por sí mismo. -->
+      <section id="health-panel" class="health-panel hud-box" aria-label="Creature health" hidden>
+        <label for="health-meter">Creature</label>
+        <meter id="health-meter" min="0" max="1" low="0.3" high="0.7" optimum="1" value="1"></meter>
+        <output id="health-output" for="health-meter" aria-live="off">100%</output>
+        <span id="fury-label" class="fury-label" hidden>Fury</span>
+      </section>
       <p id="render-error" role="alert" hidden></p>
       <p id="model-status" class="model-status" role="status">Waking The Eternal…</p>
       <p id="ship-status" class="model-status ship-status" role="status" hidden></p>

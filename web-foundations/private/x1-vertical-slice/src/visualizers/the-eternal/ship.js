@@ -9,6 +9,7 @@
 //   modelUrl   URL del GLB de la cabina (main.js la importa con ?url).
 //   loadModel  () => Promise<gltf>. Inyectable para los tests; por defecto GLTFLoader con modelUrl.
 //   onStatus   (state, message) con state 'loading' | 'ready' | 'error'.
+//   createCanvas  () => canvas para las pantallas de la cabina (inyectable: en Node no hay DOM).
 import { disposeTree, loadGltf } from './the-eternal.js';
 
 /**
@@ -39,6 +40,12 @@ const COCKPIT_LIGHT = { color: '#cfefff', intensity: 4, distance: 2.5, position:
 /** Reflejo del entorno en la nave (decisión 53): sus materiales son metálicos y sin mapa de entorno reflejaban
  * negro (por fuera la cápsula se veía oscura aunque hubiera luces). Solo la nave: la criatura no cambia. */
 const ENV_INTENSITY = 0.7;
+
+/** Pantallas de la cabina (decisión 43): el modelo tiene 3 monitores en un atlas. Regiones en UV (u, v) medidas
+ * en el GLB: arriba (ancho), abajo izquierda y abajo derecha. Se redibujan como mucho 5 veces por segundo. */
+const DISPLAY_SIZE = 512;
+const DISPLAY_REGIONS = { top: [0.004, 0.591, 0.592, 0.834], left: [0.002, 0.002, 0.394, 0.575], right: [0.41, 0.002, 0.802, 0.575] };
+const DISPLAY_INTERVAL = 0.2;
 
 const unit = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
 
@@ -79,6 +86,11 @@ export function createShip({ THREE, scene, camera, options = {} }) {
   let disposed = false;
   let stickPivot = null;
   let environment = null;
+  // Pantallas: canvas propio que sustituye a la textura de los monitores (se crea al cargar la cabina).
+  let display = null;
+  let displayState = { health: 1, bpm: 0, fury: 0 };
+  let displayDirty = true;
+  let displayTimer = DISPLAY_INTERVAL;
   /** Aplica el mapa de entorno a todos los materiales estándar de la nave (cabina y cañones). */
   const applyEnvironment = (root) => {
     if (!environment) return;
@@ -120,6 +132,7 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       cockpit.add(gltf.scene);
       stickPivot = buildStickPivot(THREE, gltf.scene);
       applyEnvironment(gltf.scene);
+      display = buildDisplay(THREE, gltf.scene, options.createCanvas);
       onStatus('ready', 'Ship ready.');
     }, (error) => {
       if (!disposed) onStatus('error', `The cockpit could not load (${error?.message ?? error}). Ship mode still works.`);
@@ -144,7 +157,15 @@ export function createShip({ THREE, scene, camera, options = {} }) {
      */
     update({ pose, head = {}, stick = {}, delta = 0 }) {
       if (disposed) return;
-      updateGuns(Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0);
+      const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
+      updateGuns(dt);
+      displayTimer += dt;
+      if (display && displayDirty && displayTimer >= DISPLAY_INTERVAL) {
+        drawDisplay(display.context, displayState);
+        display.texture.needsUpdate = true;
+        displayDirty = false;
+        displayTimer = 0;
+      }
       rig.position.set(...pose.position);
       rig.quaternion.setFromRotationMatrix(look.lookAt(rig.position, target.set(...pose.target), up));
       headEuler.set(Number.isFinite(head.pitch) ? head.pitch : 0, Number.isFinite(head.yaw) ? head.yaw : 0, 0);
@@ -153,6 +174,12 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       // Palanca en coordenadas de la cabina (mira a +Z): +X de giro empuja la punta hacia delante,
       // +Z de giro la lleva a −X, que es la derecha del piloto.
       if (stickPivot) stickPivot.rotation.set(-STICK_TILT * unit(stick.y), 0, STICK_TILT * unit(stick.x));
+    },
+    /** Lo que muestran las pantallas de la cabina: vida (0..1), BPM del host y furia (0..1). */
+    setDisplay({ health, bpm, fury }) {
+      const next = { health: Number.isFinite(health) ? health : 1, bpm: Number.isFinite(bpm) ? Math.round(bpm) : 0, fury: Number.isFinite(fury) ? fury : 0 };
+      if (next.health !== displayState.health || next.bpm !== displayState.bpm || (next.fury > 0) !== (displayState.fury > 0)) displayDirty = true;
+      displayState = next;
     },
     /** Mapa de entorno (PMREM) solo para la nave; si la cabina carga después, se le aplica al cargar. */
     setEnvironment(texture) {
@@ -217,6 +244,82 @@ function buildGuns(THREE) {
     light.name = 'muzzle-light';
     gun.add(new THREE.Mesh(barrelGeometry, metal), mount, new THREE.Mesh(ringGeometry, ring), muzzle, glow, light);
     return gun;
+  });
+}
+
+/**
+ * Sustituye la textura de los monitores ('monitors_displ_0') por un canvas propio, también como emisivo para que
+ * brillen. flipY = false: misma orientación que las texturas glTF, así cada zona cae en su monitor del atlas.
+ */
+function buildDisplay(THREE, model, createCanvas) {
+  const monitors = model.getObjectByName('monitors_displ_0');
+  const make = createCanvas ?? (() => (typeof document === 'undefined' ? null : document.createElement('canvas')));
+  const canvas = monitors?.material ? make() : null;
+  if (!canvas) return null;
+  canvas.width = canvas.height = DISPLAY_SIZE;
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.flipY = false;
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = monitors.material;
+  for (const old of new Set([material.map, material.emissiveMap])) old?.dispose();
+  material.map = texture;
+  material.emissiveMap = texture;
+  material.emissive?.set('#ffffff');
+  material.needsUpdate = true;
+  return { context: canvas.getContext('2d'), texture };
+}
+
+/** Dibuja las tres pantallas en fósforo verde: vida con barra (arriba), BPM (izquierda) y estado (derecha). */
+function drawDisplay(ctx, { health, bpm, fury }) {
+  const box = ([u0, v0, u1, v1]) => [u0 * DISPLAY_SIZE, v0 * DISPLAY_SIZE, (u1 - u0) * DISPLAY_SIZE, (v1 - v0) * DISPLAY_SIZE];
+  // En este modelo cada monitor tiene su textura invertida en vertical (visto en capturas: sin corregir salía
+  // boca abajo; girando 180° salía en espejo, luego era solo vertical): cada zona se voltea sobre su centro.
+  const upright = (region, draw) => {
+    const [x, y, w, h] = box(region);
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    ctx.scale(1, -1);
+    ctx.translate(-(x + w / 2), -(y + h / 2));
+    draw(x, y, w, h);
+    ctx.restore();
+  };
+  const green = '#8dff8a';
+  const red = '#ff3a4a';
+  ctx.fillStyle = '#02100a';
+  ctx.fillRect(0, 0, DISPLAY_SIZE, DISPLAY_SIZE);
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const pct = Math.round(Math.min(1, Math.max(0, health)) * 100);
+  // Arriba: vida de la criatura con barra (verde → rojo según baja).
+  upright(DISPLAY_REGIONS.top, (ax, ay, aw, ah) => {
+    ctx.fillStyle = green;
+    ctx.font = 'bold 26px monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText('CREATURE', ax + 16, ay + 28);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${pct}%`, ax + aw - 16, ay + 28);
+    ctx.strokeStyle = green;
+    ctx.strokeRect(ax + 16, ay + 56, aw - 32, ah - 76);
+    ctx.fillStyle = fury > 0 || health < 0.3 ? red : green;
+    ctx.fillRect(ax + 20, ay + 60, (aw - 40) * (pct / 100), ah - 84);
+  });
+  // Abajo izquierda: BPM estimado por el host.
+  upright(DISPLAY_REGIONS.left, (bx, by, bw, bh) => {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = green;
+    ctx.font = 'bold 30px monospace';
+    ctx.fillText('BPM', bx + bw / 2, by + bh * 0.3);
+    ctx.font = 'bold 60px monospace';
+    ctx.fillText(bpm > 0 ? String(bpm) : '—', bx + bw / 2, by + bh * 0.62);
+  });
+  // Abajo derecha: estado del blanco.
+  upright(DISPLAY_REGIONS.right, (cx, cy, cw, ch) => {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = fury > 0 ? red : green;
+    ctx.font = 'bold 30px monospace';
+    ctx.fillText('TARGET', cx + cw / 2, cy + ch * 0.3);
+    ctx.font = 'bold 36px monospace'; // "CRITICAL" a 48 px se salía del monitor (captura)
+    ctx.fillText(fury > 0 ? 'FURY' : health < 0.3 ? 'CRITICAL' : 'LOCKED', cx + cw / 2, cy + ch * 0.62);
   });
 }
 

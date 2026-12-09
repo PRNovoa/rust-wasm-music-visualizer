@@ -248,3 +248,21 @@ test('combate (A2): los láseres quitan vida; en pausa se regenera; R y salir de
   expect((await state(page)).combat.health).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test('barra de vida (A2): solo en modo nave; el <meter> accesible refleja la vida real', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('#health-panel')).toBeHidden();
+  await loadBeats(page);
+  await page.keyboard.press('n');
+  await expect(page.locator('#health-panel')).toBeVisible();
+  await expect(page.getByRole('meter', { name: 'Creature' })).toBeVisible();
+  await page.keyboard.press('p');
+  await expect.poll(async () => page.locator('#health-meter').evaluate((m) => m.value), { timeout: 10000 }).toBeLessThan(0.97);
+  // Barra y estado leídos en el mismo instante (en dos llamadas separadas, a pocos FPS, caían impactos entre medias).
+  const { shown, health } = await page.evaluate(() => ({ shown: document.getElementById('health-meter').value, health: window.eternalTest().combat.health }));
+  expect(Math.abs(shown - health)).toBeLessThan(0.07); // la barra se refresca cada 100 ms: como mucho un impacto de retraso
+  await expect(page.locator('#health-output')).toHaveText(/\d+%/);
+  await page.keyboard.press('n');
+  await expect(page.locator('#health-panel')).toBeHidden();
+  expect(errors).toEqual([]);
+});

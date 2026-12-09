@@ -65,6 +65,15 @@ h2, h3 { font-family: var(--hud-font); letter-spacing: 0.1em; text-transform: up
 /* Mira más pequeña (decisión 44). En modo nave se oculta: la sustituye la mira 3D proyectada en el cristal. */
 .hud-reticle { position: absolute; left: 50%; top: 50%; width: min(30vh, 40vw); translate: -50% -50%; overflow: visible; }
 body.ship-mode .hud-reticle { display: none; }
+body.ship-mode .masthead p { display: none; } /* deja sitio a la barra de vida, arriba en el centro */
+/* Barra de vida de la criatura (decisión 43): arriba en el centro, solo en modo nave. */
+.health-panel { top: var(--edge); left: 50%; translate: -50% 0; width: min(420px, 60vw); padding: 8px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; font-size: 0.75rem; }
+.health-panel label { color: var(--muted); }
+.health-panel meter { width: 100%; height: 10px; }
+.health-panel output { color: var(--hud); font-variant-numeric: tabular-nums; }
+.health-panel meter::-webkit-meter-suboptimum-value, .health-panel meter::-webkit-meter-even-less-good-value { background: var(--error); }
+.fury-label { grid-column: 1 / -1; justify-self: center; color: var(--error); font-weight: 700; letter-spacing: 0.3em; text-shadow: 0 0 8px rgb(255 58 74 / 0.6); }
+body.hud-none .health-panel { background: rgb(5 3 13 / 0.35); }
 /* Modo nave (decisión 48): las pestañas no tapan la palanca ni el salpicadero; pequeñas y semitransparentes,
    se encienden al pasar el ratón o al llegar con el teclado (focus-within), así siguen siendo accesibles. */
 body.ship-mode .hud-tabs { opacity: 0.35; scale: 0.82; transform-origin: bottom center; transition: opacity 0.2s; }
@@ -142,8 +151,9 @@ kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-
 /* Móvil: medidores en fila arriba, telemetría reducida. */
 @media (max-width: 720px) {
   .masthead p, .hud-telemetry .clock-readout { display: none; }
+  .health-panel { top: calc(var(--edge) + 150px); width: calc(100vw - 2 * var(--edge)); }
   /* Arriba, bajo los medidores: abajo dependería del alto del bloque inferior y lo pisaría. */
-  .hud-telemetry { top: calc(var(--edge) + 150px); bottom: auto; right: var(--edge); width: auto; padding: 6px 10px; }
+  .hud-telemetry { top: calc(var(--edge) + 205px); bottom: auto; right: var(--edge); width: auto; padding: 6px 10px; }
   .hud-gauges { top: calc(var(--edge) + 62px); left: var(--edge); right: var(--edge); translate: none; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; }
   .gauge { grid-template-columns: 1fr; justify-items: center; }
   .gauge::before { grid-row: 1; width: 48px; height: 48px; mask: radial-gradient(circle, transparent 17px, #000 18px); -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px); }

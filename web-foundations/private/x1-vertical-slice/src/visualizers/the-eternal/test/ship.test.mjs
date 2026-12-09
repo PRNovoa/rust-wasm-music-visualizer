@@ -278,3 +278,73 @@ test('mapa de entorno solo para la nave: se aplica a la cabina (aunque cargue de
   }
   ship.dispose();
 });
+
+// ---------- Pantallas de la cabina: vida y BPM en los 3 monitores (decisión 43) ----------
+
+/** Canvas falso (en Node no hay DOM): registra lo que se escribe. */
+function fakeCanvas() {
+  const texts = [];
+  const ctx = new Proxy({ fillText: (text) => texts.push(String(text)) }, { get: (target, key) => (key in target ? target[key] : () => {}), set: () => true });
+  return { canvas: { width: 0, height: 0, getContext: () => ctx }, texts };
+}
+function cockpitWithMonitors() {
+  const gltf = fakeCockpit();
+  const monitors = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.16), new THREE.MeshStandardMaterial({ name: 'displ' }));
+  monitors.name = 'monitors_displ_0';
+  gltf.scene.add(monitors);
+  return gltf;
+}
+async function withMonitors() {
+  const loader = deferredLoader();
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 40);
+  scene.add(camera);
+  const fake = fakeCanvas();
+  const ship = createShip({ THREE, scene, camera, options: { loadModel: loader.load, createCanvas: () => fake.canvas } });
+  ship.setActive(true);
+  loader.resolve(cockpitWithMonitors());
+  await tick();
+  return { ship, fake, monitors: ship.rig.getObjectByName('monitors_displ_0') };
+}
+
+test('las pantallas de la cabina pasan a mostrar una textura dibujada (vida y BPM), también como emisivo', async () => {
+  const { ship, monitors } = await withMonitors();
+  assert.ok(monitors.material.map?.isCanvasTexture, 'map = canvas');
+  assert.equal(monitors.material.emissiveMap, monitors.material.map, 'brillan como pantallas');
+  assert.equal(monitors.material.map.flipY, false, 'misma orientación que las texturas glTF (UV del atlas)');
+  ship.dispose();
+});
+
+test('muestran el % de vida y el BPM, y FURY durante la furia', async () => {
+  const { ship, fake } = await withMonitors();
+  ship.setDisplay({ health: 0.64, bpm: 108, fury: 0 });
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0.25 });
+  assert.ok(fake.texts.some((t) => t.includes('64%')), fake.texts.join(' | '));
+  assert.ok(fake.texts.some((t) => t.includes('108')));
+  ship.setDisplay({ health: 0, bpm: 108, fury: 1 });
+  // El paso de tiempo se recorta a 0,1 s por frame (como todo el sistema): 0,3 s en tres frames.
+  for (let i = 0; i < 3; i++) ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0.1 });
+  assert.ok(fake.texts.some((t) => t.includes('FURY')));
+  ship.dispose();
+});
+
+test('se redibujan como mucho 5 veces por segundo (no en cada frame)', async () => {
+  const { ship, fake } = await withMonitors();
+  ship.setDisplay({ health: 1, bpm: 0, fury: 0 });
+  for (let i = 0; i < 60; i++) { ship.setDisplay({ health: 1 - i / 100, bpm: 100, fury: 0 }); ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 1 / 60 }); }
+  const draws = fake.texts.filter((t) => t.includes('%')).length;
+  assert.ok(draws >= 4 && draws <= 6, `${draws} redibujos en 1 s`);
+  ship.dispose();
+});
+
+test('sin monitores en el modelo no pasa nada; dispose libera la textura de las pantallas', async () => {
+  const { ship } = await flying(); // la cabina falsa básica no tiene monitores
+  ship.setDisplay({ health: 0.5, bpm: 90, fury: 0 });
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0.3 });
+  ship.dispose();
+  const made = await withMonitors();
+  let freed = false;
+  made.monitors.material.map.addEventListener('dispose', () => { freed = true; });
+  made.ship.dispose();
+  assert.ok(freed);
+});
