@@ -197,6 +197,18 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 32. **Pulgares de Arms (2026-12-09):** el usuario vio los pulgares quietos al dar la palmada. Causa: en el rig Rigify los pulgares cuelgan de la cadena **ORG** (`ORG-upper_arm > ORG-forearm > ORG-hand`), no de la **DEF** que se giraba. Arreglo: cada brazo DEF gira junto a su ORG gemelo (mismo padre y misma articulación, pero otros ejes) aplicando **el mismo giro visto desde el padre** (P = q_def · giro · q_def⁻¹; q_org ← P · q_org). Así la mano entera se mueve como una pieza. Test: el pulgar queda a < 1e-5 de la mano con palmada, con estiramiento y con los dos a la vez.
 33. **Presets definitivos (paso 7, 2026-12-09):** quedan **tres** elegibles en Settings → Movement preset: **Pulse**, **Arms** y **Pulse + Arms** (**por defecto**). Los tres llevan el **aleteo de vuelo** de los tentáculos con `tentacle_wave`: **1 aleteo completo cada 2 golpes** del BPM del host (fase integrada en `presets.js`: π·BPM/60 rad/s; sin BPM válido, 0,4 vueltas/s) y fuerza de la energía con caída lenta (1,5 s), para que cada aleteo se termine. **Descartados y borrados:** Breath (respiración: poco visible), Ripple (ola por agudos: el usuario prefería el aleteo a 2 tiempos, que reutiliza su `tentacle_wave`) y Sway (balanceo y giro de cabeza). Con ellos se quitaron los canales breathe, sway y turn, los anillos y la inclinación de cabeza.
 34. **Entrega A1 (2026-12-09):** PR **#3** a `main` del profesor, desde la rama `the-eternal-a1` de mi fork: https://github.com/ruvebal/rust-wasm-music-visualizer/pull/3 . Lo abrí yo desde el navegador (no hay `gh` instalado). A2 sale de `the-eternal-a1` en una rama nueva, `the-eternal-a2` (decisión 4).
+35. **Ramas (2026-12-09):** `the-eternal-a1` se fusionó en mi `main` local con fast-forward, y **`the-eternal-a2` sale de `main`** (no de a1 como decía la decisión 4; el contenido es el mismo). Nada de esto está subido.
+
+### Fase A2: modo nave (decisiones del 2026-12-09)
+
+36. **Vida a 0 → se enfurece:** unos segundos de furia (brilla en rojo, movimientos exagerados, el universo late más fuerte) y después la vida se recupera del todo. Es eterna: nunca "muere" ni se para la música.
+37. **Entrar y salir:** botón **Ship** en la barra del HUD y atajo **N**. Al abrir la página el modo nave está **apagado** (se ve la criatura como en A1).
+38. **Blanco de los disparos:** en cada onset, una parte **al azar pero repetible** (secuencia con semilla): cabeza, cuerpo, uno de los 4 brazos o un tentáculo. La misma canción da los mismos impactos y reacciona la parte golpeada. Prepara el "apuntar a una parte" de A3.
+39. **Rust A2:** `spring(pos, vel, target, delta, stiffness, damping)`, un muelle amortiguado para el retroceso y la inercia de la nave, estable a 30 y 144 Hz. Y `health(prev, damage, delta, regen)`, acotada a 0..1. Las dos con tests nativos y de frontera Wasm.
+40. **Vuelo:** distancia 5–14, altura de −4 a +6 respecto a la criatura, giro completo. Inercia suave con el muelle de Rust; nunca se atraviesa la criatura.
+41. **Balas:** trazadoras de neón desde los dos cañones (más con la energía, máx. ~10/s, una geometría instanciada), además del láser instantáneo en los onsets.
+42. **Seguridad:** máximo **3 destellos por segundo** y nunca destellos a pantalla completa. Con movimiento reducido: sin sacudidas de cámara ni destellos, láser fino sin parpadeo y balas lentas. Se documenta en el README.
+43. **HUD en modo nave: ambos.** El HUD 2D (Fighter/Holographic/None) sigue por encima de la cabina 3D, con la **barra de vida** arriba en el centro (accesible). Además, las **pantallas de la cabina** muestran un resumen (vida y BPM) con una textura de canvas.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
