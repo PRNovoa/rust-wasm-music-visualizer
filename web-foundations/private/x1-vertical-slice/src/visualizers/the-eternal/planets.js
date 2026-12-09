@@ -156,3 +156,25 @@ function dominantBone(skinned, vertices) {
   for (const [bone, weight] of totals) if (weight > bestWeight) { best = bone; bestWeight = weight; }
   return best === null ? null : skinned.skeleton.bones[best];
 }
+
+/** Posición de casa del planeta en el mundo (sigue a su hueso aunque el planeta esté volando). */
+export function homeWorld(planet, out) {
+  planet.bone.updateWorldMatrix(true, false);
+  return out.copy(planet.home.position).applyMatrix4(planet.bone.matrixWorld);
+}
+
+/** Suelta el planeta al mundo sin moverlo (attach conserva la transformación). Guarda su escala base. */
+export function releasePlanet(planet, scene) {
+  if (planet.mesh.parent === scene) return;
+  scene.attach(planet.mesh);
+  planet.baseScale = planet.mesh.scale.x;
+}
+
+/** Lo devuelve a su hueso, en su casa exacta: posición, giro y escala originales. */
+export function dockPlanet(planet) {
+  planet.bone.add(planet.mesh);
+  planet.mesh.position.copy(planet.home.position);
+  planet.mesh.quaternion.copy(planet.home.quaternion);
+  planet.mesh.scale.set(1, 1, 1);
+  planet.mesh.visible = true;
+}

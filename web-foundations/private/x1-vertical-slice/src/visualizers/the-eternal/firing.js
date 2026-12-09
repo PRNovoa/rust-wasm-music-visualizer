@@ -37,7 +37,8 @@ export function createFiring() {
   return {
     /**
      * onsetPulse: beatPulse del host (0..1); energy: energía con la ganancia de entrada (0..1);
-     * time: segundos de pista; active: modo nave + música sonando. Devuelve { lasers: [{ part, flash }], tracers }.
+     * time: segundos de pista; active: modo nave + música sonando. Devuelve { lasers: [{ part, flash }], tracers, onset }
+     * (onset: este frame es un onset; lo usa también el contraataque de A3, misma regla).
      */
     update({ onsetPulse, energy, time, delta, active, reducedMotion }) {
       const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
@@ -45,7 +46,7 @@ export function createFiring() {
       clock += dt;
       const onset = pulse >= ONSET_LEVEL && previousPulse < ONSET_LEVEL;
       previousPulse = pulse;
-      if (!active) { tracerBudget = 0; return { lasers: [], tracers: 0 }; }
+      if (!active) { tracerBudget = 0; return { lasers: [], tracers: 0, onset }; }
 
       const lasers = [];
       if (onset && Number.isFinite(time)) {
@@ -58,7 +59,7 @@ export function createFiring() {
       tracerBudget += MAX_TRACERS_PER_S * level * dt;
       const tracers = Math.floor(tracerBudget + 1e-9);
       tracerBudget -= tracers;
-      return { lasers, tracers };
+      return { lasers, tracers, onset };
     },
   };
 }

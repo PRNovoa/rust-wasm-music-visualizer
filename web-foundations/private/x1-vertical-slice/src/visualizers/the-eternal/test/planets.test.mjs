@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { extractPlanets } from '../planets.js';
+import { dockPlanet, extractPlanets, homeWorld, releasePlanet } from '../planets.js';
 
 /**
  * Criatura falsa como la real: malla con skin 'Object_168' = un cuerpo alargado (hueso 0) + 2 planetas
@@ -133,4 +133,37 @@ test('funciona aunque el grupo de la criatura se haya escalado y movido sin reca
   scene.updateMatrixWorld(true);
   const worst = Math.max(...planets.map((p) => p.drift()));
   assert.ok(worst < 1e-5, `desvío ${worst}`);
+});
+
+test('soltar (release) no lo mueve: queda en el mundo en el mismo sitio y con el mismo tamaño', () => {
+  const { model } = fakeCreature();
+  const scene = new THREE.Scene();
+  scene.add(model);
+  const [planet] = extractPlanets(THREE, model);
+  const before = worldVertices(planet.mesh);
+  releasePlanet(planet, scene);
+  assert.equal(planet.mesh.parent, scene);
+  const after = worldVertices(planet.mesh);
+  assert.ok(before.every((b, i) => b.distanceTo(after[i]) < 1e-6));
+});
+
+test('homeWorld sigue al hueso; dock lo devuelve a su casa EXACTA (posición, giro y tamaño)', () => {
+  const { model, head } = fakeCreature();
+  const scene = new THREE.Scene();
+  scene.add(model);
+  const [planet] = extractPlanets(THREE, model);
+  const original = worldVertices(planet.mesh);
+  releasePlanet(planet, scene);
+  planet.mesh.position.set(5, 5, 5);
+  planet.mesh.scale.multiplyScalar(3);
+  head.rotation.y += 0.4; // la cabeza se ha movido mientras volaba
+  model.updateMatrixWorld(true);
+  const home = homeWorld(planet, new THREE.Vector3());
+  dockPlanet(planet);
+  assert.equal(planet.mesh.parent, planet.bone);
+  assert.ok(planet.mesh.position.equals(planet.home.position));
+  assert.ok(planet.mesh.getWorldPosition(new THREE.Vector3()).distanceTo(home) < 1e-6);
+  head.rotation.y -= 0.4;
+  model.updateMatrixWorld(true);
+  assert.ok(original.every((o, i) => o.distanceTo(worldVertices(planet.mesh)[i]) < 1e-6));
 });

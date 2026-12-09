@@ -75,5 +75,15 @@ test('sin modo nave o sin música no se dispara nada, y al volver no sale una r�
 test('entradas hostiles no disparan ni rompen', () => {
   const firing = createFiring();
   const shots = firing.update({ onsetPulse: Number.NaN, energy: Infinity, time: Number.NaN, delta: -1, active: true, reducedMotion: false });
-  assert.deepEqual(shots, { lasers: [], tracers: 0 });
+  assert.deepEqual(shots, { lasers: [], tracers: 0, onset: false });
+});
+
+test('A3: devuelve onset=true solo en el frame del onset, también fuera de la nave', () => {
+  const firing = createFiring();
+  const step = (pulse, active) => firing.update({ onsetPulse: pulse, energy: 0, time: 1, delta: 1 / 60, active, reducedMotion: false }).onset;
+  assert.equal(step(0, false), false);
+  assert.equal(step(1, false), true);
+  assert.equal(step(1, false), false, 'sigue alto: no es otro onset');
+  assert.equal(step(0.5, true), false);
+  assert.equal(step(1, true), true);
 });

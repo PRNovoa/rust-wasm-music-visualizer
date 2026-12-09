@@ -19,6 +19,8 @@ import { createFiring } from './firing.js';
 import { createWeapons } from './weapons.js';
 import { createCombat } from './combat.js';
 import { createExplosion } from './explosion.js';
+import { createCounterAttack } from './counterattack.js';
+import { dockPlanet, homeWorld, releasePlanet } from './planets.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -98,6 +100,17 @@ const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) fli
 let flight, head, combat;
 /** Estado del combate del frame anterior: lo recibe la criatura (1 frame de retraso, ~16 ms). */
 let combatState = { health: 1, fury: 0, furies: 0, recoil: {} };
+/** Contraataque de A3 (counterattack.js): se crea cuando el modelo ya tiene sus planetas separados. */
+let counter = null;
+let counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, planets: [] };
+let planetHits = 0;
+const homeScratch = new THREE.Vector3();
+/** Seek, R, entrar o salir de la nave: 3 corazones y cada planeta de vuelta a su hueso, al instante. */
+function resetCounter() {
+  counter?.reset();
+  for (const planet of visualizer?.planets ?? []) dockPlanet(planet);
+  counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, planets: [] };
+}
 const aimPoint = new THREE.Vector3();
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
  * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
@@ -105,6 +118,7 @@ function setShipMode(on) {
   releaseFlightKeys();
   head?.reset();
   combat?.reset(); // al entrar o salir de la nave, la criatura empieza con la vida llena
+  resetCounter();
   document.body.classList.toggle('ship-mode', Boolean(on));
   $('health-panel').hidden = !on;
   // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
@@ -125,7 +139,7 @@ function showModelStatus(state, message) {
 }
 let onsetEnvelope = 0;
 let presetDriver;
-function clearHistory() { smoothed = silence(); onsetEnvelope = 0; presetDriver?.reset(); combat?.reset(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
+function clearHistory() { smoothed = silence(); onsetEnvelope = 0; presetDriver?.reset(); combat?.reset(); resetCounter(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
 const transport = new AudioTransport({
   fixtureUrl,
   onChange: renderTransport,
@@ -393,6 +407,29 @@ async function loadKernel() {
   renderTransport();
 }
 
+/**
+ * Contraataque (A3, paso 2): en la furia, un planeta por onset hacia donde está la nave. counterattack.js
+ * decide; aquí solo se mueven las mallas (planets.js): sueltas al volar, pegadas a su hueso al volver.
+ */
+function updateCounter(onset, delta, shipAt) {
+  const planets = visualizer?.planets ?? [];
+  if (!counter && planets.length) counter = createCounterAttack({ radii: planets.map((p) => p.radius) });
+  if (!counter || !ship?.active) return;
+  counterState = counter.update({
+    delta, fury: combatState.fury, onset, ship: shipAt, reducedMotion: $('motion').checked,
+    homes: planets.map((p) => homeWorld(p, homeScratch).toArray()),
+  });
+  if (counterState.hit) planetHits++;
+  for (const state of counterState.planets) {
+    const planet = planets[state.index];
+    if (state.state === 'home') { if (planet.mesh.parent !== planet.bone) dockPlanet(planet); continue; }
+    releasePlanet(planet, scene);
+    planet.mesh.position.fromArray(state.position);
+    planet.mesh.scale.setScalar(planet.baseScale * state.scale);
+    planet.mesh.visible = state.visible;
+  }
+}
+
 function animate(now) {
   if (disposed) return;
   frameId = requestAnimationFrame(animate);
@@ -403,6 +440,7 @@ function animate(now) {
   motionTime += delta;
   if (document.hidden || contextLost) return;
   const time = transport.audio.currentTime || 0;
+  let shipAt = null; // posición de la nave en este frame (para el contraataque)
   const raw = transport.features();
   Object.assign(features, raw, rhythm.update({ ...raw, time, delta }));
   if (kernel) {
@@ -441,6 +479,7 @@ function animate(now) {
     // Apunta al torso real (aimPoint), no al centro de la caja: desde la espalda caería fuera del cuerpo.
     const aim = visualizer?.aimPoint(aimPoint)?.toArray();
     const pose = flight.update({ keys: flightKeys, delta, aim });
+    shipAt = pose.position;
     const { azimuth, distance } = flight.motion;
     const look = head.update(delta);
     ship.update({ pose, head: look, stick: { x: azimuth, y: distance }, delta });
@@ -468,6 +507,7 @@ function animate(now) {
   }
   weapons?.update(delta, $('motion').checked);
   if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
+  updateCounter(fired.onset, delta, shipAt);
   ship?.setDisplay({ health: combatState.health, bpm: features.bpm, fury: combatState.fury }); // pantallas de la cabina
   // Mega explosión al perder toda la vida (decisión 57), desde el torso; justo después, la furia.
   if (combatState.exploded) {
@@ -534,7 +574,8 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, planets: visualizer?.planets.length ?? 0, planetDrift: visualizer?.planetDrift?.() ?? 0, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, planets: visualizer?.planets.length ?? 0, planetRadii: visualizer?.planets.map((p) => +p.radius.toFixed(3)), planetDrift: visualizer?.planetDrift?.() ?? 0, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
+    counter: { hearts: counterState.hearts, stunned: counterState.stunned, defeated: counterState.defeated, hits: planetHits, flying: counterState.planets.filter((p) => p.state !== 'home').length },
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
