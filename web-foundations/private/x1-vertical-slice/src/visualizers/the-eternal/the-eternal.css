@@ -1,7 +1,8 @@
 /* The Eternal: la página entera es el espacio de la criatura y la interfaz es el HUD de una cabina (decisión 24).
    Se carga DESPUÉS de ../../style.css del host: reutiliza sus estilos de controles (sliders, tabla, atajos)
    y cambia la maquetación a pantalla completa.
-   PRUEBA de estilos (decisión 21): body.hud-holo (holográfico cian) y body.hud-fighter (caza monocromo). */
+   Tres estilos (decisión 25): body.hud-fighter (caza monocromo, por defecto), body.hud-holo (holográfico cian)
+   y body.hud-none (sin HUD: solo los controles imprescindibles y los créditos). */
 :root {
   --bg: #05030d; --ink: #e6f6ff; --muted: #8fb3c7; --error: #ff8fa3;
   --edge: clamp(14px, 2.6vw, 32px);
@@ -140,4 +141,15 @@ kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-
   .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .model-credit { text-align: left; }
 }
+/* Sin HUD: la criatura sola. Se ocultan los adornos y lecturas; quedan pestañas, Play, posición, estado y
+   créditos (CC BY exige atribución visible y el selector debe seguir accesible para volver). */
+body.hud-none {
+  --hud: #e6f6ff; --hud-dim: rgb(230 246 255 / 0.25); --hud-fill: rgb(5 3 13 / 0.35); --hud-glow: none;
+  --mint: var(--hud); --amber: var(--hud); --line: var(--hud-dim); --raised: var(--hud-fill);
+}
+body.hud-none .masthead, body.hud-none .hud-telemetry, body.hud-none .hud-gauges, body.hud-none .hud-reticle { display: none; }
+body.hud-none .hud-tabs { opacity: 0.55; transition: opacity 0.2s; }
+body.hud-none .hud-tabs:hover, body.hud-none .hud-tabs:focus-within { opacity: 1; }
+body.hud-none .hud button.primary.hud-play { background: transparent; color: var(--hud); box-shadow: none; }
+
 @media (prefers-reduced-motion: reduce) { body.hud-holo .hud-reticle .dashed { animation: none; } }

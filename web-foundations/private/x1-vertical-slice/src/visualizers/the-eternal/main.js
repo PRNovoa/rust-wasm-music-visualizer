@@ -188,10 +188,10 @@ function reset() {
   centerCamera();
 }
 listen($('reset'), 'click', reset);
-// Prueba de estilos de HUD (decisión 21): holográfico o caza minimalista, en directo.
+// Estilos de HUD (decisión 25): caza (por defecto), holográfico o sin HUD; se cambian en directo.
+const HUD_STYLES = ['fighter', 'holo', 'none'];
 function applyHudStyle() {
-  document.body.classList.toggle('hud-holo', $('hud-style').value === 'holo');
-  document.body.classList.toggle('hud-fighter', $('hud-style').value === 'fighter');
+  for (const style of HUD_STYLES) document.body.classList.toggle(`hud-${style}`, $('hud-style').value === style);
 }
 listen($('hud-style'), 'change', applyHudStyle);
 applyHudStyle();

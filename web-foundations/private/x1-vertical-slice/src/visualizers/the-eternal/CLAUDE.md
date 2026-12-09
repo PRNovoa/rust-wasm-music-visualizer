@@ -187,12 +187,12 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 22. **Impacto:** sacudida del cuerpo, latigazo de los tentáculos y destello en el punto del impacto; se recupera en ~0,4 s con la envolvente de Rust. **Con barra de vida**, que baja con los impactos y se regenera en silencio.
 23. **Fases:** **A1** = base (lo que ya hay) + presets de movimiento: la criatura reacciona sola a la música. **A2** = modo nave completo (cabina, WASD, disparos en onsets, impactos y vida). **A3** = pulido, rendimiento y, si da tiempo, apuntar a partes del cuerpo.
 24. **Interfaz de A1 = HUD de cabina sin nave.** Se **descartan los planetas** (commit local `8355296`, nunca subido; motivo: el concepto pasa a ser una cabina). A1 usa el HUD a pantalla completa (holográfico y de caza, en prueba) con todos los controles y medidores del host, sin cabina 3D, WASD ni disparos. En A2 la nave se monta sobre el mismo HUD. Se reutiliza del paso 5b lo que sirva (pantalla completa, lógica de paneles, barra de posición).
+25. **Estilos de HUD (2026-12-09):** se quedan **los tres**, intercambiables en directo desde Settings → HUD style: **Fighter** (caza monocromo verde, **por defecto**), **Holographic** (cian) y **None** (sin HUD: solo pestañas, Play, posición, estado y créditos CC BY). Reset (R) no cambia el estilo. Sustituye a la "prueba" de la decisión 21.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
 1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
 2. Barra de vida (A2): qué pasa cuando llega a 0.
-3. HUD de cabina: elegir entre holográfico y caza minimalista tras probarlos.
 
 ## Cómo trabajar conmigo
 

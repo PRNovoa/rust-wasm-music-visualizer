@@ -1,7 +1,7 @@
 <!doctype html>
 <!-- Copia adaptada de index.html del host. Mismos ids de controles (main.js y los atajos dependen de ellos),
      pero sin "ventana": el lienzo ocupa toda la página y la interfaz es el HUD de una cabina (decisión 24).
-     PRUEBA de estilos de HUD (decisión 21): holográfico (body.hud-holo) o caza minimalista (body.hud-fighter). -->
+     Tres estilos de HUD intercambiables (decisión 25): caza (por defecto), holográfico y sin HUD. -->
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -10,7 +10,7 @@
     <link rel="icon" href="data:," />
     <title>The Eternal — a listening creature</title>
   </head>
-  <body class="eternal hud-holo">
+  <body class="eternal hud-fighter">
     <canvas id="scene" tabindex="0" aria-label="3D creature floating in space. Drag to orbit, scroll to zoom." aria-describedby="mapping-note"></canvas>
     <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
 
@@ -80,8 +80,8 @@
         <label for="angle">View angle <output id="angle-output" for="angle">24°</output></label>
         <input id="angle" type="range" min="-180" max="180" step="1" value="24" />
         <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
-        <label for="hud-style">HUD style (trial)
-          <select id="hud-style"><option value="holo" selected>Holographic</option><option value="fighter">Fighter</option></select>
+        <label for="hud-style">HUD style
+          <select id="hud-style"><option value="fighter" selected>Fighter</option><option value="holo">Holographic</option><option value="none">None</option></select>
         </label>
       </section>
 
