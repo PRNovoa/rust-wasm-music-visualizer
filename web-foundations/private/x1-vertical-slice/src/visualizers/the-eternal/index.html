@@ -56,8 +56,6 @@
         <button id="tab-settings" class="hud-tab" type="button" aria-expanded="false" aria-controls="panel-settings">Settings</button>
         <button class="primary hud-play" id="play" type="button" disabled>Play</button>
         <button id="help-toggle" class="hud-tab" type="button" aria-expanded="false" aria-controls="help">Info <kbd>?</kbd></button>
-        <!-- VISTA EXTERIOR (prueba): solo se muestra en modo nave. -->
-        <button id="view" class="hud-tab" type="button" aria-pressed="false" hidden title="Outside view (V)">View <kbd>V</kbd></button>
         <button id="ship" class="hud-tab" type="button" aria-pressed="false" title="Ship mode (N)">Ship <kbd>N</kbd></button>
         <button id="universe" class="hud-tab" type="button" aria-pressed="true" title="Stars move with the music (U)">Universe <kbd>U</kbd></button>
       </nav>
@@ -108,7 +106,7 @@
       <section id="help" class="panel hud-box panel-wide" aria-labelledby="help-heading" hidden>
         <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
         <p>Choose an audio file in Track, then press Play. The creature breathes slowly even in silence; the music swells its body, ripples its tentacles and lights its eyes. Reduce motion keeps it almost still while light still follows the sound.</p>
-        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide info</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close panel</dd></div><div><dt><kbd>U</kbd></dt><dd>Universe motion on / off</dd></div><div><dt><kbd>N</kbd></dt><dd>Ship mode on / off</dd></div><div><dt><kbd>P</kbd></dt><dd>Play / pause (also in ship mode)</dd></div><div><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Ship mode: fly around the creature</dd></div><div><dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>Ship mode: up / down</dd></div><div><dt>Drag</dt><dd>Ship mode: look around the cockpit</dd></div><div><dt><kbd>V</kbd></dt><dd>Ship mode: cockpit / outside view</dd></div></dl>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide info</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close panel</dd></div><div><dt><kbd>U</kbd></dt><dd>Universe motion on / off</dd></div><div><dt><kbd>N</kbd></dt><dd>Ship mode on / off</dd></div><div><dt><kbd>P</kbd></dt><dd>Play / pause (also in ship mode)</dd></div><div><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Ship mode: fly around the creature</dd></div><div><dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>Ship mode: up / down</dd></div><div><dt>Drag</dt><dd>Ship mode: look around the cockpit</dd></div></dl>
         <section class="correspondence" aria-labelledby="correspondence-heading">
           <h3 id="correspondence-heading">Declared correspondence</h3>
           <p>Every visual change names its source. Measured / Computed inputs pass through my Rust kernel into Designed, bounded values — not a simulation of a real creature.</p>

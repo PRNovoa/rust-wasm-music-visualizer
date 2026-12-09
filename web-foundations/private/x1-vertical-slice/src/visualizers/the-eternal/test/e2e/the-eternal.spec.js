@@ -233,21 +233,3 @@ test('disparos con movimiento reducido: el láser dispara pero sin destellos', a
   await expect.poll(async () => (await state(page)).shots.lasers, { timeout: 8000 }).toBeGreaterThan(1);
   expect((await state(page)).shots.flashes).toBe(0);
 });
-
-test('vista exterior (prueba, A2): V y el botón View cambian cabina ↔ fuera, solo en modo nave', async ({ page }) => {
-  const errors = await open(page);
-  await expect(page.locator('#view')).toBeHidden(); // fuera de la nave no hay vista exterior
-  await page.keyboard.press('v');
-  expect((await state(page)).outside).toBe(false);
-  await page.keyboard.press('n');
-  await expect(page.locator('#view')).toBeVisible();
-  await page.keyboard.press('v');
-  expect((await state(page)).outside).toBe(true);
-  await expect(page.locator('#view')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#view').click();
-  expect((await state(page)).outside).toBe(false);
-  await page.keyboard.press('v');
-  await page.keyboard.press('n'); // salir de la nave vuelve siempre a la cabina
-  expect((await state(page)).outside).toBe(false);
-  expect(errors).toEqual([]);
-});
