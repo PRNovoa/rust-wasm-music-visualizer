@@ -534,7 +534,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, planets: visualizer?.planets.length ?? 0, planetDrift: visualizer?.planetDrift?.() ?? 0, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

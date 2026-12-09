@@ -229,7 +229,7 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 ### Fase A3: contraataque de la furia (decisiones del 2026-12-09, aún sin implementar)
 
 59. **Contraataque (A3):** durante la furia, la criatura **lanza sus propios planetas** contra la nave. Son los del modelo: los planetas `Sphere.*`, mallas rígidas que cuelgan del rig, se desprenden, vuelan y vuelven a su órbita. El jugador los **esquiva** volando (WASD, Space/Shift). **3 corazones:** cada impacto quita **medio corazón** y deja la nave **aturdida** ~1,5 s: la vista se tambalea con un giro suave (sin destello), los mandos van más lentos y el borde de la pantalla se tiñe de rojo. Con movimiento reducido, solo el borde rojo. **Sin corazones → pantalla de derrota** ("Defeated", con el tiempo aguantado y un botón para volver a empezar). Riesgos anotados: sacar mallas del rig y devolverlas sin saltos, y que la pantalla de derrota interrumpe la música (elección del usuario). A3 mantiene además el rendimiento (respaldo automático y medición con GPU) y, si da tiempo, apuntar a partes del cuerpo.
-60. **Planetas lanzables (investigación A3):** los planetas que orbitan la cabeza son **7 islas separadas de 153 vértices dentro de la malla `Object_168`**, con peso en `Head_1..3`. Se separan al cargar el modelo y se lanzan desde ahí. Las 64 `Sphere.*` son polvo de galaxia lejano, y los huesos `Sun` y `Ring_*` no mueven ningún vértice.
+60. **Planetas lanzables (investigación A3):** los planetas que orbitan la cabeza son **7 islas separadas de 153 vértices dentro de la malla `Object_168`**, cada una pegada al 100 % a un hueso animado: `Ring_1..5` (6 planetas) y `Sun` (1). Las 64 `Sphere.*` son polvo de galaxia lejano. **Paso 1 hecho:** `planets.js` las separa al cargar en mallas propias, hijas de su hueso y en su sitio exacto (desvío medido en el navegador: 0,0016 frente al skin; capturas antes/después idénticas). Fallo encontrado: con las matrices del grupo de la criatura sin recalcular, se desplazaban ~0,4; se arregla recalculando padres e hijos antes de medir (test que lo reproduce).
 61. **Lanzamiento:** durante la furia, **un planeta por cada onset de graves**, apuntado a donde está la nave **en ese momento** (no persigue). Tarda **~0,8 s** en llegar (difícil; con movimiento reducido, ~2 s). Al acabar la furia los planetas vuelven a su sitio.
 62. **Derrota:** sin corazones aparece "Defeated" **encima, con la escena congelada y oscurecida, y la música sigue sonando**. Muestra el **tiempo aguantado en la nave y las furias provocadas**, y el botón **"Try again"** (con foco): 3 corazones, criatura con la vida llena y la canción sigue donde iba.
 63. **Corazones:** en el HUD, junto a la vida de la criatura (accesible: "Hearts 2.5 of 3"), y en el monitor de arriba de la cabina.
@@ -237,7 +237,7 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
-1. Barra de vida (A2): qué pasa cuando llega a 0.
+Ninguna por ahora (la barra de vida a 0 quedó resuelta en la decisión 36).
 
 ## Cómo trabajar conmigo
 

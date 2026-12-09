@@ -1,6 +1,7 @@
 // Visualizador de The Eternal: una criatura flotando en un cosmos oscuro con estrellas.
 // Contrato del host: createVisualizer({ scene, THREE, features, options }) → { update, resize, dispose }.
 // Sin audio, sin DOM, sin rAF propio: solo lee los valores que le pasa main.js.
+import { extractPlanets } from './planets.js';
 //
 // options:
 //   modelUrl   URL del GLB (main.js la importa con ?url).
@@ -86,6 +87,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   const furyRed = new THREE.Color(FURY_COLOR);
   const furyTint = new THREE.Color();
   let rig = null;
+  let planets = [];
   let creature = null;
   const tentacleWave = options.tentacleWave ?? (() => 0);
   const aimHead = new THREE.Vector3();
@@ -98,6 +100,8 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     glowMaterials = collectGlowMaterials(gltf.scene);
     glowBase = new Map(glowMaterials.map((m) => [m, (m.isMeshBasicMaterial ? m.color : m.emissive).clone()]));
     rig = buildRig(THREE, gltf.scene);
+    // A3: los 7 planetas de la cabeza pasan a ser mallas propias (mismo sitio) para poder lanzarlos.
+    planets = extractPlanets(THREE, gltf.scene);
     const clip = gltf.animations?.[0];
     if (clip) {
       // El clip del autor es la base: lo reproduce el mixer, pero su tiempo lo marco yo (setTime), no el reloj del mixer.
@@ -228,6 +232,10 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       bone.updateWorldMatrix(true, false);
       return out.setFromMatrixPosition(bone.matrixWorld);
     },
+    /** Planetas de la cabeza (A3): [{ mesh, bone, home, radius }]; vacío hasta que carga el modelo. */
+    get planets() { return planets; },
+    /** Diagnóstico (?test=1): mayor desvío entre cada planeta separado y donde lo pondría el skin. */
+    planetDrift() { return planets.reduce((worst, p) => Math.max(worst, p.drift()), 0); },
     resize() {},
     dispose() {
       if (disposed) return;
