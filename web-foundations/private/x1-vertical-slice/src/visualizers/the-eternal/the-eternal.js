@@ -37,7 +37,9 @@ const STAR_TWINKLE_SPEED = 7; // rad/s de motionTime
  *        y desfase 0,7 rad por cadena;
  *  pulse: Sun hasta ×2, escala +6 % y brillo de ojos ×2,5;
  *  sway: balanceo del cuerpo ±0,4 rad a 1,2 rad/s y anillos a contracorriente ±0,9 rad;
- *  turn: giro de la cabeza ±0,6 rad a 0,7 rad/s. */
+ *  turn: giro de la cabeza ±0,6 rad a 0,7 rad/s;
+ *  clap: palmada de los brazos de arriba, 1 rad hacia dentro (izquierdo +Z, derecho −Z, medido en el GLB);
+ *  stretch: los de arriba se abren 0,6 rad (lo contrario de la palmada) y los de abajo se levantan 0,6 rad (+X). */
 const BREATHE_SCALE = 0.12;
 const BREATHE_TILT = 0.25;
 const WAVE_SPEED = 4;
@@ -50,6 +52,8 @@ const SWAY_SPEED = 1.2;
 const RING_COUNTER = 0.9;
 const TURN_ANGLE = 0.6;
 const TURN_SPEED = 0.7;
+const CLAP_ANGLE = 1;
+const STRETCH_ANGLE = 0.6;
 
 export function createVisualizer({ scene, THREE, options = {} }) {
   const root = new THREE.Group();
@@ -114,7 +118,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   /** Canales de los presets → huesos. Se aplica DESPUÉS del clip, sobre la pose que acaba de poner el mixer. */
   function applyChannels(channels, motionTime) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
-    const c = { breathe: unit(channels.breathe), wave: unit(channels.wave), pulse: unit(channels.pulse), sway: unit(channels.sway), turn: unit(channels.turn) };
+    const c = Object.fromEntries(['breathe', 'wave', 'pulse', 'sway', 'turn', 'clap', 'stretch'].map((k) => [k, unit(channels[k])]));
     const t = Number.isFinite(motionTime) ? motionTime : 0;
     creature.scale.setScalar(creature.userData.baseScale * (1 + BREATHE_SCALE * c.breathe + PULSE_SCALE * c.pulse));
     if (rig.head) {
@@ -125,6 +129,12 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     if (rig.body) rig.rotate(rig.body, 'z', swing);
     for (const ring of rig.rings) rig.rotate(ring, 'y', -swing / SWAY_ANGLE * RING_COUNTER);
     if (rig.sun) rig.sun.scale.multiplyScalar(1 + PULSE_SUN * c.pulse);
+    // Brazos: palmada (hacia dentro) y estiramiento (hacia fuera) se suman sobre el mismo eje Z de arriba.
+    const { upperL, upperR, lowerL, lowerR } = rig.arms;
+    const upper = CLAP_ANGLE * c.clap - STRETCH_ANGLE * c.stretch;
+    if (upperL) rig.rotate(upperL, 'z', upper);
+    if (upperR) rig.rotate(upperR, 'z', -upper);
+    for (const lower of [lowerL, lowerR]) if (lower) rig.rotate(lower, 'x', STRETCH_ANGLE * c.stretch);
     if (c.wave > 0) {
       rig.chains.forEach((chain, k) => {
         const phase = t * WAVE_SPEED + k * WAVE_CHAIN_PHASE;
@@ -183,12 +193,17 @@ function buildRig(THREE, model) {
     for (let link = start; link; link = link.children.find(isLink)) chain.push(link);
     chains.push(chain);
   }
-  const touched = [body, head, sun, ...rings, ...chains.flat()].filter(Boolean);
+  // Brazos del rig Rigify: los DEF deforman la malla. Arriba = DEF-upper_arm.L/.R; abajo = .L.002/.R.002.
+  const arms = {
+    upperL: find(/^DEF-upper_arm\.?L_\d/), upperR: find(/^DEF-upper_arm\.?R_\d/),
+    lowerL: find(/^DEF-upper_arm\.?L\.?002_/), lowerR: find(/^DEF-upper_arm\.?R\.?002_/),
+  };
+  const touched = [body, head, sun, ...rings, ...chains.flat(), ...Object.values(arms)].filter(Boolean);
   const rest = new Map(touched.map((b) => [b, { quaternion: b.quaternion.clone(), scale: b.scale.clone() }]));
   const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
   const turn = new THREE.Quaternion();
   return {
-    body, head, sun, rings, chains,
+    body, head, sun, rings, chains, arms,
     /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
     restore() {
       for (const [bone, pose] of rest) { bone.quaternion.copy(pose.quaternion); bone.scale.copy(pose.scale); }

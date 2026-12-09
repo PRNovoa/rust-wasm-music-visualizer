@@ -213,6 +213,8 @@ function riggedGltf() {
   for (const name of ['Tentacle_0532', 'Tentacle001_0533', 'Tentacle002_0534']) { link = bone(name, link); link.position.y = 0.5; }
   bone('Tentacle002_end_0810', link);
   bone('Ring_1_0521', rootBone);
+  // Brazos: nombres de los DEF del rig Rigify tras GLTFLoader (sin puntos).
+  for (const name of ['DEF-upper_armL_070', 'DEF-upper_armR_0188', 'DEF-upper_armL002_0307', 'DEF-upper_armR002_0430']) bone(name, rootBone);
   return gltf;
 }
 
@@ -226,7 +228,7 @@ async function rigged() {
   return { scene, visualizer, get };
 }
 
-const still = { breathe: 0, wave: 0, pulse: 0, sway: 0, turn: 0 };
+const still = { breathe: 0, wave: 0, pulse: 0, sway: 0, turn: 0, clap: 0, stretch: 0 };
 const drive = (visualizer, channels, motionTime = 1.1) => visualizer.update(frame({ values: { glow: 0.5, channels: { ...still, ...channels } }, motionTime }));
 const angleFromRest = (bone, rest) => bone.quaternion.angleTo(rest);
 
@@ -312,5 +314,25 @@ test('al reactivar el universo vuelve a reaccionar', () => {
   visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1, universeStill: true } }));
   visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1, universeStill: false } }));
   assert.ok(starsOf(scene).scale.x < 1);
+  visualizer.dispose();
+});
+
+test('Arms: la palmada junta los brazos de arriba (izquierdo +Z, derecho −Z) y vuelve al reposo', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, { clap: 1 });
+  assert.ok(get('DEF-upper_armL_070').rotation.z > 0.5, `izquierdo ${get('DEF-upper_armL_070').rotation.z}`);
+  assert.ok(get('DEF-upper_armR_0188').rotation.z < -0.5, `derecho ${get('DEF-upper_armR_0188').rotation.z}`);
+  // Math.abs: tras restaurar el cuaternio, three.js puede dar -0 (mismo ángulo; assert.equal distingue -0 de 0).
+  assert.ok(Math.abs(get('DEF-upper_armL002_0307').rotation.x) < 1e-12, 'la palmada no mueve los de abajo');
+  drive(visualizer, still);
+  assert.ok(Math.abs(get('DEF-upper_armL_070').rotation.z) < 1e-12, 'vuelve al reposo');
+  visualizer.dispose();
+});
+
+test('Arms: al estirarse los de arriba se abren y los de abajo se levantan, los cuatro a la vez', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, { stretch: 1 });
+  assert.ok(get('DEF-upper_armL_070').rotation.z < -0.3 && get('DEF-upper_armR_0188').rotation.z > 0.3, 'arriba: se abren');
+  assert.ok(get('DEF-upper_armL002_0307').rotation.x > 0.3 && get('DEF-upper_armR002_0430').rotation.x > 0.3, 'abajo: se levantan');
   visualizer.dispose();
 });

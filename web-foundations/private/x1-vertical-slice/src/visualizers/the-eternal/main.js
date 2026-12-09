@@ -331,7 +331,7 @@ function animate(now) {
       // Preset activo → canales de la criatura. Cada preset tiene sus propias envolventes, así que lee la
       // lectura cruda (con la ganancia de entrada), no la ya suavizada por el control "Release time".
       channels: presetDriver.update({
-        features: Object.fromEntries(['rms', 'bass', 'mid', 'high'].map((name) => [name, boosted(name, raw)])),
+        features: { ...Object.fromEntries(['rms', 'bass', 'mid', 'high'].map((name) => [name, boosted(name, raw)])), onset: features.beatPulse },
         delta, preset: $('preset').value, reducedMotion: $('motion').checked,
       }),
     };

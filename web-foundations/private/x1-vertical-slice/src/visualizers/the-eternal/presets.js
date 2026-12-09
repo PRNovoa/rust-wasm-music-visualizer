@@ -6,11 +6,12 @@
 // Sin DOM ni Three.js: entra música (0..1), salen canales (0..1). the-eternal.js convierte canales en huesos.
 
 /** Canales visuales que entiende the-eternal.js. Todos van de 0 (reposo) a 1 (máximo Designed). */
-export const CHANNELS = ['breathe', 'wave', 'pulse', 'sway', 'turn'];
+export const CHANNELS = ['breathe', 'wave', 'pulse', 'sway', 'turn', 'clap', 'stretch'];
 
 /**
  * drives: { feature, channel, attack, release, knee, gamma }
  *   feature: rms | bass | mid | high (ya con la ganancia de entrada de main.js, 0..1)
+ *            | onset (beatPulse del BeatTracker del host: 1 en cada onset de graves y cae en 0,2 s)
  *   attack / release: segundos de la envolvente; knee / gamma: curva de shape().
  */
 export const PRESETS = [
@@ -39,6 +40,15 @@ export const PRESETS = [
     drives: [
       { feature: 'bass', channel: 'sway', attack: 0.1, release: 0.8, knee: 0.05, gamma: 1.1 },
       { feature: 'mid', channel: 'turn', attack: 0.1, release: 0.8, knee: 0.05, gamma: 1.1 },
+    ],
+  },
+  {
+    key: 'arms', label: 'Arms',
+    description: 'Each bass onset makes the upper arms clap; energy stretches all four arms at once.',
+    perception: 'A creature clapping and reaching out',
+    drives: [
+      { feature: 'onset', channel: 'clap', attack: 0.02, release: 0.25, knee: 0, gamma: 1 },
+      { feature: 'rms', channel: 'stretch', attack: 0.15, release: 0.9, knee: 0.05, gamma: 1.2 },
     ],
   },
 ];

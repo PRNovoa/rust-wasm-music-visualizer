@@ -193,10 +193,11 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 28. **Calibración (2026-12-09):** la música real llega baja (Thais al 70 %: energía máx. ≈0,17, agudos máx. ≈0,05), así que hay una **ganancia de entrada Designed** antes de las curvas de Rust: energía ×4, agudos ×12. Sin ella, `glow` (ojos) se quedaba fijo en 0,2 y las estrellas no reaccionaban. El analizador del host lee después del volumen: bajar el volumen apaga las reacciones.
 29. **Botón Universe (2026-12-09):** botón en la barra del HUD (`aria-pressed`, atajo **U**) que apaga el movimiento del universo para fijarse solo en la criatura: estrellas sin giro, sin pulso, sin titileo y con brillo de reposo. El giro se congela donde esté, sin saltos. Reset (R) lo vuelve a encender.
 30. **Presets más exagerados (2026-12-09):** el usuario pidió más movimiento en todos. Se duplicaron las amplitudes: respiración +12 %, inclinación 0,25 rad, Sun ×2, brillo ×2,5, balanceo ±0,4 rad, anillos ±0,9 rad, giro de cabeza ±0,6 rad, ola a 4 rad/s. También se bajaron los umbrales y las curvas de los presets (knee 0,03–0,05, gamma 1,1–1,3), para que la música real los active más. La ola por hueso sigue topada en ±0,6 rad por Rust.
+31. **Preset Arms (2026-12-09):** el favorito del usuario hasta ahora es **Pulse**, y pidió un preset que moviera más los brazos. Nuevo **Arms**: en cada **onset de graves** (beatPulse del host) los dos brazos de arriba dan una **palmada** (1 rad hacia dentro; izquierdo +Z, derecho −Z, medido en el GLB). Con la **energía**, los **cuatro brazos se estiran** a la vez: los de arriba se abren 0,6 rad y los de abajo se levantan 0,6 rad (+X). Huesos: `DEF-upper_arm.L/.R` (arriba) y `DEF-upper_arm.L.002/.R.002` (abajo), que deforman la malla.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
-1. Elegir uno de los 4 presets (paso 7 del plan) y borrar los demás.
+1. Elegir un preset entre los 5 (paso 7 del plan; de momento gusta Pulse, falta probar Arms) y borrar los demás.
 2. Barra de vida (A2): qué pasa cuando llega a 0.
 
 ## Cómo trabajar conmigo
