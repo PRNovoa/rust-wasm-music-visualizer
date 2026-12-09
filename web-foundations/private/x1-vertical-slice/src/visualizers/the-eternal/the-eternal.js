@@ -9,7 +9,7 @@
 //   starCount  número de estrellas (respaldo de rendimiento: menos estrellas).
 //   tentacleWave  (phase, distance, amplitude) → rad. La de MI kernel Rust (kernel.tentacle_wave).
 //
-// values.channels (de presets.js, 0..1): breathe, wave, pulse, sway, turn → huesos del GLB (ver applyChannels).
+// values.channels (de presets.js): wave, pulse, clap, stretch (0..1) y phase (rad) → huesos del GLB (ver applyChannels).
 
 /** Altura de la criatura en unidades de escena tras ajustar el GLB (Designed). */
 const TARGET_HEIGHT = 3.6;
@@ -31,27 +31,16 @@ const STAR_BRIGHT_REST = 0.55;
 const STAR_BRIGHT_GAIN = 0.85;
 const STAR_TWINKLE_DEPTH = 0.45;
 const STAR_TWINKLE_SPEED = 7; // rad/s de motionTime
-/** Canales de los presets → huesos (paso 6; exagerado en la decisión 30), todo Designed:
- *  breathe: escala hasta +12 % e inclinación de la cabeza 0,25 rad;
- *  wave: ola de tentacle_wave (±0,6 rad por hueso, el tope de Rust) en las 10 cadenas, fase a 4 rad/s
- *        y desfase 0,7 rad por cadena;
+/** Canales de los presets → huesos (decisiones 30-33), todo Designed:
+ *  wave: aleteo de vuelo con tentacle_wave (±0,6 rad por hueso, el tope de Rust) en las 10 cadenas; la fase
+ *        la da presets.js (1 aleteo cada 2 golpes) y cada cadena va 0,7 rad desfasada;
  *  pulse: Sun hasta ×2, escala +6 % y brillo de ojos ×2,5;
- *  sway: balanceo del cuerpo ±0,4 rad a 1,2 rad/s y anillos a contracorriente ±0,9 rad;
- *  turn: giro de la cabeza ±0,6 rad a 0,7 rad/s;
  *  clap: palmada de los brazos de arriba, 1 rad hacia dentro (izquierdo +Z, derecho −Z, medido en el GLB);
  *  stretch: los de arriba se abren 0,6 rad (lo contrario de la palmada) y los de abajo se levantan 0,6 rad (+X). */
-const BREATHE_SCALE = 0.12;
-const BREATHE_TILT = 0.25;
-const WAVE_SPEED = 4;
 const WAVE_CHAIN_PHASE = 0.7;
 const PULSE_SUN = 1;
 const PULSE_SCALE = 0.06;
 const PULSE_GLOW = 1.5;
-const SWAY_ANGLE = 0.4;
-const SWAY_SPEED = 1.2;
-const RING_COUNTER = 0.9;
-const TURN_ANGLE = 0.6;
-const TURN_SPEED = 0.7;
 const CLAP_ANGLE = 1;
 const STRETCH_ANGLE = 0.6;
 
@@ -116,18 +105,11 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   }
 
   /** Canales de los presets → huesos. Se aplica DESPUÉS del clip, sobre la pose que acaba de poner el mixer. */
-  function applyChannels(channels, motionTime) {
+  function applyChannels(channels) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
-    const c = Object.fromEntries(['breathe', 'wave', 'pulse', 'sway', 'turn', 'clap', 'stretch'].map((k) => [k, unit(channels[k])]));
-    const t = Number.isFinite(motionTime) ? motionTime : 0;
-    creature.scale.setScalar(creature.userData.baseScale * (1 + BREATHE_SCALE * c.breathe + PULSE_SCALE * c.pulse));
-    if (rig.head) {
-      rig.rotate(rig.head, 'x', -BREATHE_TILT * c.breathe);
-      rig.rotate(rig.head, 'y', TURN_ANGLE * c.turn * Math.sin(t * TURN_SPEED));
-    }
-    const swing = SWAY_ANGLE * c.sway * Math.sin(t * SWAY_SPEED);
-    if (rig.body) rig.rotate(rig.body, 'z', swing);
-    for (const ring of rig.rings) rig.rotate(ring, 'y', -swing / SWAY_ANGLE * RING_COUNTER);
+    const c = Object.fromEntries(['wave', 'pulse', 'clap', 'stretch'].map((k) => [k, unit(channels[k])]));
+    const flapPhase = Number.isFinite(channels.phase) ? channels.phase : 0;
+    creature.scale.setScalar(creature.userData.baseScale * (1 + PULSE_SCALE * c.pulse));
     if (rig.sun) rig.sun.scale.multiplyScalar(1 + PULSE_SUN * c.pulse);
     // Brazos: palmada (hacia dentro) y estiramiento (hacia fuera) se suman sobre el mismo eje Z de arriba.
     const { upperL, upperR, lowerL, lowerR } = rig.arms;
@@ -137,7 +119,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     for (const lower of [lowerL, lowerR]) if (lower) rig.rotateArm(lower, 'x', STRETCH_ANGLE * c.stretch);
     if (c.wave > 0) {
       rig.chains.forEach((chain, k) => {
-        const phase = t * WAVE_SPEED + k * WAVE_CHAIN_PHASE;
+        const phase = flapPhase + k * WAVE_CHAIN_PHASE;
         // Distancia al cuerpo: (i + 1) / n, así el primer hueso ya se mueve un poco y la punta llega a 1.
         chain.forEach((bone, i) => rig.rotate(bone, 'z', tentacleWave(phase, (i + 1) / chain.length, c.wave)));
       });
@@ -154,7 +136,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       // Orden fijo cada frame: reposo → clip del autor → canales. Así nada se acumula y la pose es repetible.
       rig?.restore();
       mixer?.setTime(clipTime);
-      const pulse = rig ? applyChannels(values.channels ?? {}, motionTime) : 0;
+      const pulse = rig ? applyChannels(values.channels ?? {}) : 0;
       // El giro se congela donde esté (sin saltos) con movimiento reducido o con el universo quieto.
       if (!reducedMotion && !values.universeStill && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
       updateUniverse(values, motionTime, reducedMotion);
@@ -184,9 +166,7 @@ function buildRig(THREE, model) {
   const find = (re) => bones.find((b) => re.test(b.name)) ?? null;
   const isLink = (b) => b.isBone && /^(Tentacle|Bone)/.test(b.name) && !/_end/.test(b.name);
   const body = find(/^Tentacle\.?049_/);
-  const head = find(/^Head_1_/);
   const sun = find(/^Sun_/);
-  const rings = bones.filter((b) => /^Ring_\d_/.test(b.name));
   const chains = [];
   for (const start of (body?.children ?? []).filter(isLink)) {
     const chain = [];
@@ -204,14 +184,14 @@ function buildRig(THREE, model) {
     lowerR: arm(/^DEF-upper_arm\.?R\.?002_/, /^ORG-upper_arm\.?R\.?001_/),
   };
   const armBones = Object.values(arms).filter(Boolean).flatMap((a) => [a.def, a.org]);
-  const touched = [body, head, sun, ...rings, ...chains.flat(), ...armBones].filter(Boolean);
+  const touched = [sun, ...chains.flat(), ...armBones].filter(Boolean);
   const rest = new Map(touched.map((b) => [b, { quaternion: b.quaternion.clone(), scale: b.scale.clone() }]));
   const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
   const turn = new THREE.Quaternion();
   const inParent = new THREE.Quaternion();
   const inverse = new THREE.Quaternion(); // reutilizado: sin asignaciones de memoria por frame
   return {
-    body, head, sun, rings, chains, arms,
+    sun, chains, arms,
     /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
     restore() {
       for (const [bone, pose] of rest) { bone.quaternion.copy(pose.quaternion); bone.scale.copy(pose.scale); }

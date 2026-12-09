@@ -238,8 +238,8 @@ async function rigged() {
   return { scene, visualizer, get };
 }
 
-const still = { breathe: 0, wave: 0, pulse: 0, sway: 0, turn: 0, clap: 0, stretch: 0 };
-const drive = (visualizer, channels, motionTime = 1.1) => visualizer.update(frame({ values: { glow: 0.5, channels: { ...still, ...channels } }, motionTime }));
+const still = { wave: 0, pulse: 0, clap: 0, stretch: 0, phase: 0 };
+const drive = (visualizer, channels) => visualizer.update(frame({ values: { glow: 0.5, channels: { ...still, ...channels } } }));
 const angleFromRest = (bone, rest) => bone.quaternion.angleTo(rest);
 
 test('silencio: los huesos quedan en su pose de reposo, también después de haberse movido (no se acumula)', async () => {
@@ -247,51 +247,26 @@ test('silencio: los huesos quedan en su pose de reposo, también después de hab
   const names = ['Tentacle049_0522', 'Head_1_0523', 'Sun_0506', 'Tentacle_0532', 'Tentacle002_0534', 'Ring_1_0521'];
   drive(visualizer, still);
   const rest = names.map((n) => get(n).quaternion.clone());
-  for (let i = 0; i < 30; i++) drive(visualizer, { breathe: 1, wave: 1, pulse: 1, sway: 1, turn: 1 }, 1 + i / 30);
+  for (let i = 0; i < 30; i++) drive(visualizer, { wave: 1, pulse: 1, clap: 1, stretch: 1, phase: i / 5 });
   drive(visualizer, still);
   names.forEach((n, i) => assert.ok(angleFromRest(get(n), rest[i]) < 1e-6, `${n} volvió al reposo`));
   assert.equal(get('Sun_0506').scale.x, 1);
   visualizer.dispose();
 });
 
-test('ondulación: la punta del tentáculo se mueve más que la base, y el mismo instante da la misma pose', async () => {
+test('aleteo: la punta del tentáculo se mueve más que la base, y la misma fase da la misma pose', async () => {
   const { visualizer, get } = await rigged();
   drive(visualizer, still);
   const base = get('Tentacle_0532').quaternion.clone();
   const tip = get('Tentacle002_0534').quaternion.clone();
-  drive(visualizer, { wave: 1 }, 1.1);
+  drive(visualizer, { wave: 1, phase: 1.1 });
   const baseAngle = angleFromRest(get('Tentacle_0532'), base);
   const tipAngle = angleFromRest(get('Tentacle002_0534'), tip);
   assert.ok(tipAngle > baseAngle && tipAngle > 0.05, `punta ${tipAngle} > base ${baseAngle}`);
   const pose = get('Tentacle002_0534').quaternion.toArray();
-  drive(visualizer, { wave: 1 }, 1.1);
+  drive(visualizer, { wave: 1, phase: 1.1 });
   // Componentes exactos: angleTo() usa acos y cerca de 0 da ~1e-8 aunque los cuaternios sean idénticos.
   assert.deepEqual(get('Tentacle002_0534').quaternion.toArray(), pose, 'determinista');
-  visualizer.dispose();
-});
-
-test('respiración: la criatura se hincha y la cabeza se inclina', async () => {
-  const { visualizer, get } = await rigged();
-  drive(visualizer, still);
-  const scale = get('creature').scale.x;
-  const head = get('Head_1_0523').quaternion.clone();
-  drive(visualizer, { breathe: 1 });
-  assert.ok(get('creature').scale.x > scale * 1.04, 'hasta +6 %');
-  assert.ok(angleFromRest(get('Head_1_0523'), head) > 0.05);
-  visualizer.dispose();
-});
-
-test('balanceo y giro: el cuerpo se mece, los anillos van a contracorriente y la cabeza gira', async () => {
-  const { visualizer, get } = await rigged();
-  drive(visualizer, still);
-  const body = get('Tentacle049_0522');
-  const ring = get('Ring_1_0521');
-  const head = get('Head_1_0523').quaternion.clone();
-  drive(visualizer, { sway: 1 }, 1.1);
-  assert.ok(Math.abs(body.rotation.z) > 0.05, `cuerpo ${body.rotation.z}`);
-  assert.ok(Math.sign(ring.rotation.y) === -Math.sign(body.rotation.z), 'anillo a contracorriente');
-  drive(visualizer, { turn: 1 }, 1.1);
-  assert.ok(angleFromRest(get('Head_1_0523'), head) > 0.05, 'la cabeza gira con los medios');
   visualizer.dispose();
 });
 
@@ -361,5 +336,18 @@ test('Arms: el pulgar (cadena ORG) sigue pegado a la mano (cadena DEF) al dar la
     assert.ok(get('hand-tip').getWorldPosition(new THREE.Vector3()).distanceTo(restHand) > 0.1, 'la mano se ha movido');
     assert.ok(gap() < 1e-5, `pulgar separado de la mano ${gap()} con ${JSON.stringify(channels)}`);
   }
+  visualizer.dispose();
+});
+
+test('aleteo: la fase la marca presets.js (no el reloj), así que media vuelta después la ola va al revés', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, still);
+  const rest = get('Tentacle002_0534').quaternion.clone();
+  drive(visualizer, { wave: 1, phase: 0.4 });
+  const a = get('Tentacle002_0534').quaternion.clone();
+  drive(visualizer, { wave: 1, phase: 0.4 + Math.PI });
+  const b = get('Tentacle002_0534').quaternion.clone();
+  // Ida y vuelta: los dos giros respecto al reposo tienen el mismo tamaño y sentido opuesto.
+  assert.ok(Math.abs(a.angleTo(rest) - b.angleTo(rest)) < 1e-6 && a.angleTo(b) > 0.1);
   visualizer.dispose();
 });
