@@ -8,7 +8,7 @@ const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'fl
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
 const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues'];
-const OUTPUT_LEN = 32;
+const OUTPUT_LEN = 48; // 32 scene values + 16 aura/pulse/wind (rust/src/scene_effects.rs)
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -76,8 +76,22 @@ for (const a of hostile) {
   for (const b of hostile) {
     const out = new Float32Array(k.memory.buffer, k.signal_step(signal, a, b, a, b, a, b, a, b), OUTPUT_LEN);
     assert.ok(out.every(Number.isFinite), `signal_step(${a}, ${b}) = ${out}`);
+    const fx = out.slice(32);
+    inRange(fx[0], 1, 1.25, 'auraScale'); inRange(fx[1], 0, 0.35, 'auraOpacity');
+    inRange(fx[2], 0, 2 * Math.PI, 'windPhase'); inRange(fx[3], 0, 1, 'windStrength');
+    for (let i = 0; i < 4; i++) {
+      inRange(fx[4 + i], 1, 2.4, 'pulseScale'); inRange(fx[8 + i], 0, 6.5, 'pulseRadius'); inRange(fx[12 + i], 0, 0.35, 'pulseOpacity');
+    }
   }
 }
+// 10,000 live frames of a loud click track (accents, pulses, wind): memory never grows.
+const signalPages = k.memory.buffer.byteLength;
+const wave = () => new Float32Array(k.memory.buffer, k.signal_waveform(signal), 2048);
+for (let i = 0; i < 10000; i++) {
+  wave().fill(i % 30 < 3 ? 0.8 : 0.01);
+  k.signal_step(signal, 48000, 2048, i / 60, 1 / 60, 1, 0.22, 0, 0);
+}
+assert.equal(k.memory.buffer.byteLength, signalPages, "signal_step allocates nothing per frame");
 k.signal_free(signal);
 const fresh = k.signal_new();
 const jumped = (time) => new Float32Array(k.memory.buffer, k.signal_step(fresh, 48000, 2048, time, 1 / 60, 1, 0.22, 0, 0), OUTPUT_LEN)[18];

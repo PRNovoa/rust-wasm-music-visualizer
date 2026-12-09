@@ -52,9 +52,10 @@ test('silence decays everything to rest', () => {
   signal.dispose();
 });
 
-// The float (hover, tilt, sway, floatPhase) survives a reset on purpose: Titania glides on.
-const withoutFloat = ({ hover, tilt, sway, floatPhase, ...rest }) => rest;
-test('reset clears every envelope, the detector and the events, but not the float', () => {
+// The float (hover, tilt, sway, floatPhase), the aura, the wind and the mist's drift survive a reset on purpose:
+// Titania glides on and the trees settle instead of snapping. The aura pulses are put out.
+const withoutFloat = ({ hover, tilt, sway, floatPhase, auraScale, auraOpacity, windPhase, windStrength, mistDrift, ...rest }) => rest;
+test('reset clears every envelope, the detector, the pulses and the events, but not the float', () => {
   const signal = createSignal(exports);
   run(signal, { seconds: 3, at: clicks(2) });
   assert.ok(signal.events.length > 0);

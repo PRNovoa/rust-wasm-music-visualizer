@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { readFile } from 'node:fs/promises';
 import { createVisualizer } from '../src/visualizers/night-sanctuary.js';
 import { inKeepOut } from '../src/visualizers/night/atmosphere.js';
+import { groundHeight } from '../src/visualizers/night/forest.js';
 
 // The real kernel: the firefly swarm runs in Rust.
 const kernel = (await WebAssembly.instantiate(await readFile(new URL('../public/wasm/visualizer_kernel.wasm', import.meta.url)))).instance.exports;
@@ -48,7 +49,10 @@ function stubModels() {
 const values = (overrides = {}) => ({
   cloth: 0.5, glow: 0.8, fireflies: 0.6, fogDensity: 0.04, strike: 0.3, tension: 0.4, flash: 0,
   hover: 0.12, tilt: 0.02, sway: -0.01, strikeLight: 1.6, moonbeam: 0.55, emissive: 0.7, fogCards: 0.2,
-  lightning: 0, mistDrift: 3, mistOpacity: 0.2, intensity: 0.4, atmosphere: 0.4, ...overrides,
+  lightning: 0, mistDrift: 3, mistOpacity: 0.2, intensity: 0.4, atmosphere: 0.4,
+  auraScale: 1.1, auraOpacity: 0.1, windPhase: 1, windStrength: 0.3,
+  ...Object.fromEntries([0, 1, 2, 3].flatMap((i) => [[`pulseScale${i}`, 1], [`pulseRadius${i}`, 0], [`pulseOpacity${i}`, 0]])),
+  ...overrides,
 });
 
 async function setup({ quality = 'high', loadModel } = {}) {
@@ -153,7 +157,7 @@ test('tilt, sway, lightning, mist and the reveal fog come from Rust values', asy
   assert.equal(lightCount, 5, 'hemisphere, moon, fill, strike glow and the lightning light');
   let sky; scene.traverse((o) => { if (o.isHemisphereLight) sky = o; });
   const bolt = scene.getObjectByName('LightningLight');
-  const streak = scene.getObjectByName('LightningStreak');
+  const streak = scene.getObjectByName('LightningBolt');
   const calm = sky.intensity;
   assert.equal(streak.visible, false);
   assert.equal(bolt.intensity, 0);
@@ -168,6 +172,18 @@ test('tilt, sway, lightning, mist and the reveal fog come from Rust values', asy
   const mist = scene.getObjectByName('GroundMist').material.uniforms;
   assert.deepEqual([mist.uDrift.value, mist.uOpacity.value, mist.uLightning.value], [3, 0.2, 1]);
   assert.ok(mist.uFrom.value.clone().normalize().dot(new THREE.Vector2(toStreak.x, toStreak.z)) > 0.99, 'the mist lights up toward the bolt');
+  assert.ok(mist.uStrike.value.distanceTo(new THREE.Vector2(streak.position.x, streak.position.z)) < 1e-6, 'and glows where it lands');
+  // The bolt stands on the ground behind Titania's right, facing the clearing, branches fixed.
+  assert.ok(streak.position.z <= -4 && streak.position.x >= 4 && Math.hypot(streak.position.x, streak.position.z) > 5, "clear of Titania");
+  // The main path ends at the quad's foot, on the ground at the strike.
+  assert.ok(streak.material.uniforms.uSegments.value.some((v) => v.z === 0.5 && v.w === 0), 'the main path lands at the foot');
+  assert.ok(Math.abs(streak.position.y - 9 - groundHeight(streak.position.x, streak.position.z)) < 1e-6);
+  const shape = streak.material.uniforms.uSegments.value.map((v) => v.toArray().join());
+  visualizer.update({ values: values({ lightning: 0.4 }), time: 2, delta: 0.016, reducedMotion: false });
+  assert.deepEqual(streak.material.uniforms.uSegments.value.map((v) => v.toArray().join()), shape, 'one authored shape');
+  assert.ok(streak.material.uniforms.uWidths.value.filter((w) => w > 0).length >= 20, 'a main path and branches');
+  visualizer.update({ values: values({ lightning: 0.8 }), time: 2, delta: 0.016, reducedMotion: true });
+  assert.ok(!streak.visible && bolt.intensity > 1, 'reduced motion: the light swells, no sharp bolt');
   visualizer.update({ values: values({ fogDensity: 0.05 }), time: 1, delta: 0, reducedMotion: false, fogScale: 5 });
   assert.ok(Math.abs(scene.fog.density - 0.25) < 1e-9, 'the reveal thickens the fog');
   visualizer.dispose();
@@ -243,6 +259,126 @@ test('the ground flora glows below Titania, not over her', async () => {
   let flora = null;
   scene.traverse((o) => { if (o.material?.name === 'flora_glow') flora = o.material; });
   assert.ok(flora && flora.emissiveIntensity < 2 && flora.emissiveIntensity > 0, `dimmer than the authored 2: ${flora?.emissiveIntensity}`);
+  visualizer.dispose();
+});
+
+test('the aura follows Titania, draws Rust\'s four pulses and nothing while none travels', async () => {
+  const { scene, visualizer } = await setup();
+  const [body, shells, ripples] = ['AuraBody', 'AuraPulses', 'AuraRipples'].map((n) => scene.getObjectByName(n));
+  const anchor = scene.getObjectByName('TitaniaAura');
+  const at = (overrides) => visualizer.update({ values: values(overrides), time: 1, delta: 1 / 60, reducedMotion: false });
+  at({ hover: 0 });
+  assert.ok(anchor.visible);
+  const rest = anchor.position.y;
+  at({ hover: 0.15 });
+  assert.ok(Math.abs(anchor.position.y - rest - 0.15) < 1e-6, 'the aura rides her float');
+  // Fitted to her bounds (the stub is 0.5 x 1.9 x 0.4), scaled by auraScale.
+  at({ auraScale: 1.2, auraOpacity: 0.2 });
+  assert.ok(Math.abs(body.scale.y - 0.95 * 1.2) < 1e-6 && Math.abs(body.scale.x - 0.25 * 1.2) < 1e-6, body.scale.toArray().join());
+  assert.equal(body.material.uniforms.uOpacity.value, 0.2);
+  assert.ok(!shells.visible && !ripples.visible, 'no pulse: no draw');
+  at({ pulseScale2: 2, pulseRadius2: 4, pulseOpacity2: 0.3 });
+  assert.ok(shells.visible && ripples.visible);
+  const m = new THREE.Matrix4(), c = new THREE.Color();
+  shells.getMatrixAt(2, m);
+  assert.ok(Math.abs(new THREE.Vector3().setFromMatrixScale(m).y - 0.95 * 2) < 1e-6);
+  shells.getColorAt(2, c);
+  assert.ok(Math.abs(c.r - 0.3) < 1e-6);
+  assert.deepEqual(ripples.material.uniforms.uRadius.value.toArray(), [0, 0, 4, 0]);
+  assert.ok(Math.abs(ripples.material.uniforms.uOpacity.value.z - 0.3) < 1e-6);
+  // Paused mid-pulse, then reduced motion: the held pulse is not drawn.
+  visualizer.update({ values: values({ pulseScale2: 2, pulseRadius2: 4, pulseOpacity2: 0.3 }), time: 1, delta: 1 / 60, reducedMotion: true });
+  assert.ok(!shells.visible && !ripples.visible && ripples.material.uniforms.uOpacity.value.z === 0);
+  // The ripple disc lies on the ground and keeps the rock clear.
+  const p = ripples.geometry.attributes.position;
+  let inner = Infinity;
+  for (let i = 0; i < p.count; i++) inner = Math.min(inner, Math.hypot(p.getX(i), p.getZ(i)));
+  assert.ok(inner >= 1.3, `inner radius ${inner}`);
+  // Repeated updates create nothing new.
+  const count = () => { let n = 0; scene.traverse((o) => { if (o.geometry) n++; }); return n; };
+  const before = count();
+  for (let i = 0; i < 50; i++) at({ pulseOpacity0: i % 2 ? 0.2 : 0 });
+  assert.equal(count(), before);
+  visualizer.dispose();
+});
+
+test('the loading reveal draws the unlit pulses and the dark bolt once, so the first hit compiles nothing', async () => {
+  const { scene, visualizer } = await setup();
+  const [shells, ripples, bolt] = ['AuraPulses', 'AuraRipples', 'LightningBolt'].map((n) => scene.getObjectByName(n));
+  const at = (fogScale) => visualizer.update({ values: values(), time: 1, delta: 1 / 60, reducedMotion: false, fogScale });
+  at(5);
+  assert.ok(shells.visible && ripples.visible && bolt.visible, 'drawn during the reveal');
+  assert.equal(ripples.material.uniforms.uOpacity.value.length(), 0, 'fully transparent');
+  assert.equal(bolt.material.uniforms.uLevel.value, 0, 'adds black');
+  at(1);
+  assert.ok(!shells.visible && !ripples.visible && !bolt.visible, 'hidden once revealed');
+  visualizer.dispose();
+});
+
+test('foliage: every part of one tree bends with the same height, so trunk and branches stay joined', async () => {
+  const { loadModel } = stubModels();
+  const multipart = async (url) => {
+    const gltf = await loadModel(url);
+    const tree = gltf.scene.getObjectByName('HeroTree_4');
+    if (tree) {
+      const branches = new THREE.Mesh(new THREE.BoxGeometry(2, 13, 2).translate(0, 6.5, 0), new THREE.MeshStandardMaterial({ name: 'bare_branches' }));
+      tree.geometry = new THREE.BoxGeometry(1, 8.26, 1).translate(0, 4.13, 0);
+      tree.add(branches);
+    }
+    return gltf;
+  };
+  const { scene, visualizer } = await setup({ loadModel: multipart });
+  const tree = scene.getObjectByName('HeroTree_4');
+  const height = (material) => {
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    material.onBeforeCompile(shader);
+    return shader.uniforms.uHeight.value;
+  };
+  assert.equal(height(tree.material), 13);
+  assert.equal(height(tree.children[0].material), 13);
+  visualizer.dispose();
+});
+
+test('no Titania, no aura: a failed model never leaves one at the origin', async () => {
+  const scene = new THREE.Scene();
+  const { loadModel } = stubModels();
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel, loadModel: (url) => (url.includes('titania') ? Promise.reject(Error('404')) : loadModel(url)), modelBase: '/models/' } });
+  await visualizer.ready.catch(() => {});
+  visualizer.update({ values: values({ auraOpacity: 0.3, pulseOpacity0: 0.3, pulseRadius0: 3 }), time: 1, delta: 1 / 60, reducedMotion: false });
+  assert.ok(!scene.getObjectByName('TitaniaAura').visible && !scene.getObjectByName('AuraRipples').visible);
+  visualizer.dispose();
+});
+
+test('foliage: trees and plants bend from their roots, flora glows with the ripples, ground/rock/cards untouched', async () => {
+  const { scene, visualizer } = await setup();
+  const byName = (n) => { const out = []; scene.traverse((o) => { if (o.name === n || o.name.startsWith(`${n}_`)) out.push(o); }); return out; };
+  for (const n of ['Ground', 'Rock', 'FarCard']) for (const o of byName(n)) assert.equal(o.material.userData.foliage, undefined, n);
+  const hero = byName('HeroTree_1')[0], trees = byName('TreeProto_A_instances')[0], flora = byName('FloraProto_A_instances')[0];
+  for (const o of [hero, trees, flora]) assert.ok(o.material.userData.foliage, o.name);
+  assert.equal(flora.material.customProgramCacheKey(), 'night-foliage-glow');
+  assert.equal(hero.material.customProgramCacheKey(), 'night-foliage');
+  // The patch compiles against three's real standard shader chunks: every hook is found.
+  for (const o of [hero, flora]) {
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.standard.vertexShader, fragmentShader: THREE.ShaderLib.standard.fragmentShader };
+    o.material.onBeforeCompile(shader);
+    assert.match(shader.vertexShader, /transformed \+= transpose\(turn\)/);
+    assert.equal(/uRadius/.test(shader.fragmentShader), o === flora, o.name);
+    assert.equal(shader.uniforms.uWindPhase, o.material.userData.foliage.uWindPhase, 'shared Rust-driven uniforms');
+  }
+  // Rust's values reach the shared uniforms; the ripples are the aura's own.
+  visualizer.update({ values: values({ windPhase: 2, windStrength: 0.7, emissive: 1.5, pulseRadius1: 3, pulseOpacity1: 0.2 }), time: 1, delta: 1 / 60, reducedMotion: false });
+  const u = flora.material.userData.foliage;
+  assert.deepEqual([u.uWindPhase.value, u.uWindStrength.value, u.uSwell.value], [2, 0.7, 0]);
+  assert.ok(Math.abs(u.uPhrase.value - 1.4) < 1e-9);
+  assert.equal(u.uRadius, scene.getObjectByName('AuraRipples').material.uniforms.uRadius);
+  // Reduced motion: no ring travels, Rust's slow swell warms the flora instead.
+  visualizer.update({ values: values({ strike: 0.5 }), time: 1, delta: 1 / 60, reducedMotion: true });
+  assert.ok(Math.abs(u.uSwell.value - 0.4) < 1e-9);
+  // Bounds widened for the largest bend, so culling never pops a swaying crown.
+  const plain = new THREE.InstancedMesh(trees.geometry, trees.material, trees.count);
+  for (let i = 0; i < trees.count; i++) { const m = new THREE.Matrix4(); trees.getMatrixAt(i, m); plain.setMatrixAt(i, m); }
+  plain.computeBoundingSphere();
+  assert.ok(trees.boundingSphere.radius >= plain.boundingSphere.radius + 0.49, `${trees.boundingSphere.radius} vs ${plain.boundingSphere.radius}`);
   visualizer.dispose();
 });
 

@@ -12,7 +12,9 @@ previously empty orbital wire and colourizes materials from the three bands.
 ## Run from a fresh checkout
 
 Prerequisites: Node.js 22.12+ and a current Rust toolchain supporting edition 2024,
-with the `wasm32-unknown-unknown` target. Commands below run from the repository root.
+with the `wasm32-unknown-unknown` target. Viewing the scene needs a browser with
+hardware-accelerated WebGL2: a software renderer gets setup help instead of the
+scene (troubleshooting in the [X1 README](web-foundations/private/x1-vertical-slice/README.md#hardware-requirement-and-troubleshooting)). Commands below run from the repository root.
 
 ```sh
 rustup target add wasm32-unknown-unknown

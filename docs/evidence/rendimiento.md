@@ -38,6 +38,36 @@ La pantalla del portátil va a 144 Hz, así que los intervalos de fotograma salt
 
 Capturas en la Intel (1400 × 860 px, calidad alta forzada): la escena sin interfaz ([`capturas/12-escena-sin-hud.png`](capturas/12-escena-sin-hud.png)), el panel de reproducción con las lecturas en tiempo real ([`capturas/12-hud-y-lecturas.png`](capturas/12-hud-y-lecturas.png)) y un rayo en una prueba sintética de tormenta ([`capturas/12-rayo.png`](capturas/12-rayo.png)).
 
+## Tarea 12d: una sola escena a calidad completa
+
+Desde la tarea 12d ya no hay niveles de calidad: el regulador automático, el nivel bajo y el control manual se eliminaron. Todo equipo con aceleración gráfica dibuja la escena completa (bloom, SMAA, bruma, luciérnagas, niebla y Titania 2k); un equipo más lento la dibuja más despacio, no más sencilla. Un renderizador por software identificado con certeza (SwiftShader, llvmpipe…) se rechaza con instrucciones para activar la aceleración. Las secciones anteriores sobre niveles quedan como historia de la tarea 12.
+
+**Medición de referencia (RTX 2060, equipo capaz de referencia).** 1920 × 1080, DPR 1, escena completa con los modelos reales, compilación de producción. Tres tandas de 60 s, tras 5 s de calentamiento, en cada una de las tres pistas: la prueba sintética de las capturas de la 12c (de la construcción al pico), Thais y WALT (copia local, no se distribuye).
+
+| Pista | FPS medios | p50 / p95 / p99 / máx. (ms) | Fotogramas > 20 ms |
+|---|---|---|---|
+| Prueba sintética | 60 | 16,7 / 16,7–16,8 / 16,8 / 16,8 | 0 |
+| Thais | 60 | 16,7 / 16,7–16,8 / 16,8 / 16,8 | 0 |
+| WALT (tensión 0,66) | 60 | 16,7 / 16,7 / 16,8 / 16,8 | 0 |
+
+Unos 1,29 millones de triángulos y 57–60 llamadas de dibujo por fotograma. Se cumple el objetivo (media ≥ 55 FPS y p95 ≤ 20 ms) sin pausas por compilación de shaders. El navegador sin interfaz limita la animación a 60 Hz, así que «60 FPS» significa «aguanta 60», no el máximo de la GPU. No hizo falta ninguna optimización de la escena (paso 5): no se tocó el aspecto.
+
+**Espera antes de reproducir** (misma medición): núcleo y renderizador 0,5–0,7 s, modelos listos a 0,8–1,2 s, revelado a 3,6–4,0 s; escaneo de la canción 0,6 s (prueba, 95 s), 1,2 s (WALT, 2:28) y 3,5 s (Thais, 6:54).
+
+**Escaneo más rápido (pasos 5a y 5b).** Mismas muestras (Thais repetida o cortada), cinco repeticiones alternando los dos núcleos, mediana:
+
+| Duración | Lectura de muestras antes → después | Cierre (niveles, tensión, rejilla) antes → después |
+|---|---|---|
+| 1 min | 467 → 341 ms | 65 → 15 ms |
+| 7 min | 3185 → 2398 ms | 453 → 110 ms |
+| 15 min | 6931 → 5221 ms | 987 → 238 ms |
+
+Los valores de la canción coinciden (diferencia relativa ≤ 1,6 × 10⁻⁷). La versión «antes» es una reconstrucción sobre el código actual (el escaneo antiguo nunca se guardó en git), que reproduce bit a bit los resultados fijados de la rejilla. El perfil del compilador (`opt-level` s frente a 3) no se probó: se deja como estaba.
+
+**Pausa.** Con la canción en pausa no se dibuja ningún fotograma durante 5 s (prueba de navegador); mover la cámara, cambiar el tamaño, cambiar el movimiento reducido, terminar de cargar un modelo o el revelado vuelven a dibujar.
+
+Datos: [`12d-performance.json`](12d-performance.json). La Intel UHD no se volvió a medir: por decisión del usuario el criterio es el equipo capaz.
+
 ## Detección de ataques: ataques repartidos entre fotogramas
 
 Con los modelos cargados en la Intel, la prueba de 8 ráfagas por segundo detectó 51 de 78 (mínimo exigido: 55). Algunos ataques subían poco en un fotograma y alcanzaban su pico FFT dos fotogramas después; la regla de hueco solo recordaba la muestra anterior y los descartaba. Rust conserva ahora ese hueco durante un máximo de 50 ms, solo mientras los graves suben y suponen al menos el 25 % del RMS (así una caja no hereda el hueco). Repitiendo dos trazas reales del navegador, la detección pasó de 60 a 68 y de 46 a 59 de 78, sin detecciones fuera de los ataques; la suite completa en la Intel detectó 76 de 78. El informe de los seis escenarios sintéticos ([`onset-benchmark.json`](onset-benchmark.json)) es idéntico byte a byte. Límite: si una pausa de dibujo de 200 ms deja un ataque sin ninguna muestra del analizador, no se puede recuperar.
@@ -47,4 +77,4 @@ Con los modelos cargados en la Intel, la prueba de 8 ráfagas por segundo detect
 - Un archivo rechazado (vacío o que no es audio) ya no cambia el menú de pistas a «tu archivo» mientras sigue sonando la anterior.
 - Los workers del decodificador Draco se liberan cuando terminan las dos cargas de modelos, con éxito o con error.
 
-**No comprobado:** pantalla física a 144 Hz con la RTX, teléfono físico, lector de pantalla, latencia acústica real y despliegue remoto.
+**No comprobado:** el tiempo de GPU por fotograma en la RTX (sin interfaz no se pasa de 60 Hz), pantalla física a 144 Hz con la RTX, teléfono físico, lector de pantalla, latencia acústica real y despliegue remoto.

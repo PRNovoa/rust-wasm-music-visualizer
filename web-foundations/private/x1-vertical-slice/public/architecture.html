@@ -24,21 +24,22 @@
 
 <h2>Sound to scene</h2>
 <table><thead><tr><th>Sound</th><th>Rust transformation</th><th>What you see</th></tr></thead><tbody>
-<tr><td>Bass attacks</td><td>Timed and weighed by the scan (adaptive threshold with a lockout)</td><td>A short pulse of light under Titania (about 0.2 s), as strong as the hit</td></tr>
+<tr><td>Bass attacks</td><td>Timed and weighed by the scan (adaptive threshold with a lockout)</td><td>A short pulse of light under Titania (about 0.2 s) and a warm aura that leaves her and crosses the ground to the glowing plants in about a second, as strong as the hit (four pulses at most at once)</td></tr>
 <tr><td>The beat</td><td>The song's grid where its local rhythm holds, refined by the scanned attacks (live strikes without a scan)</td><td>One slow rise and fall over several beats, landing on the downbeat</td></tr>
-<tr><td>Bass</td><td>Fast attack, slow release</td><td>The cloth billows</td></tr>
+<tr><td>Bass</td><td>Fast attack, slow release</td><td>The cloth billows; Titania's aura breathes with it; sustained bass builds a wind that bends the tree crowns and plants (their roots stay still)</td></tr>
 <tr><td>Mids</td><td>Slow swell (0.45 s rise, 1.4 s fall), non-linear</td><td>A warm glow around Titania and in the fog that follows phrases, not hits</td></tr>
 <tr><td>Highs</td><td>Smoothed, bounded</td><td>Firefly brightness and spread</td></tr>
-<tr><td>Loud and quiet passages</td><td>The song's overall intensity: the storm follows it in about a third of a second, the fog and wind settle over a few seconds</td><td>Brighter surroundings, thicker fog, wind in the cloth, a wider view; at the song's peaks a strong hit brings lightning behind the trees from its side. Quiet passages stay calm and close</td></tr>
+<tr><td>Loud and quiet passages</td><td>The song's overall intensity: the storm follows it in about a third of a second, the fog and wind settle over a few seconds</td><td>Brighter surroundings, thicker fog, wind in the cloth, a wider view; the mist rolls faster; at the song's peaks a strong hit brings a branched lightning bolt down into the clearing beside her, lighting the scene from its side. Quiet passages stay calm and close</td></tr>
 <tr><td>Silence</td><td>Everything decays</td><td>Calm and dim; she keeps breathing</td></tr>
 </tbody></table>
-<p>Flashes never exceed three per second, counted in media time and in real time, so a short loop or a seek cannot reset the limit. With reduced motion, flashes become slow swells, the float and fireflies are still, and the camera holds one composed view (dragging still moves it). These are designed band-energy mappings, not instrument or voice recognition.</p>
+<p>Flashes never exceed three per second, counted in media time and in real time, so a short loop or a seek cannot reset the limit. With reduced motion, flashes become slow swells, the float, fireflies, wind and mist are still, no aura pulses or bolt are drawn (the plants brighten gently instead), and the camera holds one composed view (dragging still moves it). These are designed band-energy mappings, not instrument or voice recognition.</p>
 
 <h2>The Rust modules</h2>
 <table><thead><tr><th>Module</th><th>What it owns</th></tr></thead><tbody>
 <tr><td><code>features</code></td><td>RMS and band energies from the analyser arrays.</td></tr>
 <tr><td><code>onset</code></td><td>The strike detector and the flash limit.</td></tr>
 <tr><td><code>envelopes</code>, <code>mappings</code></td><td>Smoothing, envelopes, storm tension, and the bounded scene values (glow, fog, cloth, lightning, mist).</td></tr>
+<tr><td><code>scene_effects</code></td><td>Titania's aura, its four pulse slots (launched only by a permitted flash) and the wind; they advance with the song's time, so pause holds them and a seek puts them out.</td></tr>
 <tr><td><code>signal</code></td><td>The per-frame state and the exports JavaScript calls each frame.</td></tr>
 <tr><td><code>tempo</code>, <code>float</code></td><td>The beat clock (the song's grid or live tracking) and Titania's beat-locked float.</td></tr>
 <tr><td><code>prescan</code>, <code>cues</code></td><td>The whole-song scan (FFT, levels, lightning rule, beat grid) and the cue timeline read during playback.</td></tr>

@@ -2,9 +2,11 @@
 
 Titania floats in meditation above a rock in a dense night forest, and the forest
 answers the music: her float lands on the downbeat, bass attacks pulse the light
-under her (stronger hits, stronger pulse), the mids slowly warm the glow around her,
-the highs wake the fireflies, and the song's loud passages gather a storm, with
-lightning on strong hits at its peaks; quiet passages stay calm. The volume control
+under her and send a warm aura out from her across the ground to the glowing
+plants (stronger hits, stronger pulse), the mids slowly warm the glow around her,
+the highs wake the fireflies, sustained bass and storms bend the trees and roll the
+mist, and the song's loud passages gather a storm, with a visible lightning bolt on
+strong hits at its peaks; quiet passages stay calm. The volume control
 changes only what you hear, never the scene.
 One continuous camera moves in close for quiet passages and widens as the storm
 builds; it never reacts to single beats. An artistic mapping, not an
@@ -72,7 +74,8 @@ npm run build       # GITHUB_ACTIONS=true builds for the Pages subpath
    timeline's local rhythm says the song keeps it (not in a beatless intro or a
    break), refined by the scanned attacks at their own times; without a timeline the
    live strikes track and refine it.
-   32 bounded values come back (`OUTPUT` in `rust/src/signal.rs`).
+   48 bounded values come back (`OUTPUT` in `rust/src/signal.rs`), 16 of them
+   from `scene_effects.rs`: four aura pulse slots, Titania's aura and the wind.
 4. **Three.js draws** them (`src/visualizers/night-sanctuary.js`); the camera
    (`camera.rs`) and the render settings, letterbox and reveal (`quality.rs`)
    also come from Rust. Every screen and GPU draws the same full scene; a slower

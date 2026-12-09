@@ -17,6 +17,7 @@
 //! - `camera`: the drifting composed shot and the eased nudge (own state, `camera_new`).
 //! - `prescan`: the whole-song scan before Play: levels, lightning rule, beat grid, cues.
 //! - `cues`: the song's timeline (intensity, band curves, bass attacks) read during playback.
+//! - `scene_effects`: Titania's aura, its pulses and the forest's wind (inside `Signal`).
 //! - `quality`: the authored render numbers, letterbox and loading reveal (own state, `quality_new`).
 //! - `util`: shared clamping and timing helpers.
 
@@ -29,6 +30,7 @@ pub mod mappings;
 pub mod onset;
 pub mod prescan;
 pub mod quality;
+pub mod scene_effects;
 pub mod signal;
 pub mod swarm;
 pub mod tempo;

@@ -5,7 +5,12 @@ export const SIGNAL_EXPORTS = ['memory', 'signal_new', 'signal_free', 'signal_wa
 const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
   'tension', 'flash', 'onsets', 'fired', 'hover', 'strikeLight', 'moonbeam', 'emissive', 'fogCards', 'jumped',
   'tilt', 'sway', 'beatPeriod', 'tempoConfidence', 'beatPhase', 'downbeat', 'downbeatConfidence', 'floatPhase',
-  'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere'];
+  'lightning', 'mistDrift', 'mistOpacity', 'intensity', 'atmosphere',
+  // Titania's aura, its four pulse slots and the forest's wind (rust/src/scene_effects.rs).
+  'auraScale', 'auraOpacity', 'windPhase', 'windStrength',
+  'pulseScale0', 'pulseScale1', 'pulseScale2', 'pulseScale3',
+  'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
+  'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3'];
 const WAVEFORM_LEN = 2048;
 const SONG_LEN = 14; // SONG in rust/src/prescan.rs
 const SPECTRUM_LEN = 1024;

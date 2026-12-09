@@ -13,14 +13,15 @@ use crate::features::features;
 use crate::float::Float;
 use crate::mappings::{
     ACCENT_DECAY, ACCENT_RISE, ATMOSPHERE, GLOW_STORM, LIGHTNING_GAP, LIGHTNING_STRENGTH,
-    LIVE_LEVEL, MIST_SPEED, cloth, emissive, fireflies, fog_cards, fog_density, glow, lightning,
-    mist_opacity, moonbeam, strike_light,
+    LIVE_LEVEL, MIST_SPEED, MIST_STORM, cloth, emissive, fireflies, fog_cards, fog_density, glow,
+    lightning, mist_opacity, moonbeam, strike_light,
 };
 use crate::onset::{
     GAP, GAP_ATTACK, GAP_BASS_RMS, bass_peak, flash_allowed, onset, onset_baseline,
     strike_reference,
 };
 use crate::prescan::{SONG_LEN, Song};
+use crate::scene_effects::{EFFECTS_LEN, SceneEffects};
 use crate::tempo::Tempo;
 use crate::util::{approach, frame, unit};
 
@@ -33,8 +34,9 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// mistDrift metres (grows with media time), mistOpacity 0.12..0.32. `fired` is a bass accent
 /// (a scanned attack reached, or the live detector without a timeline) and `strike` the
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
-/// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow.
-pub const OUTPUT: [&str; 32] = [
+/// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
+/// 16 are Titania's aura, its pulses and the wind (scene_effects.rs, which documents ranges).
+pub const OUTPUT: [&str; 48] = [
     "rms",
     "bass",
     "mid",
@@ -67,6 +69,22 @@ pub const OUTPUT: [&str; 32] = [
     "mistOpacity",
     "intensity",
     "atmosphere",
+    "auraScale",
+    "auraOpacity",
+    "windPhase",
+    "windStrength",
+    "pulseScale0",
+    "pulseScale1",
+    "pulseScale2",
+    "pulseScale3",
+    "pulseRadius0",
+    "pulseRadius1",
+    "pulseRadius2",
+    "pulseRadius3",
+    "pulseOpacity0",
+    "pulseOpacity1",
+    "pulseOpacity2",
+    "pulseOpacity3",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
 /// Bass envelope attack in seconds (the release is the smoothing control).
@@ -176,6 +194,10 @@ pub struct Signal {
     lag: f64,
     /// The slow storm (fog, mist, wind) following the tension.
     atmosphere: f32,
+    /// Titania's aura, its pulses and the wind; a reset puts the pulses out only.
+    effects: SceneEffects,
+    /// Metres the ground mist has drifted; kept through resets so it never jumps.
+    mist: f64,
 }
 
 impl Default for Signal {
@@ -222,6 +244,8 @@ impl Signal {
             media: f64::NAN,
             lag: 0.0,
             atmosphere: 0.0,
+            effects: SceneEffects::new(),
+            mist: 0.0,
         }
     }
 
@@ -274,6 +298,8 @@ impl Signal {
         // The presentation delay is the output path's, not the song's: a jump keeps it, so the
         // shown position cannot rewind on the frames after a wrap or seek.
         let (delay, media, lag) = (self.delay, self.media, self.lag);
+        let (mut effects, mist) = (self.effects, self.mist);
+        effects.clear_pulses();
         *self = Signal {
             waveform,
             spectrum,
@@ -288,6 +314,8 @@ impl Signal {
             delay,
             media,
             lag,
+            effects,
+            mist,
             ..Signal::new()
         };
         self.tempo.set_grid(song.grid);
@@ -367,6 +395,13 @@ impl Signal {
         };
         // NaN `moved` (first step) compares false: not a jump.
         let jumped = moved < -JUMP_BACK || moved > interval + JUMP_AHEAD;
+        // Seconds the shown position moved forward: 0 while it holds (buffering), across a
+        // jump or jitter backwards. The pulses, gusts and mist move with it.
+        let forward = if jumped || !moved.is_finite() {
+            0.0
+        } else {
+            moved.max(0.0)
+        };
         if jumped {
             self.reset();
         }
@@ -394,6 +429,7 @@ impl Signal {
             self.gap_left = GAP_ATTACK;
         }
         let mut flash = 0.0;
+        let mut launch = None; // a permitted accent launches one aura pulse
         // Transient lights age by the real time that passed (a stall must not hold them lit).
         let elapsed = interval as f32;
         self.bolt_age += elapsed;
@@ -436,6 +472,7 @@ impl Signal {
             }
             if !reduced && allowed {
                 flash = 1.0;
+                launch = Some(strength);
                 self.last_flash = t;
                 self.flash_clock = self.clock;
             }
@@ -502,13 +539,23 @@ impl Signal {
         ));
         let fog = fog_density(self.atmosphere);
         let [hover, tilt, sway] = self.float.step(delta, &self.tempo, self.tension, reduced);
-        let drift = if reduced {
-            0.0
-        } else {
-            (t * MIST_SPEED) as f32
-        };
+        // The mist rolls faster as the storm builds; reduced motion holds it where it is.
+        if !reduced {
+            self.mist += forward * MIST_SPEED * (1.0 + MIST_STORM * f64::from(self.atmosphere));
+        }
+        let drift = self.mist as f32;
+        let effects = self.effects.step(
+            scene_bass,
+            self.mid,
+            self.atmosphere,
+            delta,
+            forward as f32,
+            launch,
+            self.swell,
+            reduced,
+        );
         let reduced = if reduced { 1.0 } else { 0.0 };
-        self.output = [
+        let scene: [f32; OUTPUT_LEN - EFFECTS_LEN] = [
             raw[0],
             raw[1],
             raw[2],
@@ -542,6 +589,8 @@ impl Signal {
             level,
             self.atmosphere,
         ];
+        self.output[..scene.len()].copy_from_slice(&scene);
+        self.output[scene.len()..].copy_from_slice(&effects);
         &self.output
     }
 }
@@ -692,9 +741,20 @@ mod tests {
         [0.5, bass, 0.3, 0.2]
     }
 
-    /// The output without the float (hover, tilt, sway, floatPhase): it survives resets.
+    /// The output without the float (hover, tilt, sway, floatPhase), the aura, the wind and the
+    /// mist's drift: they survive resets so nothing snaps (the pulses do not).
     fn no_float(mut o: [f32; OUTPUT_LEN]) -> [f32; OUTPUT_LEN] {
-        for name in ["hover", "tilt", "sway", "floatPhase"] {
+        for name in [
+            "hover",
+            "tilt",
+            "sway",
+            "floatPhase",
+            "auraScale",
+            "auraOpacity",
+            "windPhase",
+            "windStrength",
+            "mistDrift",
+        ] {
             o[OUTPUT.iter().position(|n| *n == name).unwrap()] = 0.0;
         }
         o
@@ -835,11 +895,15 @@ mod tests {
         // Media time jumps back over JUMP_BACK: the signal resets on its own and says so.
         let wrap = *s.advance(QUIET, 1.5, DT, 1.0, 0.22, false);
         assert_eq!(at(&wrap, "jumped"), 1.0);
-        // Its strike may not flash or light up: the real-time flash cap outlives the reset.
+        // Its strike may not flash, light up or launch an aura pulse: the real-time flash cap
+        // outlives the reset.
         assert_eq!((at(&wrap, "fired"), at(&wrap, "flash")), (1.0, 0.0));
+        assert!((0..4).all(|i| at(&wrap, &format!("pulseRadius{i}")) == 0.0));
         let no_flash = |mut o: [f32; OUTPUT_LEN]| {
-            for name in ["flash", "strikeLight", "strike"] {
-                o[OUTPUT.iter().position(|n| *n == name).unwrap()] = 0.0;
+            for (i, name) in OUTPUT.iter().enumerate() {
+                if ["flash", "strikeLight", "strike"].contains(name) || name.starts_with("pulse") {
+                    o[i] = 0.0;
+                }
             }
             no_float(o)
         };
@@ -1151,7 +1215,7 @@ mod tests {
                 if time - b < 2.5 && lightning > peak {
                     (peak, peak_at) = (lightning, time - b);
                 }
-                if (time - b - 0.6 - peak_at).abs() < 0.5 / 60.0 {
+                if (time - b - 0.8 - peak_at).abs() < 0.5 / 60.0 {
                     later = lightning;
                 }
             }
@@ -1165,7 +1229,7 @@ mod tests {
     fn lightning_is_one_quick_flash_or_a_slow_swell_with_reduced_motion() {
         let (rise, after) = bolt_shape(false);
         assert!(rise <= 0.06, "rise {rise}");
-        assert!(after < 0.1, "still {after} 0.6 s after the peak");
+        assert!(after < 0.1, "still {after} 0.8 s after the peak");
         let (rise, _) = bolt_shape(true);
         assert!(rise >= 1.0, "reduced rise {rise}");
     }
@@ -1193,8 +1257,42 @@ mod tests {
         let b = *s.advance(QUIET, 10.0 + 1.0 / 60.0, DT, 1.0, 0.22, false);
         assert!(at(&b, "mistDrift") > at(&a, "mistDrift"));
         assert!(within(at(&a, "mistOpacity"), MIST_MIN, MIST_MAX));
-        let r = *Signal::new().advance(QUIET, 10.0, DT, 1.0, 0.22, true);
-        assert_eq!(at(&r, "mistDrift"), 0.0, "reduced motion stills the mist");
+        let mut r = Signal::new();
+        let held = at(
+            &r.advance(QUIET, 10.0, DT, 1.0, 0.22, true).clone(),
+            "mistDrift",
+        );
+        let later = at(
+            &r.advance(QUIET, 11.0, DT, 1.0, 0.22, true).clone(),
+            "mistDrift",
+        );
+        assert_eq!(held, later, "reduced motion holds the mist");
+        // A storm rolls it about three times faster than calm, and a seek never jumps it.
+        let speed = |input: [f32; 4]| {
+            let mut s = Signal::new();
+            run(&mut s, 0.0, 10.0, 1.0, false, |_| input);
+            let a = at(
+                &s.advance(input, 10.0, DT, 1.0, 0.22, false).clone(),
+                "mistDrift",
+            );
+            let b = at(
+                &run(&mut s, 10.0 + 1.0 / 60.0, 1.0, 1.0, false, |_| input),
+                "mistDrift",
+            );
+            (b - a, s)
+        };
+        let (calm, _) = speed([0.0; 4]);
+        let (storm, mut s) = speed(LOUD);
+        assert!(storm > 2.5 * calm, "calm {calm} storm {storm}");
+        let before = at(
+            &s.advance(LOUD, 11.0, DT, 1.0, 0.22, false).clone(),
+            "mistDrift",
+        );
+        let after = at(
+            &s.advance(LOUD, 2.0, DT, 1.0, 0.22, false).clone(),
+            "mistDrift",
+        );
+        assert!((after - before).abs() < 0.05, "{before} -> {after}");
     }
 
     #[test]
@@ -1572,6 +1670,114 @@ mod tests {
             at(&live.last().unwrap().1, "tension") > 0.7,
             "live level drives it"
         );
+    }
+
+    /// Frames where a new aura pulse appears (a slot's radius drops back to its start).
+    fn launches(out: &[(f64, [f32; OUTPUT_LEN])]) -> Vec<(f64, f32)> {
+        let mut found = Vec::new();
+        for w in out.windows(2) {
+            for i in 0..4 {
+                let r = |o: &[f32; OUTPUT_LEN]| at(o, &format!("pulseRadius{i}"));
+                if r(&w[1].1) > 0.0 && (r(&w[0].1) == 0.0 || r(&w[1].1) < r(&w[0].1)) {
+                    let peak = out
+                        .iter()
+                        .filter(|(t, _)| *t >= w[1].0 && *t < w[1].0 + 1.0)
+                        .fold(0.0f32, |m, (_, o)| {
+                            m.max(at(o, &format!("pulseOpacity{i}")))
+                        });
+                    found.push((w[1].0, peak));
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn scanned_attacks_launch_one_strength_scaled_aura_pulse_each_within_the_flash_cap() {
+        // Two hits 1 s apart (weak, strong), then four 0.1 s apart: the flash cap holds some
+        // of those back, and each permitted accent launches exactly one pulse.
+        let attacks = [
+            (1.0, 0.3),
+            (2.0, 1.0),
+            (3.0, 0.8),
+            (3.1, 0.8),
+            (3.2, 0.8),
+            (3.3, 0.8),
+        ];
+        let mut s = with_timeline(5.0, [0.3; 3], &attacks);
+        let out = play(&mut s, 0.5, 4.5, 60.0, [0.0; 4]);
+        let pulses = launches(&out);
+        let flashes: Vec<f64> = out
+            .iter()
+            .filter(|(_, o)| at(o, "flash") == 1.0)
+            .map(|(t, _)| *t)
+            .collect();
+        assert_eq!(pulses.len(), flashes.len(), "{pulses:?} vs {flashes:?}");
+        for ((t, _), f) in pulses.iter().zip(&flashes) {
+            assert!((t - f).abs() < 1e-9, "a pulse starts on its flash frame");
+        }
+        assert!(
+            pulses[1].1 > 2.5 * pulses[0].1,
+            "strength-scaled: {pulses:?}"
+        );
+        assert!(pulses.len() < attacks.len(), "the cap held some back");
+    }
+
+    #[test]
+    fn stale_attacks_seeks_and_reduced_motion_launch_no_pulse() {
+        let attacks = [(2.0, 0.9), (2.1, 0.9), (2.2, 0.9)];
+        let mut s = with_timeline(6.0, [0.3; 3], &attacks);
+        play(&mut s, 1.0, 1.9, 60.0, [0.0; 4]);
+        let o = *s.advance([0.0; 4], 2.6, 0.7, 1.0, 0.22, false); // a stall
+        assert!((0..4).all(|i| at(&o, &format!("pulseOpacity{i}")) == 0.0));
+        // A pulse in flight, then a seek: it goes out, the wind does not snap.
+        let mut s = with_timeline(6.0, [0.3; 3], &[(1.0, 1.0)]);
+        let before = play(&mut s, 0.5, 1.3, 60.0, [0.5, 0.5, 0.3, 0.2]);
+        let wind = at(&before.last().unwrap().1, "windStrength");
+        assert!(launches(&before).len() == 1);
+        let o = *s.advance([0.5, 0.5, 0.3, 0.2], 4.0, DT, 1.0, 0.22, false);
+        assert_eq!(at(&o, "jumped"), 1.0);
+        assert!((0..4).all(|i| at(&o, &format!("pulseRadius{i}")) == 0.0));
+        assert!((at(&o, "windStrength") - wind).abs() < 0.02);
+        // Reduced motion: the accent swells, no pulse travels.
+        let mut s = with_timeline(4.0, [0.3; 3], &[(1.0, 1.0)]);
+        let out: Vec<_> = (0..120)
+            .map(|i| {
+                let t = 0.5 + i as f64 / 60.0;
+                (t, *s.advance([0.0; 4], t, DT, 1.0, 0.22, true))
+            })
+            .collect();
+        assert!(launches(&out).is_empty());
+        assert!(
+            out.iter().any(|(_, o)| at(o, "auraOpacity") > 0.05),
+            "the swell lights it"
+        );
+    }
+
+    #[test]
+    fn buffering_holds_the_pulses_gusts_and_mist_with_the_song() {
+        // Frames keep coming while the audio buffers; the media position holds.
+        let mut s = with_timeline(4.0, [0.3; 3], &[(1.0, 1.0)]);
+        let out = play(&mut s, 0.5, 1.2, 60.0, [0.5, 0.5, 0.3, 0.2]);
+        let (t, a) = *out.last().unwrap();
+        assert!(
+            at(&a, "pulseOpacity0") + at(&a, "pulseOpacity3") > 0.0,
+            "a pulse in flight"
+        );
+        let mut b = a;
+        for _ in 0..120 {
+            b = *s.advance([0.5, 0.5, 0.3, 0.2], t, DT, 1.0, 0.22, false);
+        }
+        for name in [
+            "mistDrift",
+            "windPhase",
+            "pulseRadius0",
+            "pulseRadius3",
+            "pulseOpacity0",
+            "pulseOpacity3",
+        ] {
+            assert_eq!(at(&a, name), at(&b, name), "{name} held");
+        }
     }
 
     #[test]

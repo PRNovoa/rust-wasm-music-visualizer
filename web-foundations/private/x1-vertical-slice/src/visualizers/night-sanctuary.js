@@ -1,11 +1,13 @@
 // Night Sanctuary: Titania floats above a rock in a night forest. Every moving value comes
 // from Rust: the host passes the Signal's values, and the firefly swarm runs in the kernel
 // (options.kernel). This module only applies them to Three.js objects. No audio or DOM here.
+import { createAura } from './night/aura.js';
 import { patchCloth, clothUniforms } from './night/cloth.js';
 import { createFireflies } from './night/fireflies.js';
+import { createFoliage } from './night/foliage.js';
 import { createFogCards, createMoonbeam } from './night/atmosphere.js';
 import { layoutForest } from './night/forest.js';
-import { createLightning, LIGHTNING_FROM } from './night/lightning.js';
+import { createLightning, LIGHTNING_FROM, STRIKE } from './night/lightning.js';
 import { createMist } from './night/mist.js';
 
 const SEED = 427;
@@ -63,9 +65,11 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   const lightning = createLightning(THREE);
   const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights, lightning.fogLight];
   const fog = createFogCards(THREE, { lights, seed: SEED });
-  const mist = createMist(THREE, { from: [LIGHTNING_FROM[0], LIGHTNING_FROM[2]] });
+  const aura = createAura(THREE); // hidden until Titania arrives
+  const mist = createMist(THREE, { from: [LIGHTNING_FROM[0], LIGHTNING_FROM[2]], strike: STRIKE, ripples: aura.ripples });
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
-  root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects);
+  const foliage = createFoliage(THREE, { ripples: aura.ripples }); // patches the forest on arrival
+  root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects, ...aura.objects);
 
   // ---------- models
   const cloth = clothUniforms();
@@ -107,6 +111,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
         if (o.isMesh && !o.isInstancedMesh) o.receiveShadow = true;
         if (o.material?.name === 'flora_glow') o.material.emissiveIntensity = FLORA_GLOW;
       });
+      foliage.apply(forest.value.scene);
       glow.position.y = rockTop + 0.3;
       root.add(forest.value.scene);
     }
@@ -118,6 +123,10 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
+      // Her bounds once, at rest: the aura follows her position (the GLB root is at the origin,
+      // so her parent's frame is the root's).
+      root.updateMatrixWorld(true);
+      aura.setAnchor(new THREE.Box3().setFromObject(titania), titania.position);
     }
     const failed = [[forest, 'The forest'], [figure, 'Titania']].filter(([r]) => r.status === 'rejected');
     if (failed.length) {
@@ -153,10 +162,13 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       cloth.uCloth.value = values.cloth;
       cloth.uWind.value = values.atmosphere; // the wind settles more slowly than the light
       cloth.uReduced.value = reducedMotion ? 1 : 0;
+      const warm = fogScale > 1; // the loading reveal: link the effects' programs before playback
+      if (titania) aura.update({ values, position: titania.position, reducedMotion, warm });
+      foliage.update({ values, reducedMotion });
       glow.intensity = values.strikeLight; // Rust already swapped the flash for a swell if reduced
       scene.fog.density = values.fogDensity * fogScale;
       scene.background.lerpColors(sky[0], sky[1], values.lightning);
-      lightning.update(values.lightning);
+      lightning.update(values.lightning, reducedMotion, warm);
       skyLight.intensity = SKY_LIGHT + SKY_LIGHT_FLASH * values.lightning;
       mist.update({ values });
       beam.update({ values });

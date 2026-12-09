@@ -111,8 +111,10 @@ pub const LIGHTNING_STRENGTH: f32 = 0.75;
 /// minute at 1 s (Designed, Task 12c).
 pub const LIGHTNING_GAP: f32 = 3.0;
 /// One flash: rise and decay time constant (s). Reduced motion: a slow swell instead.
+/// Decay 0.3 s (was 0.2): the strike behind the clearing is small in the frame, and a single
+/// slightly longer fade makes each bolt readable without a second flash (Designed, Task 12e).
 pub const LIGHTNING_RISE: f32 = 0.04;
-pub const LIGHTNING_DECAY: f32 = 0.2;
+pub const LIGHTNING_DECAY: f32 = 0.3;
 pub const LIGHTNING_SWELL_RISE: f32 = 1.2;
 pub const LIGHTNING_SWELL_DECAY: f32 = 1.0;
 
@@ -138,8 +140,10 @@ pub extern "C" fn lightning(seconds: f32, reduced: f32) -> f32 {
 /// Ground mist opacity from the storm tension (Designed). Output 0.12..0.32.
 pub const MIST_MIN: f32 = 0.12;
 pub const MIST_MAX: f32 = 0.32;
-/// Mist drift speed in metres per second of media time.
+/// Mist drift speed in metres per second of media time when calm; the storm (atmosphere 1)
+/// adds MIST_STORM times that, so builds visibly roll the mist (Designed, Task 12e).
 pub const MIST_SPEED: f64 = 0.15;
+pub const MIST_STORM: f64 = 2.0;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn mist_opacity(tension: f32) -> f32 {
@@ -196,7 +200,7 @@ mod tests {
     fn lightning_rises_fast_and_fades_or_swells_slowly() {
         assert_eq!(lightning(0.0, 0.0), 0.0);
         assert_eq!(lightning(LIGHTNING_RISE, 0.0), 1.0);
-        assert!(lightning(0.64, 0.0) < 0.1);
+        assert!(lightning(0.8, 0.0) < 0.1);
         assert!(lightning(0.5, 1.0) < 0.5 && lightning(LIGHTNING_SWELL_RISE, 1.0) == 1.0);
         assert_eq!(lightning(f32::INFINITY, 0.0), 0.0);
         assert_eq!(lightning(-1.0, 0.0), 0.0);

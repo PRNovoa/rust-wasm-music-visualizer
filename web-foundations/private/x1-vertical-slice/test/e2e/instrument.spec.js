@@ -453,6 +453,7 @@ test('WebGL context loss pauses audio and recovers without a new graph', async (
 });
 
 test('record local playback frame timing without a hardware-independent performance claim', async ({ page }, testInfo) => {
+  test.setTimeout(120000); // 120 frames at ~3 fps on SwiftShader; it records, it asserts no rate
   await ready(page);
   await key(page, 'l');
   await page.locator('#play').click();
@@ -516,6 +517,52 @@ test('lightning at the storm peak respects the 3-per-second cap', async ({ page 
   for (const bolt of lightningTimes.filter((t) => t >= flashTimes[0])) expect(flashTimes).toContain(bolt);
   for (let i = 1; i < lightningTimes.length; i++) expect(lightningTimes[i] - lightningTimes[i - 1]).toBeGreaterThanOrEqual(3 - 1e-6); // LIGHTNING_GAP
   for (let i = 3; i < flashTimes.length; i++) expect(flashTimes[i] - flashTimes[i - 3]).toBeGreaterThan(1);
+});
+
+test("kicks launch Titania's aura pulses and the wind; pause holds, a seek puts them out, reduced motion launches none", async ({ page }) => {
+  test.setTimeout(90000);
+  // Kicks twice a second over a low drone: the song scan turns them into the accents.
+  const kicks = wav('kicks.wav', 12, (t) => {
+    const into = (t - 0.25) % 0.5;
+    const kick = t >= 0.25 && into < 0.15 ? 0.6 * Math.sin(2 * Math.PI * 60 * into) * Math.exp(-into / 0.08) : 0;
+    return 0.8 * (kick + 0.25 * Math.sin(2 * Math.PI * 110 * t));
+  });
+  const pulse = (v) => Math.max(...[0, 1, 2, 3].map((i) => v?.[`pulseOpacity${i}`] ?? 0));
+  await page.setViewportSize({ width: 480, height: 640 });
+  await ready(page);
+  await page.locator('#file').setInputFiles(kicks);
+  await expect.poll(async () => (await diagnostic(page)).duration).toBe(12);
+  await expect.poll(async () => (await diagnostic(page)).scan, { timeout: 20000 }).toBe('done');
+  await page.locator('#play').click();
+  await expect.poll(async () => pulse((await diagnostic(page)).values), { timeout: 15000 }).toBeGreaterThan(0.02);
+  await expect.poll(async () => (await diagnostic(page)).values.windStrength, { timeout: 15000 }).toBeGreaterThan(0.05);
+  expect((await diagnostic(page)).values.auraOpacity).toBeGreaterThan(0);
+  // Pause while a pulse is in flight: it holds where it is.
+  await page.waitForFunction(() => {
+    const v = window.orreryTest().values;
+    if (!(Math.max(v.pulseOpacity0, v.pulseOpacity1, v.pulseOpacity2, v.pulseOpacity3) > 0.02)) return false;
+    document.getElementById('play').click();
+    return true;
+  }, null, { timeout: 15000, polling: 'raf' });
+  const held = (await diagnostic(page)).values;
+  await page.waitForTimeout(800);
+  expect((await diagnostic(page)).values).toEqual(held);
+  expect(pulse(held)).toBeGreaterThan(0);
+  // A seek resets the signal: every pulse goes out (the scene steps one frame while paused).
+  await seek(page, 6);
+  await expect.poll(async () => (await diagnostic(page)).values?.onsets).toBe(0);
+  expect(pulse((await diagnostic(page)).values)).toBe(0);
+  // Reduced motion: the aura holds its size and no pulse travels.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await seek(page, 0);
+  await page.locator('#play').click();
+  for (let i = 0; i < 12; i++) {
+    const { values } = await diagnostic(page);
+    expect(pulse(values)).toBe(0);
+    expect(values.auraScale).toBeCloseTo(1.1, 5); // AURA_STILL
+    await page.waitForTimeout(250);
+  }
+  expect((await diagnostic(page)).time).toBeGreaterThan(1);
 });
 
 test('silence after sound settles the forest @gpu', async ({ page }) => {
