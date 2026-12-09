@@ -504,3 +504,16 @@ test('más roja con cada disparo: el rojo crece al bajar la vida y cada impacto 
   assert.ok(skin.color.r >= skin.color.g, 'tira a rojo');
   visualizer.dispose();
 });
+
+test('crece alrededor de su centro: con growth = 1 mide el doble y su centro no se mueve', async () => {
+  const { scene, visualizer, get } = await rigged();
+  const box = () => { scene.updateMatrixWorld(true); return new THREE.Box3().setFromObject(get('body')); };
+  visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 0, growth: 0 } } }));
+  const small = box();
+  visualizer.update(frame({ values: { glow: 0.2, channels: still, combat: { recoil: {}, fury: 0, growth: 1 } } }));
+  const big = box();
+  const h = (b) => b.getSize(new THREE.Vector3()).y;
+  assert.ok(Math.abs(h(big) / h(small) - 2) < 1e-6, `×2: ${h(big) / h(small)}`);
+  assert.ok(big.getCenter(new THREE.Vector3()).distanceTo(small.getCenter(new THREE.Vector3())) < 1e-6, 'no se desplaza');
+  visualizer.dispose();
+});

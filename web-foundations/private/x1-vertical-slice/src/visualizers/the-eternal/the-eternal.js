@@ -130,12 +130,13 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   }
 
   /** Canales de los presets → huesos. Se aplica DESPUÉS del clip, sobre la pose que acaba de poner el mixer. */
-  function applyChannels(channels, exaggerate = 1) {
+  function applyChannels(channels, exaggerate = 1, growth = 0) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
     // `exaggerate` > 1 en furia: los mismos movimientos, más grandes.
     const c = Object.fromEntries(['wave', 'pulse', 'clap', 'stretch'].map((k) => [k, unit(channels[k]) * exaggerate]));
     const flapPhase = Number.isFinite(channels.phase) ? channels.phase : 0;
-    creature.scale.setScalar(creature.userData.baseScale * (1 + PULSE_SCALE * c.pulse));
+    // Pulso y crecimiento por la vida perdida (×1 → ×2, decisión 58), escalando alrededor de su centro.
+    placeCreature(creature, creature.userData.baseScale * (1 + PULSE_SCALE * c.pulse) * (1 + growth));
     if (rig.sun) rig.sun.scale.multiplyScalar(1 + PULSE_SUN * c.pulse);
     // Brazos: palmada (hacia dentro) y estiramiento (hacia fuera) se suman sobre el mismo eje Z de arriba.
     const { upperL, upperR, lowerL, lowerR } = rig.arms;
@@ -181,7 +182,8 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       const unitOr = (v, fallback) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : fallback);
       const fury = unitOr(combat.fury, 0);
       const redness = Math.max(fury, Math.min(1, DAMAGE_TINT * (1 - unitOr(combat.health, 1)) + HIT_TINT * unitOr(combat.hitFlash, 0)));
-      const pulse = rig ? applyChannels(values.channels ?? {}, reducedMotion ? 1 : 1 + FURY_EXAGGERATION * fury) : 0;
+      const growth = unitOr(combat.growth, 0);
+      const pulse = rig ? applyChannels(values.channels ?? {}, reducedMotion ? 1 : 1 + FURY_EXAGGERATION * fury, growth) : 0;
       if (rig) applyRecoil(combat.recoil ?? {}, reducedMotion ? REDUCED_RECOIL : 1);
       // El giro se congela donde esté (sin saltos) con movimiento reducido o con el universo quieto.
       if (!reducedMotion && !values.universeStill && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
@@ -324,11 +326,21 @@ function fitCreature(THREE, model) {
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
   const scale = size.y > 0 ? TARGET_HEIGHT / size.y : 1;
-  creature.scale.setScalar(scale);
   creature.userData.baseScale = scale;
-  creature.position.set(-center.x * scale, CREATURE_CENTER_Y - center.y * scale, -center.z * scale);
+  creature.userData.center = center.clone();
+  placeCreature(creature, scale);
   model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; }); // las mallas con skin se salen de su caja al animar
   return creature;
+}
+
+/**
+ * Escala la criatura alrededor del centro de su modelo (no del origen del grupo): así crecer o latir no la
+ * desplaza. El centro del modelo queda siempre en (0, CREATURE_CENTER_Y, 0).
+ */
+function placeCreature(creature, scale) {
+  const { center } = creature.userData;
+  creature.scale.setScalar(scale);
+  creature.position.set(-center.x * scale, CREATURE_CENTER_Y - center.y * scale, -center.z * scale);
 }
 
 /**

@@ -125,3 +125,31 @@ test('al perder toda la vida "explota" una sola vez, justo en el frame en que ll
   assert.equal(frames[at].health, 0);
   assert.ok(frames[at - 1].health > 0, 'justo al llegar a 0');
 });
+
+// ---------- Crece al perder vida: ×1 con la vida llena, ×2 en la explosión (decisión 58) ----------
+
+test('growth: 0 con la vida llena, ~0,5 a media vida y 1 en la furia; después vuelve suave a 0', () => {
+  const combat = createCombat(kernel);
+  assert.equal(run(combat, 0.5).growth, 0);
+  for (let i = 0; i < 8; i++) combat.hit('body'); // −0,48 de vida
+  const half = run(combat, 2).growth;
+  assert.ok(Math.abs(half - (1 - combat.update({ delta: 0, active: true }).health)) < 0.05, `sigue a la vida perdida: ${half}`);
+  for (let i = 0; i < 40; i++) { combat.hit('body'); combat.update({ delta: 0, active: true }); }
+  const inFury = run(combat, 1.5);
+  assert.ok(inFury.fury === 1 && inFury.growth > 0.97, `×2 en la furia: ${inFury.growth}`);
+  let previous = inFury.growth, biggestStep = 0;
+  // 8 s: quedan ~2,5 s de furia y después la caída de ~1 s necesita unos 4 s para bajar de 0,02.
+  for (let i = 0; i < 60 * 8; i++) { const { growth } = combat.update({ delta: 1 / 60, active: true }); biggestStep = Math.max(biggestStep, Math.abs(growth - previous)); previous = growth; }
+  assert.ok(previous < 0.02, `vuelve a su tamaño: ${previous}`);
+  assert.ok(biggestStep < 0.05, `sin saltos: ${biggestStep}`);
+});
+
+test('growth usa segundos: igual a 30 y a 144 Hz; reset lo pone a 0', () => {
+  const at = (hz) => { const c = createCombat(kernel); for (let i = 0; i < 6; i++) c.hit('head'); return run(c, 0.8, { hz }).growth; };
+  assert.ok(Math.abs(at(30) - at(144)) < 1e-3);
+  const combat = createCombat(kernel);
+  for (let i = 0; i < 6; i++) combat.hit('head');
+  run(combat, 1);
+  combat.reset();
+  assert.equal(combat.update({ delta: 0, active: true }).growth, 0);
+});

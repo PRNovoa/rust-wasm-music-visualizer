@@ -7,6 +7,8 @@
 //
 //   - Cada impacto da un golpe de rojo (hitFlash 1 → 0 en 0,3 s); al llegar a 0, `exploded` vale true en ese
 //     único frame: main.js lanza la mega explosión (decisión 57).
+//   - growth (0..1): la criatura crece con la vida perdida, hasta ×2 en la explosión; en la furia se queda ×2
+//     y al recuperar la vida encoge suave (decisión 58). Con MI envelope: crece rápido y encoge despacio.
 //
 // createCombat(kernel) → { hit(part), update({ delta, active }) → { health, fury, furies, hitFlash, exploded, recoil }, reset() }
 import { HIT_PARTS } from './firing.js';
@@ -23,6 +25,8 @@ export const COMBAT = Object.freeze({
 const RECOIL = { hz: 3, damping: 0.3, impulse: 14 };
 /** Golpe de rojo en cada impacto (Designed): dura 0,3 s. */
 const HIT_FLASH_S = 0.3;
+/** Crecimiento (Designed): sube en ~0,25 s y baja en ~1 s (envelope de Rust). */
+const GROWTH = { attack: 0.25, release: 1 };
 
 export function createCombat(kernel) {
   let health = 1;
@@ -30,6 +34,7 @@ export function createCombat(kernel) {
   let furyTimer = 0;
   let furies = 0;
   let hitFlashTimer = 0;
+  let growth = 0;
   const recoil = Object.fromEntries(HIT_PARTS.map((part) => [part, { pos: 0, vel: 0 }]));
 
   const furyLevel = () => (furyTimer <= 0 ? 0 : Math.min(1, furyTimer / COMBAT.furyFade));
@@ -57,6 +62,7 @@ export function createCombat(kernel) {
         if (health <= 0) { health = 0; furyTimer = COMBAT.furySeconds; furies++; exploded = true; }
       }
       pendingDamage = 0;
+      growth = kernel.envelope(growth, furyTimer > 0 ? 1 : 1 - health, dt, GROWTH.attack, GROWTH.release);
       const out = {};
       for (const [part, spring] of Object.entries(recoil)) {
         if (dt > 0) {
@@ -66,7 +72,7 @@ export function createCombat(kernel) {
         }
         out[part] = Math.min(1, Math.max(-1, spring.pos));
       }
-      return { health, fury: furyLevel(), furies, hitFlash, exploded, recoil: out };
+      return { health, fury: furyLevel(), furies, hitFlash, exploded, growth, recoil: out };
     },
     /** Seek, reinicio (R) o salir de la nave: todo como al principio. */
     reset() {
@@ -74,6 +80,7 @@ export function createCombat(kernel) {
       pendingDamage = 0;
       furyTimer = 0;
       hitFlashTimer = 0;
+      growth = 0;
       for (const spring of Object.values(recoil)) { spring.pos = 0; spring.vel = 0; }
     },
   };
