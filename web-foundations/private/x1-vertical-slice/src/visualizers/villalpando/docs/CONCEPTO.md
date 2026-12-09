@@ -68,6 +68,26 @@ El estado del muelle (inclinación y velocidad) vive en `src/main.js` entre foto
 
 **Corrección:** añadí la **fuerza del viento** (multiplica los graves antes de la curva, por defecto ×3, regulable de ×0,5 a ×5 en la interfaz). Con ×3, `wind(0,13) = 0,25 rad` y el campo se dobla de forma visible. La prueba `wind_strength_makes_ordinary_bass_visible_and_is_clamped` deja fijado este caso.
 
+## La interfaz
+
+La página entera es el campo. Encima, como el mobiliario de la carretera:
+
+- **Arriba a la izquierda**, el título es un cartel de entrada a un pueblo (S-500).
+- **Arriba a la derecha**, una rosa de los vientos marca hacia dónde sopla el viento de la música, junto a la hora, la parte del día y las lecturas (energía, graves, medios y agudos) después de Rust.
+- **Abajo**, la barra con tres paneles (*Music*, *The field*, *The sky*), *Play* en el centro, *Info* y las herramientas de la escena (mano, centrar, rodear el cartel y pantalla completa). Solo hay un panel abierto cada vez y acaba justo encima de la barra; Esc lo cierra.
+- **Abajo del todo**, siempre a la vista, el estado, la posición de la pista y los créditos.
+
+### Modos del campo
+
+| Modo | Fuerza | Respuesta | Viento | Golpes | Palomas | Trigo |
+|---|---|---|---|---|---|---|
+| Brisa de tarde (por defecto) | ×3 | 0,22 s | Ábrego | Sí | Sí | Dorado |
+| Tormenta de verano | ×4,6 | 0,12 s | Cierzo | Sí | Sí | Dorado |
+| Siembra | ×2,2 | 0,30 s | Ábrego | Sí | No | Recién sembrado |
+| Calma | ×1 | 0,60 s | Solano | No | No | Dorado |
+
+Cada modo solo cambia mandos que el oyente también puede mover; si mueve uno, pasa a «tu propia mezcla».
+
 ## Controles
 
 | Control | Qué hace |

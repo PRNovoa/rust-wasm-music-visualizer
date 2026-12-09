@@ -7,109 +7,154 @@
     <link rel="icon" href="data:," />
     <title>Campo de trigo — Villalpando</title>
   </head>
-  <body>
-    <main class="app-shell">
+  <body class="campo">
+    <canvas id="scene" tabindex="0" aria-label="3D wheat field on the road from Villamayor de Campos to Villalpando, through a whole summer day. Move the pointer over the wheat to brush it, double-click the field to send a gust, keys 1 to 4 call the winds. Drag to orbit, scroll to zoom, click the town sign or press V to turn it round." aria-describedby="mapping-note"></canvas>
+    <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
+
+    <main class="hud">
+      <!-- The title is a town sign, like the one at the entrance of Villalpando. -->
       <header class="masthead">
-        <div><h1>Campo de trigo</h1><p>The field is the instrument. Brush the wheat, call the winds, scare the pigeons, and let the music grow it, from sunrise to a starry night on the road to Villalpando.</p></div>
-        <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help">How to play <kbd>?</kbd></button>
+        <div class="sign-plate"><h1>Campo de trigo</h1></div>
+        <p class="sign-sub">Villalpando · Tierra de Campos</p>
+        <p class="tagline">The field is the instrument: brush it, call the winds, let the music grow it, from sunset to a starry night.</p>
       </header>
-      <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
-      <div class="instrument">
-        <section class="stage" aria-label="Wheat field of Villalpando">
-          <canvas id="scene" tabindex="0" aria-label="3D wheat field on the road from Villamayor de Campos to Villalpando, through a whole summer day. Move the pointer over the wheat to brush it, double-click the field to send a gust, keys 1 to 4 call the winds. Drag to orbit, scroll to zoom, click the town sign or press V to turn it round." aria-describedby="mapping-note"></canvas>
-          <div class="stage-top"><span class="pill">Tierra de Campos · Zamora</span><span id="clock-pill" class="pill" aria-live="off">20:30 · golden hour</span><span id="fps-readout" class="pill">Waiting for renderer</span></div>
-          <aside id="info-card" class="info-card" aria-live="polite" hidden><button id="info-close" type="button" aria-label="Close">×</button><h3 id="info-title"></h3><p id="info-text"></p></aside>
-          <div class="stage-bottom"><span id="motion-note" class="pill">Brush the wheat with the pointer. Double-click to send a gust.</span><button id="stage-play" class="stage-play primary" type="button" disabled>Play</button><span class="stage-actions"><button id="hand-mode" type="button" aria-pressed="false" title="H">Hand: brush, don't turn</button><button id="view-reset" type="button">Center view</button><button id="flip-sign" type="button" aria-pressed="false" aria-describedby="sign-status">Go round the sign</button><button id="fullscreen" type="button" aria-pressed="false" hidden>Full screen</button></span></div>
-          <p id="render-error" role="alert" hidden></p>
-        </section>
-        <section class="controls" aria-labelledby="controls-heading">
-          <h2 id="controls-heading">Give it something to hear</h2>
-          <p class="group">Music</p>
-          <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
-          <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button><button id="field-track" type="button">Tierra de Campos</button></div></div>
-          <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
-          <p class="credit">“Tierra de Campos” · original track by Alejandro Blanco, synthesised in code for this field (<code>scripts/make-field-track.py</code>)</p>
-          <button id="mic" type="button" aria-pressed="false">Listen to the microphone</button>
-          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
-          <div class="transport-row">
-            <button class="primary" id="play" type="button" disabled>Play</button>
-            <button id="mute" type="button" aria-pressed="false">Mute</button>
-            <button id="reset" type="button">Reset</button>
+
+      <!-- Telemetry: where the wind comes from, the time of day and the readings after Rust. -->
+      <aside class="hud-telemetry hud-box" aria-label="The field right now">
+        <div class="telemetry-head">
+          <svg class="compass" viewBox="-50 -50 100 100" aria-hidden="true" focusable="false">
+            <circle r="44" class="ring" />
+            <path d="M 0 -44 V -36 M 44 0 H 36 M 0 44 V 36 M -44 0 H -36" class="tick" />
+            <text x="0" y="-25" class="cardinal">N</text>
+            <g id="wind-arrow"><path d="M 0 30 L 0 -18 M -8 -8 L 0 -20 L 8 -8" class="arrow" /></g>
+          </svg>
+          <div>
+            <p id="clock-pill" class="clock-big" aria-live="off">20:30 · golden hour</p>
+            <p id="wind-name" class="wind-name">Ábrego blows from the south-west</p>
+            <p id="fps-readout" class="small">Waiting for renderer</p>
           </div>
-          <label for="seek">Position <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output></label>
-          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
-          <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
-          <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
-          <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
-          <p class="group">Play the field</p>
-          <p class="hint">Brush the wheat with the pointer (or with <em>Hand</em> on, with your finger). Double-click the field: a gust rings out from there.</p>
-          <div class="winds" role="group" aria-label="Call a wind across the field">
-            <button type="button" data-wind="cierzo" title="Key 1">Cierzo <small>north · 1</small></button>
-            <button type="button" data-wind="solano" title="Key 2">Solano <small>east · 2</small></button>
-            <button type="button" data-wind="abrego" title="Key 3">Ábrego <small>south-west · 3</small></button>
-            <button type="button" data-wind="gallego" title="Key 4">Gallego <small>north-west · 4</small></button>
-          </div>
-          <button id="pigeons" type="button" title="P">Scare the pigeons <kbd>P</kbd></button>
-          <div class="toggle-row"><label for="beat-gusts">Strong beats send gusts</label><input id="beat-gusts" type="checkbox" checked /></div>
-          <div class="toggle-row"><label for="beat-pigeons">Very loud beats scare the pigeons</label><input id="beat-pigeons" type="checkbox" checked /></div>
-          <label for="season">The wheat</label>
-          <select id="season">
-            <option value="sown">Just sown: the music makes it grow</option>
-            <option value="may">Green, in May</option>
-            <option value="july" selected>Golden, in July</option>
-            <option value="stubble">Stubble, after the harvest</option>
-          </select>
-          <p id="ripe-status" class="sign-status" role="status">Ripe wheat, ready for the harvest.</p>
-          <label for="wind-from">The wind of the music blows from</label>
-          <select id="wind-from">
-            <option value="abrego" selected>Ábrego, the south-west</option>
-            <option value="cierzo">Cierzo, the north</option>
-            <option value="solano">Solano, the east</option>
-            <option value="gallego">Gallego, the north-west</option>
-          </select>
-          <label for="smoothing">Response time <output id="smoothing-output" for="smoothing">0.22 s</output></label>
-          <input id="smoothing" type="range" min="0.08" max="0.8" step="0.02" value="0.22" />
-          <label for="strength">Wind strength <output id="strength-output" for="strength">3.0×</output></label>
-          <input id="strength" type="range" min="0.5" max="5" step="0.1" value="3" aria-describedby="strength-note" />
-          <p id="strength-note" class="sign-status">How much the music bends the wheat.</p>
-          <details class="mixer"><summary>What moves what</summary>
-            <p class="hint">Choose which part of the sound plays each part of the field.</p>
-            <label for="map-wind">The wind that bends the wheat</label>
-            <select id="map-wind" data-map="wind"><option value="bass" selected>Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms">Loudness</option></select>
-            <label for="map-waves">The waves across the field</label>
-            <select id="map-waves" data-map="waves"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
-            <label for="map-light">The light on the ears and the stars</label>
-            <select id="map-light" data-map="light"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high" selected>Highs</option><option value="rms">Loudness</option></select>
-            <label for="map-growth">What makes the wheat grow</label>
-            <select id="map-growth" data-map="growth"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
-          </details>
-          <p class="group">The sky</p>
-          <label for="hour">Time of day <output id="hour-output" for="hour">20:30</output></label>
-          <input id="hour" type="range" min="0" max="23.99" step="0.05" value="20.5" />
-          <div class="toggle-row"><label for="time-passes">Time passes</label><input id="time-passes" type="checkbox" checked /></div>
-          <label for="day-length">One day lasts</label>
-          <select id="day-length"><option value="6">6 minutes</option><option value="12" selected>12 minutes</option><option value="24">24 minutes</option><option value="48">48 minutes</option></select>
-          <p class="group">Look</p>
-          <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
-          <p id="sign-status" class="sign-status" role="status">Entering Villalpando.</p>
-          <details class="view-controls"><summary>Camera controls</summary>
-            <label for="angle">View angle <output id="angle-output" for="angle">6°</output></label>
-            <input id="angle" type="range" min="-180" max="180" step="1" value="6" />
-            <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
-          </details>
-          <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
-        </section>
-      </div>
-      <section class="readings" aria-label="Computed audio features">
-        <div><label for="rms-meter">Energy <span>waves across the field</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
-        <div><label for="bass-meter">Bass <span>the wind that bends it</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
-        <div><label for="mid-meter">Mids <span>rattle the town sign</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
-        <div><label for="high-meter">Highs <span>light on the ears</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
+        </div>
+        <div class="meters" aria-label="Computed audio features">
+          <div class="meter-row"><label for="rms-meter">Energy <span>waves</span></label><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div>
+          <div class="meter-row"><label for="bass-meter">Bass <span>wind</span></label><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div>
+          <div class="meter-row"><label for="mid-meter">Mids <span>sign</span></label><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div>
+          <div class="meter-row"><label for="high-meter">Highs <span>light</span></label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div>
+        </div>
         <div class="bpm-readout"><span>Rhythm estimate</span><output id="bpm-output" aria-live="off">— BPM</output></div>
         <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </aside>
+
+      <aside id="info-card" class="info-card hud-box" aria-live="polite" hidden><button id="info-close" type="button" aria-label="Close">×</button><h3 id="info-title"></h3><p id="info-text"></p></aside>
+      <p id="render-error" role="alert" hidden></p>
+      <p id="motion-note" class="hud-hint">Brush the wheat with the pointer. Double-click to send a gust.</p>
+
+      <!-- The dock: three panels, Play in the middle, and the tools for the scene. -->
+      <nav class="hud-dock" aria-label="Instrument controls">
+        <div class="dock-tabs">
+          <button id="tab-music" class="dock-tab" type="button" aria-expanded="false" aria-controls="panel-music">Music</button>
+          <button id="tab-field" class="dock-tab" type="button" aria-expanded="false" aria-controls="panel-field">The field</button>
+          <button class="primary dock-play" id="play" type="button" disabled>Play</button>
+          <button id="tab-sky" class="dock-tab" type="button" aria-expanded="false" aria-controls="panel-sky">The sky</button>
+          <button id="help-toggle" class="dock-tab" type="button" aria-expanded="false" aria-controls="help">Info <kbd>?</kbd></button>
+        </div>
+        <div class="dock-tools">
+          <button id="hand-mode" type="button" aria-pressed="false" title="Hand (H): brush the wheat instead of turning the view">Hand</button>
+          <button id="view-reset" type="button">Center</button>
+          <button id="flip-sign" type="button" aria-pressed="false" aria-describedby="sign-status" title="Go round the town sign (V)">Round the sign</button>
+          <button id="fullscreen" type="button" aria-pressed="false" hidden>Full screen</button>
+        </div>
+      </nav>
+
+      <section id="panel-music" class="panel hud-box" aria-labelledby="panel-music-heading" hidden>
+        <h2 id="panel-music-heading" tabindex="-1">Give it something to hear</h2>
+        <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
+        <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button><button id="field-track" type="button">Tierra de Campos</button></div></div>
+        <p class="credit">“Tierra de Campos” · original track by Alejandro Blanco, synthesised in code for this field (<code>scripts/make-field-track.py</code>)</p>
+        <button id="mic" type="button" aria-pressed="false">Listen to the microphone</button>
+        <div class="transport-row">
+          <button id="mute" type="button" aria-pressed="false">Mute</button>
+          <button id="reset" type="button">Reset</button>
+        </div>
+        <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
+        <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
+        <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
+        <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
       </section>
-      <section class="correspondence" aria-labelledby="correspondence-heading">
-        <h2 id="correspondence-heading">Declared correspondence</h2>
+
+      <section id="panel-field" class="panel hud-box" aria-labelledby="panel-field-heading" hidden>
+        <h2 id="panel-field-heading" tabindex="-1">Play the field</h2>
+        <label for="preset">Mood of the field</label>
+        <select id="preset"></select>
+        <p id="preset-note" class="hint">A warm evening breeze: the bass bends the wheat and strong beats cross it.</p>
+        <p class="group">Your hands and the winds</p>
+        <p class="hint">Brush the wheat with the pointer (or with <em>Hand</em> on, with your finger). Double-click the field: a gust rings out from there.</p>
+        <div class="winds" role="group" aria-label="Call a wind across the field">
+          <button type="button" data-wind="cierzo" title="Key 1">Cierzo <small>north · 1</small></button>
+          <button type="button" data-wind="solano" title="Key 2">Solano <small>east · 2</small></button>
+          <button type="button" data-wind="abrego" title="Key 3">Ábrego <small>south-west · 3</small></button>
+          <button type="button" data-wind="gallego" title="Key 4">Gallego <small>north-west · 4</small></button>
+        </div>
+        <button id="pigeons" type="button" title="P">Scare the pigeons <kbd>P</kbd></button>
+        <div class="toggle-row"><label for="beat-gusts">Strong beats send gusts</label><input id="beat-gusts" type="checkbox" checked /></div>
+        <div class="toggle-row"><label for="beat-pigeons">Very loud beats scare the pigeons</label><input id="beat-pigeons" type="checkbox" checked /></div>
+        <p class="group">The wheat</p>
+        <label for="season">Season</label>
+        <select id="season">
+          <option value="sown">Just sown: the music makes it grow</option>
+          <option value="may">Green, in May</option>
+          <option value="july" selected>Golden, in July</option>
+          <option value="stubble">Stubble, after the harvest</option>
+        </select>
+        <p id="ripe-status" class="sign-status" role="status">Ripe wheat, ready for the harvest.</p>
+        <label for="wind-from">The wind of the music blows from</label>
+        <select id="wind-from">
+          <option value="abrego" selected>Ábrego, the south-west</option>
+          <option value="cierzo">Cierzo, the north</option>
+          <option value="solano">Solano, the east</option>
+          <option value="gallego">Gallego, the north-west</option>
+        </select>
+        <label for="strength">Wind strength <output id="strength-output" for="strength">3.0×</output></label>
+        <input id="strength" type="range" min="0.5" max="5" step="0.1" value="3" aria-describedby="strength-note" />
+        <p id="strength-note" class="sign-status">How much the music bends the wheat.</p>
+        <label for="smoothing">Response time <output id="smoothing-output" for="smoothing">0.22 s</output></label>
+        <input id="smoothing" type="range" min="0.08" max="0.8" step="0.02" value="0.22" />
+        <details class="mixer"><summary>What moves what</summary>
+          <p class="hint">Choose which part of the sound plays each part of the field.</p>
+          <label for="map-wind">The wind that bends the wheat</label>
+          <select id="map-wind" data-map="wind"><option value="bass" selected>Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms">Loudness</option></select>
+          <label for="map-waves">The waves across the field</label>
+          <select id="map-waves" data-map="waves"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
+          <label for="map-light">The light on the ears and the stars</label>
+          <select id="map-light" data-map="light"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high" selected>Highs</option><option value="rms">Loudness</option></select>
+          <label for="map-growth">What makes the wheat grow</label>
+          <select id="map-growth" data-map="growth"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
+        </details>
+      </section>
+
+      <section id="panel-sky" class="panel hud-box" aria-labelledby="panel-sky-heading" hidden>
+        <h2 id="panel-sky-heading" tabindex="-1">The sky over Villalpando</h2>
+        <label for="hour">Time of day <output id="hour-output" for="hour">20:30</output></label>
+        <input id="hour" type="range" min="0" max="23.99" step="0.05" value="20.5" />
+        <p class="hint">The real path of the sun in early July: it rises at 07:03, crosses the south at 69.6° and sets behind the town at 21:49.</p>
+        <div class="toggle-row"><label for="time-passes">Time passes</label><input id="time-passes" type="checkbox" checked /></div>
+        <label for="day-length">One day lasts</label>
+        <select id="day-length"><option value="6">6 minutes</option><option value="12" selected>12 minutes</option><option value="24">24 minutes</option><option value="48">48 minutes</option></select>
+        <p class="group">Look</p>
+        <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
+        <p id="sign-status" class="sign-status" role="status">Entering Villalpando.</p>
+        <details class="view-controls"><summary>Camera controls</summary>
+          <label for="angle">View angle <output id="angle-output" for="angle">6°</output></label>
+          <input id="angle" type="range" min="-180" max="180" step="1" value="6" />
+          <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+        </details>
+      </section>
+
+      <section id="help" class="panel panel-wide hud-box" aria-labelledby="help-heading" hidden>
+        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
+        <p>The field is the instrument. Choose an audio file (or the microphone) in <em>Music</em> and press Play: the bass is the wind, loud passages ripple the field, strong beats send gusts across it and very loud ones scare the pigeons out of the dovecotes. Brush the wheat with the pointer; turn on <em>Hand</em> to brush with a finger or a drag instead of turning the view. Double-click the field and a gust rings out from there. Keys 1 to 4 call the four winds of Tierra de Campos. In <em>The field</em>, choose a mood or <em>Just sown</em> and the music makes the wheat grow, from green to gold. The day passes slowly with the real path of the sun over Villalpando in July: sunset behind the town, a full moon, stars that turn round the pole and the lights of the villages. Reduce motion keeps the wheat, the gusts and the pigeons still; only the light follows the music and the time of day stops unless you move it.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>V</kbd></dt><dd>Turn the town sign round</dd></div><div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div><div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Call a wind</dd></div><div><dt><kbd>P</kbd></dt><dd>Scare the pigeons</dd></div><div><dt><kbd>H</kbd></dt><dd>Hand: brush instead of turning</dd></div><div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>One hour back / forward</dd></div><div><dt><kbd>T</kbd></dt><dd>Time passes / stops</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close the panel or card</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
+        <section class="correspondence" aria-labelledby="correspondence-heading">
+        <h3 id="correspondence-heading">Declared correspondence</h3>
         <p>Every change in the field names its source. Measured and Computed inputs, Designed mappings: a picture of the music, not a simulation of wind or of a real sign. The first four rows follow your choices in <em>What moves what</em>.</p>
         <table>
           <thead><tr><th>Feature</th><th>Kind</th><th>Rust map</th><th>Property in the scene</th><th>What you perceive</th></tr></thead>
@@ -128,13 +173,19 @@
           </tbody>
         </table>
       </section>
-      <section id="help" class="help" hidden aria-labelledby="help-heading">
-        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
-        <p>The field is the instrument. Choose an audio file (or the microphone) and press Play: the bass is the wind, loud passages ripple the field, strong beats send gusts across it and very loud ones scare the pigeons out of the dovecotes. Brush the wheat with the pointer; turn on <em>Hand</em> to brush with a finger or a drag instead of turning the view. Double-click the field and a gust rings out from there. Keys 1 to 4 call the four winds of Tierra de Campos. Choose <em>Just sown</em> and the music makes the wheat grow, from green to gold. The day passes slowly with the real path of the sun over Villalpando in July: sunset behind the town, a full moon, stars that turn round the pole and the lights of the villages. Reduce motion keeps the wheat, the gusts and the pigeons still; only the light follows the music and the time of day stops unless you move it. Reset rewinds the track and brings back the golden evening.</p>
-        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>V</kbd></dt><dd>Turn the town sign round</dd></div><div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div><div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Call a wind</dd></div><div><dt><kbd>P</kbd></dt><dd>Scare the pigeons</dd></div><div><dt><kbd>H</kbd></dt><dd>Hand: brush instead of turning</dd></div><div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>One hour back / forward</dd></div><div><dt><kbd>T</kbd></dt><dd>Time passes / stops</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
-        <p>Focused form controls keep their native keys. Space activates a focused button. Reduced motion keeps the wheat and the camera still while retaining slow lighting feedback. You can still move the camera deliberately.</p>
+        <p class="note">Focused form controls keep their native keys. Space activates a focused button. You can still move the camera deliberately with reduced motion.</p>
       </section>
-      <footer><p id="mapping-note">Declared correspondence only — not an acoustic or orbital simulation. Graphics never own the audio clock. <a href="./architecture.html">See how it works</a></p><p>Rubén Vega Balbás / UDIT · Track rights cleared for this demo</p></footer>
+
+      <!-- Always visible: status, position and credits. -->
+      <footer class="seekbar">
+        <div class="seek-row">
+          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+          <label for="seek" class="visually-hidden">Position</label>
+          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output>
+        </div>
+        <p class="credits"><span id="mapping-note">Declared correspondence only, not a simulation of wind. Graphics never own the audio clock. <a href="./architecture.html">See how it works</a></span> · <span>“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</span> · <span>Template: Rubén Vega Balbás / UDIT · Field, sky and music: Alejandro Blanco</span></p>
+      </footer>
     </main>
     <script type="module" src="./src/main.js"></script>
   </body>

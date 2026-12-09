@@ -31,7 +31,17 @@ async function ready(page) {
   await expect(page.locator('#play')).toBeEnabled();
   await expect.poll(async () => (await diagnostic(page)).duration).toBeGreaterThan(0);
 }
+// The controls live in HUD panels: open the one that holds a control before using it.
+async function reveal(page, id) {
+  const tab = await page.evaluate((target) => {
+    const panel = document.getElementById(target)?.closest('.panel');
+    return panel && panel.hidden ? `[aria-controls="${panel.id}"]` : null;
+  }, id);
+  if (tab) await page.locator(tab).click();
+  return page.locator(`#${id}`);
+}
 async function setRange(page, id, value) {
+  await reveal(page, id);
   await page.locator(`#${id}`).fill(String(value));
   await page.locator(`#${id}`).dispatchEvent('input');
 }
@@ -110,13 +120,13 @@ test('file replacement, invalid files, decode failure, rapid start/reset and end
   expect((await diagnostic(page)).playing).toBe(true);
   await page.locator('#file').setInputFiles({ name: 'broken.wav', mimeType: 'audio/wav', buffer: Buffer.from('broken header') });
   await expect(page.locator('#status')).toContainText('Cannot decode');
-  await page.locator('#fixture').click();
+  await (await reveal(page, 'fixture')).click();
   await page.locator('#play').click();
   await expect.poll(async () => (await diagnostic(page)).playing).toBe(true);
   for (let i = 0; i < 4; i++) {
     await page.locator('#file').setInputFiles(waveFile());
     await page.locator('#play').click();
-    await page.locator('#reset').click();
+    await (await reveal(page, 'reset')).click();
   }
   await page.waitForTimeout(250);
   expect((await diagnostic(page)).playing).toBe(false);
@@ -139,21 +149,22 @@ test('reduced motion, native range keys and mobile resizing preserve a usable in
   const camera = (await diagnostic(page)).camera;
   await page.waitForTimeout(350);
   expect((await diagnostic(page)).camera).toEqual(camera);
-  await page.locator('#gain').focus();
+  await (await reveal(page, 'gain')).focus();
   await page.keyboard.press('ArrowRight');
   expect((await diagnostic(page)).gain).toBeCloseTo(0.75);
+  await reveal(page, 'angle');
   await page.getByText('Camera controls', { exact: true }).click();
   await setRange(page, 'angle', -45);
   expect((await diagnostic(page)).camera).not.toEqual(camera);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('#stage-play').scrollIntoViewIfNeeded();
-  await expect(page.locator('#stage-play')).toBeInViewport();
+  await expect(page.locator('#play')).toBeInViewport();
   await capture(page, 'mobile-playing.png');
   await page.locator('#help-toggle').click();
   await expect(page.locator('#help-heading')).toBeFocused();
   await expect(page.locator('#help-heading')).toBeInViewport();
   await capture(page, 'mobile-help.png');
   await page.keyboard.press('?');
+  await expect(page.locator('#help')).toBeHidden();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await page.locator('#scene').evaluate((node) => node.width > 0 && node.height > 0)).toBe(true);
   await page.locator('#play').click();
@@ -178,7 +189,7 @@ test('production Pages subpath includes architecture and local assets', async ({
 test('professor track is credited and selectable', async ({ page }) => {
   await ready(page);
   await expect(page.getByText('© 2024 Rubén Vega Balbás & Thais Vega Egido')).toBeVisible();
-  await page.locator('#thais').click();
+  await (await reveal(page, 'thais')).click();
   await expect(page.locator('#track-name')).toHaveText('Thais Theme · Owls');
   await expect(page.locator('#status')).toContainText('Ready: Thais Theme');
 });
@@ -204,7 +215,7 @@ test('WebGL context loss pauses audio and recovers without a new graph', async (
 
 test('record local playback frame timing without a hardware-independent performance claim', async ({ page }, testInfo) => {
   await ready(page);
-  await page.locator('#loop').check();
+  await (await reveal(page, 'loop')).check();
   await page.locator('#play').click();
   const measurement = await page.evaluate(async () => {
     const intervals = [];
@@ -242,7 +253,7 @@ test('the field is the instrument: hand, winds, pigeons, growth and a slow day',
   page.on('pageerror', (error) => errors.push(String(error)));
   await ready(page);
   // The day: stop it, jump to night, the clock and the sky follow; [ and ] move an hour.
-  await page.locator('#time-passes').uncheck();
+  await (await reveal(page, 'time-passes')).uncheck();
   await setRange(page, 'hour', 1);
   await expect(page.locator('#clock-pill')).toHaveText('01:00 · night');
   await expect.poll(async () => (await diagnostic(page)).sky.night).toBe(1);
@@ -251,6 +262,10 @@ test('the field is the instrument: hand, winds, pigeons, growth and a slow day',
   await expect(page.locator('#hour-output')).toHaveText('02:00');
   await setRange(page, 'hour', 12);
   await expect.poll(async () => (await diagnostic(page)).sky.night).toBe(0);
+  // Escape closes the panel so the whole field is free to brush.
+  await page.locator('#scene').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel-sky')).toBeHidden();
   // Brushing the wheat raises the hand pressure computed in Rust.
   const box = await page.locator('#scene').boundingBox();
   for (let i = 0; i <= 15; i++) await page.mouse.move(box.x + box.width * (0.85 - i * 0.02), box.y + box.height * 0.8);
@@ -263,13 +278,37 @@ test('the field is the instrument: hand, winds, pigeons, growth and a slow day',
   await expect(page.locator('#sign-status')).toHaveText('The pigeons leave the dovecote.');
   expect((await diagnostic(page)).pigeons).toBe(true);
   // A sown field grows only with music, and Reset brings back the golden evening.
-  await page.locator('#season').selectOption('sown');
+  await (await reveal(page, 'season')).selectOption('sown');
   await expect(page.locator('#ripe-status')).toContainText('Ripeness 2%');
   const sown = (await diagnostic(page)).ripeness;
   await page.waitForTimeout(500);
   expect((await diagnostic(page)).ripeness).toBe(sown);
-  await page.locator('#reset').click();
+  await (await reveal(page, 'reset')).click();
   await expect(page.locator('#season')).toHaveValue('july');
+  await expect(page.locator('#preset')).toHaveValue('tarde');
   await expect(page.locator('#hour-output')).toHaveText('20:30');
   expect(errors).toEqual([]);
+});
+
+test('moods of the field switch live, moving a control makes it your own, and the compass follows the wind', async ({ page }) => {
+  await ready(page);
+  await expect(page.locator('#wind-name')).toHaveText('Ábrego blows from the south-west');
+  await (await reveal(page, 'preset')).selectOption('tormenta');
+  await expect(page.locator('#strength')).toHaveValue('4.6');
+  await expect(page.locator('#wind-from')).toHaveValue('cierzo');
+  await expect(page.locator('#wind-name')).toHaveText('Cierzo blows from the north');
+  expect((await diagnostic(page)).preset).toBe('tormenta');
+  await setRange(page, 'strength', 2);
+  await expect(page.locator('#preset')).toHaveValue('custom');
+  await page.locator('#preset').selectOption('siembra');
+  await expect(page.locator('#season')).toHaveValue('sown');
+  await expect(page.locator('#ripe-status')).toContainText('Ripeness 2%');
+  // One panel at a time: opening the sky closes the field.
+  await page.locator('#tab-sky').click();
+  await expect(page.locator('#panel-field')).toBeHidden();
+  await expect(page.locator('#tab-field')).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#panel-sky-heading')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#panel-sky')).toBeHidden();
+  await expect(page.locator('#tab-sky')).toBeFocused(); // focus goes back to the button that opened it
 });

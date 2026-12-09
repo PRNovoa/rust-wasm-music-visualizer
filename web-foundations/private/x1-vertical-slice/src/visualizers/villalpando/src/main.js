@@ -7,6 +7,7 @@ import { createVisualizer } from './visualizers/campo-de-trigo.js';
 import { clockText, sunAt } from './visualizers/cielo.js';
 import { FieldSounds } from './field-sounds.js';
 import { Microphone } from './microphone.js';
+import { PRESETS, DEFAULT_PRESET, preset, matchesPreset } from './presets.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
@@ -29,10 +30,10 @@ let values = { lean: 0, ripple: 0, glow: 0.25, assemblyTwist: 0, ripe: 1, cut: f
 // ---- The field as an instrument -------------------------------------------
 // The four winds of Tierra de Campos, as the direction each one blows TO (x north, z east).
 const WINDS = {
-  cierzo: { to: [-1, 0], name: 'Cierzo' },        // from the north
-  solano: { to: [0, -1], name: 'Solano' },        // from the east
-  abrego: { to: [0.71, 0.71], name: 'Ábrego' },   // from the south-west
-  gallego: { to: [-0.71, 0.71], name: 'Gallego' }, // from the north-west
+  cierzo: { to: [-1, 0], name: 'Cierzo', from: 'north' },
+  solano: { to: [0, -1], name: 'Solano', from: 'east' },
+  abrego: { to: [0.71, 0.71], name: 'Ábrego', from: 'south-west' },
+  gallego: { to: [-0.71, 0.71], name: 'Gallego', from: 'north-west' },
 };
 const DEFAULT_HOUR = 20.5; // the golden evening the field was first drawn in
 let hour = DEFAULT_HOUR;
@@ -68,8 +69,6 @@ function renderTransport() {
   $('status').classList.toggle('error', Boolean(fatalError) || transport.state === 'error');
   $('play').disabled = !kernel || !renderer || contextLost || Boolean(fatalError);
   $('play').textContent = transport.pending ? 'Cancel' : transport.playing ? 'Pause' : 'Play';
-  $('stage-play').textContent = $('play').textContent;
-  $('stage-play').disabled = $('play').disabled;
   $('mute').setAttribute('aria-pressed', String(transport.muted));
   sounds.setLevel(transport.gain, transport.muted);
   $('mute').textContent = transport.muted ? 'Unmute' : 'Mute';
@@ -155,7 +154,6 @@ listen(canvas, 'webglcontextrestored', () => {
 
 function togglePlay() { if (microphone.active) stopMicrophone(); startSounds(); void transport.toggle(); }
 listen($('play'), 'click', togglePlay);
-listen($('stage-play'), 'click', togglePlay);
 listen($('file'), 'change', () => { transport.loadFile($('file').files?.[0]); $('file').value = ''; });
 listen($('fixture'), 'click', () => transport.useFixture());
 listen($('thais'), 'click', () => transport.useThaisTheme(`${import.meta.env.BASE_URL}audio/thais_theme_owls_v2.mp3`));
@@ -212,13 +210,13 @@ function flipSign() {
   const side = signSide = signSide === 'front' ? 'back' : 'front';
   flyToSign(side);
   $('flip-sign').setAttribute('aria-pressed', String(side === 'back'));
-  $('flip-sign').textContent = side === 'back' ? 'Back to the front' : 'Go round the sign';
+  $('flip-sign').textContent = side === 'back' ? 'Front of the sign' : 'Round the sign';
   $('sign-status').textContent = side === 'back' ? 'Leaving Villalpando: the name is crossed out.' : 'Entering Villalpando.';
 }
 listen($('flip-sign'), 'click', flipSign);
-// Full screen: the whole stage (scene and its overlay buttons), not just the canvas.
+// Full screen: the whole page (scene and the HUD over it), not just the canvas.
 // Hidden where the browser cannot do it (iPhone Safari only allows video).
-const stage = canvas.closest('.stage');
+const stage = document.documentElement;
 const canFullscreen = Boolean(document.fullscreenEnabled && stage?.requestFullscreen);
 $('fullscreen').hidden = !canFullscreen;
 function toggleFullscreen() {
@@ -273,15 +271,10 @@ listen($('motion'), 'change', motionChanged);
 listen(motionPreference, 'change', () => { $('motion').checked = motionPreference.matches; motionChanged(); });
 function reset() {
   transport.reset();
-  $('smoothing').value = '0.22';
-  $('smoothing-output').textContent = '0.22 s';
-  $('strength').value = '3';
-  $('strength-output').textContent = '3.0×';
   $('motion').checked = motionPreference.matches;
   $('drift').checked = true;
   $('season').value = 'july';
-  $('wind-from').value = 'abrego';
-  $('beat-gusts').checked = $('beat-pigeons').checked = true;
+  applyPreset(DEFAULT_PRESET);
   for (const [id, value] of [['map-wind', 'bass'], ['map-waves', 'rms'], ['map-light', 'high'], ['map-growth', 'rms']]) $(id).value = value;
   mappingChanged();
   seasonChanged();
@@ -294,20 +287,81 @@ function reset() {
   centerCamera();
 }
 listen($('reset'), 'click', reset);
-let helpReturnFocus;
-function toggleHelp() {
-  const opening = $('help').hidden;
-  if (opening) helpReturnFocus = document.activeElement;
-  $('help').hidden = !opening;
-  $('help-toggle').setAttribute('aria-expanded', String(opening));
-  if (opening) {
-    $('help-heading').focus({ preventScroll: true });
-    $('help-heading').scrollIntoView({ block: 'start', behavior: 'instant' });
-  } else {
-    helpReturnFocus?.focus();
+// ---- The HUD: one panel open at a time, opened from the dock ----------------------
+const TABS = [...document.querySelectorAll('.hud-dock [aria-controls]')];
+let panelReturnFocus;
+function openPanel() { return TABS.map((tab) => $(tab.getAttribute('aria-controls'))).find((panel) => !panel.hidden); }
+function togglePanel(id) {
+  const opening = $(id).hidden;
+  // Closing returns focus to where you were before the panels, not inside another panel.
+  if (opening && !document.activeElement?.closest('.panel')) panelReturnFocus = document.activeElement;
+  for (const tab of TABS) {
+    const panel = $(tab.getAttribute('aria-controls'));
+    const show = opening && panel.id === id;
+    panel.hidden = !show;
+    tab.setAttribute('aria-expanded', String(show));
   }
+  if (opening) $(id).querySelector('h2')?.focus({ preventScroll: true });
+  else (panelReturnFocus?.isConnected ? panelReturnFocus : canvas).focus();
 }
-listen($('help-toggle'), 'click', toggleHelp);
+function closePanels() { const current = openPanel(); if (current) togglePanel(current.id); }
+const toggleHelp = () => togglePanel('help');
+for (const tab of TABS) listen(tab, 'click', () => togglePanel(tab.getAttribute('aria-controls')));
+// The panels stop just above the dock, whatever its height on this screen.
+const dock = document.querySelector('.hud-dock');
+const footer = document.querySelector('.seekbar');
+function placePanels() {
+  document.documentElement.style.setProperty('--foot', `${footer.offsetHeight}px`);
+  document.documentElement.style.setProperty('--dock-top', `${dock.getBoundingClientRect().top}px`);
+  document.documentElement.style.setProperty('--panel-top', `${Math.round(document.querySelector('.masthead').getBoundingClientRect().bottom + 12)}px`);
+}
+const hudObserver = new ResizeObserver(placePanels);
+hudObserver.observe(dock); hudObserver.observe(footer); hudObserver.observe(document.querySelector('.masthead'));
+listen(window, 'resize', placePanels);
+placePanels();
+
+// ---- Moods of the field ------------------------------------------------------------
+for (const [name, p] of Object.entries(PRESETS)) $('preset').add(new Option(p.label, name));
+$('preset').add(new Option('Your own mix', 'custom'));
+$('preset').value = DEFAULT_PRESET;
+function presetControls() {
+  return { strength: Number($('strength').value), smoothing: Number($('smoothing').value), gusts: $('beat-gusts').checked, pigeons: $('beat-pigeons').checked, wind: $('wind-from').value, season: $('season').value };
+}
+function applyPreset(name) {
+  const p = preset(name);
+  $('strength').value = String(p.strength);
+  $('strength-output').textContent = `${p.strength.toFixed(1)}×`;
+  $('smoothing').value = String(p.smoothing);
+  $('smoothing-output').textContent = `${p.smoothing.toFixed(2)} s`;
+  $('beat-gusts').checked = p.gusts;
+  $('beat-pigeons').checked = p.pigeons;
+  $('wind-from').value = p.wind;
+  if ($('season').value !== p.season) { $('season').value = p.season; seasonChanged(); }
+  $('preset').value = Object.hasOwn(PRESETS, name) ? name : DEFAULT_PRESET;
+  $('preset-note').textContent = p.note;
+  showWind();
+}
+listen($('preset'), 'change', () => { if ($('preset').value !== 'custom') applyPreset($('preset').value); });
+// Moving one of the mood's controls by hand makes the mix your own.
+for (const id of ['strength', 'smoothing', 'beat-gusts', 'beat-pigeons', 'wind-from', 'season']) {
+  listen($(id), id === 'strength' || id === 'smoothing' ? 'input' : 'change', () => {
+    const name = $('preset').value;
+    if (name !== 'custom' && !matchesPreset(name, presetControls())) {
+      $('preset').value = 'custom';
+      $('preset-note').textContent = 'Your own mix: pick a mood again to go back to it.';
+    }
+  });
+}
+// The compass in the HUD points where the wind of the music blows to.
+function showWind() {
+  const name = $('wind-from').value;
+  const wind = WINDS[name];
+  if (!wind) return;
+  const degrees = Math.atan2(wind.to[1], wind.to[0]) * 180 / Math.PI; // x north, z east
+  $('wind-arrow').setAttribute('transform', `rotate(${degrees.toFixed(1)})`);
+  $('wind-name').textContent = `${wind.name} blows from the ${wind.from}`;
+}
+listen($('wind-from'), 'change', showWind);
 
 // ---- Playing the field --------------------------------------------------------
 function callWind(name) {
@@ -331,7 +385,7 @@ function toggleHand() {
   handMode = !handMode;
   if (orbit) orbit.enableRotate = !handMode;
   $('hand-mode').setAttribute('aria-pressed', String(handMode));
-  $('hand-mode').textContent = handMode ? 'Hand on: drag brushes' : "Hand: brush, don't turn";
+  $('hand-mode').textContent = handMode ? 'Hand on' : 'Hand';
   $('motion-note').textContent = handMode ? 'Drag over the wheat to part it. Press H to turn the view again.' : 'Brush the wheat with the pointer. Double-click to send a gust.';
 }
 listen($('hand-mode'), 'click', toggleHand);
@@ -453,7 +507,7 @@ listen(document, 'keydown', (event) => {
     arrowup: () => transport.setGain(transport.gain + 0.05),
     arrowdown: () => transport.setGain(transport.gain - 0.05),
     r: () => { hideInfo(); reset(); },
-    escape: hideInfo,
+    escape: () => { hideInfo(); closePanels(); },
     '?': toggleHelp,
     v: flipSign,
     f: toggleFullscreen,
@@ -590,7 +644,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), signSide, hour, ripeness, handPressure, sky: visualizer?.sky ? { ...visualizer.sky } : null, pigeons: visualizer?.pigeons.flying,
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), signSide, hour, ripeness, preset: $('preset').value, handPressure, sky: visualizer?.sky ? { ...visualizer.sky } : null, pigeons: visualizer?.pigeons.flying,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
     clocks: transport.clocks(performance.now(), lastDisplayDelta),
@@ -599,6 +653,7 @@ if (new URLSearchParams(location.search).has('test')) {
 resize();
 showHour();
 mappingChanged();
+showWind();
 motionChanged();
 renderTransport();
 void loadKernel();
