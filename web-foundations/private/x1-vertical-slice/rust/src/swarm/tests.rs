@@ -602,7 +602,12 @@ fn one_impulse_per_crossing_then_return() {
         let mut at_3s = None;
         let mut last_back = 0.0f32;
         let mut frames = 0;
-        play_breath(&mut s, CALM, 0.0, 4.0, hz, 0.1, 1.0, 6.5, |s| {
+        // Dim (below CURRENT_LEVEL): no current takes it away after the push.
+        let dim = Music {
+            fireflies: 0.1,
+            ..CALM
+        };
+        play_breath(&mut s, dim, 0.0, 4.0, hz, 0.1, 1.0, 6.5, |s| {
             frames += 1;
             let f = s.flies[0];
             if f.back_left > last_back {
@@ -981,4 +986,344 @@ fn gather_lifts_the_perched_and_lands_none() {
         assert!((0..SWARM_MAX).all(|i| s.mode(i) != Mode::Landing));
     });
     assert_eq!(perched(&s), 0);
+}
+
+/// A settled loud swarm, then a full breath from `t`: per frame, the breath's age and the swarm.
+fn current_run(s: &mut Swarm, seconds: f32, each: impl FnMut(&Swarm, f32)) -> f32 {
+    let mut each = each;
+    let t = play(s, LOUD, 0.0, 8.0, 60.0, |_| {});
+    let mut k = 0;
+    play_breath(s, LOUD, t, seconds, 60.0, 0.0, 1.0, 6.5, |s| {
+        k += 1;
+        each(s, k as f32 / 60.0);
+    })
+}
+
+fn members(s: &Swarm) -> Vec<usize> {
+    (0..SWARM_MAX)
+        .filter(|&i| s.flies[i].mode == Mode::Current)
+        .collect()
+}
+
+#[test]
+fn one_current_per_gesture_and_gone_in_4s() {
+    let mut s = swarm();
+    let mut start: Option<(f32, Vec<usize>)> = None;
+    let mut joined_later = false;
+    let mut gone = None;
+    current_run(&mut s, 7.0, |s, age| {
+        let now = members(s);
+        match &start {
+            None if !now.is_empty() => start = Some((age, now)),
+            Some((at, first)) => {
+                // Nobody new joins: no second current in this breath.
+                joined_later |= now.iter().any(|i| !first.contains(i));
+                // On its path (until 3.5 s after the start).
+                if age - at < CURRENT_TRAVEL - 0.02 {
+                    for &i in first {
+                        let f = s.flies[i];
+                        assert_eq!(f.mode, Mode::Current, "{i} left its path at {age}");
+                        let (want, _) =
+                            bezier(f.from, s.current_via, CURRENT_END, f.timer / CURRENT_TRAVEL);
+                        assert!(length(sub(f.pos, want)) < 1e-5);
+                    }
+                }
+                if gone.is_none()
+                    && first
+                        .iter()
+                        .all(|&i| !matches!(s.flies[i].mode, Mode::Current | Mode::Fading))
+                {
+                    gone = Some(age - at);
+                }
+            }
+            None => {}
+        }
+    });
+    let (at, first) = start.expect("a current");
+    assert!((CURRENT_START..CURRENT_START + 0.05).contains(&at), "{at}");
+    assert!(
+        (CURRENT_MIN..=CURRENT_COUNT).contains(&first.len()),
+        "{}",
+        first.len()
+    );
+    assert!(!joined_later);
+    // Arrived and faded out (respawned elsewhere) by 4.0 s.
+    let gone = gone.expect("the current ended");
+    assert!(gone <= CURRENT_TRAVEL + FADE + 0.02, "{gone}");
+    // The P1 is the third anchor lifted.
+    assert_eq!(s.current_via, add(s.anchors[2], [0.6, 0.4, 0.0], 1.0));
+    // The next breath brings the next current.
+    let mut again = false;
+    let t = s.time;
+    play_breath(&mut s, LOUD, t, 2.5, 60.0, 0.0, 1.0, 6.5, |s| {
+        again |= !members(s).is_empty()
+    });
+    assert!(again);
+}
+
+#[test]
+fn current_mode_owns_its_boundary() {
+    let mut s = swarm();
+    let mut first: Vec<usize> = vec![];
+    let mut above = false;
+    let mut seen: Vec<Vec<Mode>> = vec![vec![]; SWARM_MAX];
+    current_run(&mut s, 7.0, |s, _| {
+        if first.is_empty() {
+            first = members(s);
+        }
+        for &i in &first {
+            let m = s.flies[i].mode;
+            if seen[i].last() != Some(&m) {
+                seen[i].push(m);
+            }
+            above |= s.flies[i].mode == Mode::Current && s.flies[i].pos[1] > AREA_Y[1];
+        }
+    });
+    assert!(!first.is_empty());
+    // It leaves the area (into the canopy) while in the current: the AREA rule is not its.
+    assert!(above);
+    for &i in &first {
+        assert_eq!(
+            &seen[i][..3],
+            &[Mode::Current, Mode::Fading, Mode::Spawning],
+            "{i}: {:?}",
+            seen[i]
+        );
+    }
+}
+
+#[test]
+fn current_path_is_clear() {
+    let mut s = swarm();
+    let mut checked = 0;
+    current_run(&mut s, 2.5, |s, _| {
+        for i in members(s) {
+            let f = s.flies[i];
+            if f.timer > 0.02 {
+                continue;
+            }
+            // Densely sampled, the path keeps the full margin less the sampling allowance.
+            for k in 0..=2000 {
+                let (p, _) = bezier(f.from, s.current_via, CURRENT_END, k as f32 / 2000.0);
+                assert!(clear(p) >= CAMERA_CLEAR + 0.225, "{i}: {}", clear(p));
+            }
+            checked += 1;
+        }
+    });
+    assert!(checked >= CURRENT_MIN);
+    // Adversarial: a straight path tangent to the level set `clear = target` at a point q off
+    // the sample grid. Its minimum is q (the reachable sector is convex).
+    let tangent = |target: f64| {
+        // Beside the camera sector's straight edge (along x at z = 4 the clearance grows from
+        // 1.6 m at x = 3 to 4.7 m at x = 6), where the level sets are straight or convex.
+        let (mut lo, mut hi) = (3.0f64, 6.0f64);
+        for _ in 0..80 {
+            let m = (lo + hi) / 2.0;
+            if from_cameras(m, 4.0) < target {
+                lo = m
+            } else {
+                hi = m
+            }
+        }
+        let q = [hi as f32, 2.0, 4.0];
+        let h = 1e-3;
+        let g = [
+            from_cameras(hi + h, 4.0) - from_cameras(hi - h, 4.0),
+            from_cameras(hi, 4.0 + h) - from_cameras(hi, 4.0 - h),
+        ];
+        let n = g[0].hypot(g[1]);
+        let out = [(g[0] / n) as f32, 0.0, (g[1] / n) as f32]; // the clearance grows this way
+        let dir = [-out[2], 0.0, out[0]];
+        // Ends 0.8 m and 1.2 m outside q's level, the control point pulled in so the curve just
+        // touches it: its offset (1-t)^2 0.8 - 2t(1-t) k + t^2 1.2 has its minimum 0 at
+        // t = 0.46 (not a halving point of the check).
+        let offset =
+            |k: f32, t: f32| (1.0 - t) * (1.0 - t) * 0.8 - 2.0 * t * (1.0 - t) * k + t * t * 1.2;
+        let lowest_offset = |k: f32| {
+            (0..=4000)
+                .map(|i| offset(k, i as f32 / 4000.0))
+                .fold(f32::MAX, f32::min)
+        };
+        let (mut lo, mut hi) = (0.0f32, 3.0f32);
+        for _ in 0..60 {
+            let k = (lo + hi) / 2.0;
+            if lowest_offset(k) > 0.0 {
+                lo = k
+            } else {
+                hi = k
+            }
+        }
+        let a = add(add(q, out, 0.8), dir, -1.0);
+        let b = add(q, out, -lo);
+        let c = add(add(q, out, 1.2), dir, 1.0);
+        // Its lowest clearance really is q's level (dense samples).
+        let lowest = (0..=4000)
+            .map(|k| clear(bezier(a, b, c, k as f32 / 4000.0).0))
+            .fold(f64::MAX, f64::min);
+        assert!((lowest - clear(q)).abs() < 0.01, "{lowest} vs {}", clear(q));
+        (a, b, c, q)
+    };
+    let (a, b, c, q) = tangent(CAMERA_CLEAR + CURRENT_MARGIN - 0.1);
+    assert!((clear(q) - (CAMERA_CLEAR + CURRENT_MARGIN - 0.1)).abs() < 1e-3);
+    assert!(clear(a) > CAMERA_CLEAR + CURRENT_MARGIN && clear(c) > CAMERA_CLEAR + CURRENT_MARGIN);
+    assert!(
+        !path_clear(a, b, c),
+        "a dip 0.1 m inside between samples is rejected"
+    );
+    let (a, b, c, _) = tangent(CAMERA_CLEAR + 0.26);
+    assert!(path_clear(a, b, c), "a path passing at +0.26 m is accepted");
+    // The bow: a short chord (0.04 m, both ends ~6 m out) whose control point is pulled 8 m
+    // toward the cameras, so the curve's middle (z = 2) is inside. A chord test alone passes it.
+    let a = [0.4f32, 2.0, -2.0];
+    let c = [0.44f32, 2.0, -2.0];
+    let b = [0.4f32, 2.0, 6.0];
+    assert!(
+        clear(a) > CAMERA_CLEAR + CURRENT_MARGIN + 0.3
+            && clear(c) > CAMERA_CLEAR + CURRENT_MARGIN + 0.3
+    );
+    let (mid, _) = bezier(a, b, c, 0.5);
+    assert!(clear(mid) < CAMERA_CLEAR + CURRENT_MARGIN, "{}", clear(mid));
+    assert!(
+        !path_clear(a, b, c),
+        "a deep bow between close ends is rejected"
+    );
+}
+
+#[test]
+fn current_streaks_only_members() {
+    let mut s = swarm();
+    let mut longest = 0.0f32;
+    current_run(&mut s, 3.5, |s, _| {
+        for i in 0..SWARM_MAX {
+            let m = &s.output[i * 16..i * 16 + 16];
+            // The matrix as three.js reads it (column-major) applied to x.
+            let apply =
+                |x: [f32; 3]| [0, 1, 2].map(|r| (0..3).map(|c| m[c * 4 + r] * x[c]).sum::<f32>());
+            let f = s.flies[i];
+            let speed = length(f.vel);
+            let along = if speed > 1e-3 {
+                f.vel.map(|v| v / speed)
+            } else {
+                [1.0, 0.0, 0.0]
+            };
+            // Two directions across the velocity.
+            let side = {
+                let t = if along[1].abs() < 0.9 {
+                    [0.0, 1.0, 0.0]
+                } else {
+                    [1.0, 0.0, 0.0]
+                };
+                let c = [
+                    along[1] * t[2] - along[2] * t[1],
+                    along[2] * t[0] - along[0] * t[2],
+                    along[0] * t[1] - along[1] * t[0],
+                ];
+                c.map(|v| v / length(c))
+            };
+            let up = [
+                along[1] * side[2] - along[2] * side[1],
+                along[2] * side[0] - along[0] * side[2],
+                along[0] * side[1] - along[1] * side[0],
+            ];
+            let size = length(apply(side));
+            assert!(
+                (length(apply(up)) - size).abs() < 1e-4 * size.max(1.0),
+                "{i}: across the speed unchanged"
+            );
+            let stretched = apply(along);
+            let ratio = length(stretched) / size;
+            if f.mode == Mode::Current {
+                // Along the velocity, by at most STREAK_MAX, and still pointing that way.
+                assert!(ratio <= STREAK_MAX + 1e-3, "{i}: {ratio}");
+                assert!((length(sub(stretched.map(|v| v / length(stretched)), along))) < 1e-3);
+                longest = longest.max(ratio);
+            } else {
+                // Round: every direction scaled alike.
+                for x in [
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 0.0, 1.0],
+                    [0.6, 0.0, 0.8],
+                ] {
+                    let y = apply(x);
+                    assert!(
+                        length(sub(y, x.map(|v| v * size))) < 1e-4 * size.max(1.0),
+                        "{i} ({:?}) streaked",
+                        f.mode
+                    );
+                }
+            }
+        }
+    });
+    assert!(longest > 1.5, "{longest}");
+}
+
+#[test]
+fn a_stall_over_the_start_drops_the_current() {
+    let mut s = swarm();
+    let t = play(&mut s, LOUD, 0.0, 8.0, 60.0, |_| {});
+    let breath = |s: &mut Swarm, age: f32| {
+        s.values[BREATH_RADIUS] = crate::scene_effects::breath_radius(age, 6.5);
+        s.values[BREATH_AGE] = age;
+        s.values[BREATH_STRENGTH] = crate::scene_effects::breath_strength(age, 1.0);
+    };
+    // Up to age 1.70, then a stall to 2.30, then regular frames to 3.0: never a current.
+    let mut k = 0;
+    while (k as f32) / 60.0 <= 1.7 {
+        s.set(LOUD, 1.0 / 60.0, t + k as f32 / 60.0);
+        breath(&mut s, k as f32 / 60.0);
+        s.step(true, false, SWARM_MAX);
+        k += 1;
+    }
+    s.set(LOUD, 0.6, t + 2.3);
+    breath(&mut s, 2.3);
+    s.step(true, false, SWARM_MAX);
+    for j in 1..=42 {
+        let age = 2.3 + j as f32 / 60.0;
+        s.set(LOUD, 1.0 / 60.0, t + age);
+        breath(&mut s, age);
+        s.step(true, false, SWARM_MAX);
+        assert!(members(&s).is_empty(), "replayed at {age}");
+    }
+}
+
+#[test]
+fn reduced_motion_jumps_and_stalls_end_or_start_no_current() {
+    // Reduced: the breath values change, the swarm holds, no current.
+    let mut s = swarm();
+    let t = play(&mut s, LOUD, 0.0, 8.0, 60.0, |_| {});
+    for k in 0..240 {
+        let age = k as f32 / 60.0;
+        s.set(LOUD, 1.0 / 60.0, t + age);
+        s.values[BREATH_RADIUS] = crate::scene_effects::breath_radius(age.min(2.9), 6.5);
+        s.values[BREATH_AGE] = age.min(2.9);
+        s.values[BREATH_STRENGTH] = 1.0;
+        s.step(true, true, SWARM_MAX);
+        assert!(members(&s).is_empty());
+    }
+    // A jump during a current ends it where the fireflies are.
+    let mut s = swarm();
+    current_run(&mut s, 2.2, |_, _| {});
+    let inside = members(&s);
+    assert!(!inside.is_empty());
+    let at: Vec<[f32; 3]> = inside.iter().map(|&i| s.flies[i].pos).collect();
+    s.values[JUMPED] = 1.0;
+    s.values[FORWARD] = 0.0;
+    s.step(true, false, SWARM_MAX);
+    assert!(members(&s).is_empty());
+    for (k, &i) in inside.iter().enumerate() {
+        assert_eq!(s.flies[i].pos, at[k]);
+    }
+    // A 5 s stall mid-current: it ages through (no replay) and every member has respawned.
+    let mut s = swarm();
+    current_run(&mut s, 2.2, |_, _| {});
+    let inside = members(&s);
+    let t = s.time;
+    s.set(LOUD, 5.0, t + 5.0);
+    s.step(true, false, SWARM_MAX);
+    assert!(
+        inside
+            .iter()
+            .all(|&i| matches!(s.flies[i].mode, Mode::Spawning | Mode::Flying))
+    );
 }

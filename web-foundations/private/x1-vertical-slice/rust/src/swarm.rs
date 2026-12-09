@@ -134,6 +134,60 @@ const BREATH_STRENGTH: usize = slot("breathStrength");
 const BREATH_END: usize = slot("breathEnd");
 const UNFURL: usize = slot("unfurl");
 const GATHER: usize = slot("gather");
+/// Return current (Task 12f Step 7): once per breath, at CURRENT_START s of its age and with
+/// the fireflies at least CURRENT_LEVEL, up to CURRENT_COUNT flying fireflies whose whole path
+/// is clear (`path_clear`) follow a quadratic Bezier from where they are, by Titania's third
+/// anchor + CURRENT_LIFT, to CURRENT_END in the canopy over CURRENT_TRAVEL s, streaked along
+/// their speed (at most STREAK_MAX), then fade (FADE) and respawn. Fewer than CURRENT_MIN
+/// clear paths: no current (Designed).
+pub const CURRENT_COUNT: usize = 36;
+pub const CURRENT_MIN: usize = 12;
+pub const CURRENT_START: f32 = 1.8;
+pub const CURRENT_LEVEL: f32 = 0.2;
+pub const CURRENT_TRAVEL: f32 = 3.5;
+const CURRENT_LIFT: [f32; 3] = [0.6, 0.4, 0.0];
+pub const CURRENT_END: [f32; 3] = [-1.5, 4.5, -2.0];
+/// Every point of a path, with its rendered extent, stays this far outside the camera
+/// clearance: segments of chord <= CURRENT_CHORD (half-chord 0.025 m) that bow <= CURRENT_BOW
+/// from it, plus a streaked firefly (0.025 m x 1.5 size x 4 = 0.15 m) = 0.225 m (R4-5).
+pub const CURRENT_MARGIN: f64 = 0.25;
+const CURRENT_CHORD: f32 = 0.05;
+const CURRENT_BOW: f32 = 0.05;
+pub const STREAK_MAX: f32 = 4.0;
+
+/// The point at `u` (0..1) of the quadratic Bezier a -> b -> c, and its derivative.
+pub fn bezier(a: [f32; 3], b: [f32; 3], c: [f32; 3], u: f32) -> ([f32; 3], [f32; 3]) {
+    let v = 1.0 - u;
+    let point = [0, 1, 2].map(|k| v * v * a[k] + 2.0 * u * v * b[k] + u * u * c[k]);
+    let slope = [0, 1, 2].map(|k| 2.0 * v * (b[k] - a[k]) + 2.0 * u * (c[k] - b[k]));
+    (point, slope)
+}
+
+/// The whole quadratic Bezier a -> b -> c, everywhere between its samples included, is at
+/// least CAMERA_CLEAR + CURRENT_MARGIN from the cameras: de Casteljau halves until each piece's
+/// chord is <= CURRENT_CHORD and it bows <= CURRENT_BOW from it (the bound is half the control
+/// point's distance from the chord's midpoint), testing every piece's ends.
+pub fn path_clear(a: [f32; 3], b: [f32; 3], c: [f32; 3]) -> bool {
+    fn piece(a: [f32; 3], b: [f32; 3], c: [f32; 3], depth: u32) -> bool {
+        let safe = |p: [f32; 3]| clear(p) >= CAMERA_CLEAR + CURRENT_MARGIN;
+        if !(safe(a) && safe(c)) {
+            return false;
+        }
+        let mid = |p: [f32; 3], q: [f32; 3]| [0, 1, 2].map(|k| (p[k] + q[k]) / 2.0);
+        let bow = length(sub(b, mid(a, c))) / 2.0;
+        if length(sub(c, a)) <= CURRENT_CHORD && bow <= CURRENT_BOW {
+            return true;
+        }
+        if depth >= 24 {
+            return false;
+        }
+        let (ab, bc) = (mid(a, b), mid(b, c));
+        let m = mid(ab, bc);
+        piece(a, ab, m, depth + 1) && piece(m, bc, c, depth + 1)
+    }
+    [a, b, c].iter().flatten().all(|v| v.is_finite()) && piece(a, b, c, 0)
+}
+
 /// Held Breath: flying fireflies are drawn toward Titania at GATHER_PULL x gather m/s^2
 /// (Designed; the camera clearance still repels them).
 const GATHER_PULL: f32 = 0.8;
@@ -188,6 +242,9 @@ pub enum Mode {
     Perched,
     Fading,
     Spawning,
+    /// In the return current: on its path to the canopy (ignores the AREA rule; the path was
+    /// cleared before it enrolled), then Fading and a respawn.
+    Current,
 }
 
 #[derive(Clone, Copy)]
@@ -208,6 +265,8 @@ struct Fly {
     back_left: f32,
     phase: f32,
     blink: f32,
+    /// Current: where its path starts (P0).
+    from: [f32; 3],
 }
 
 impl Default for Fly {
@@ -221,6 +280,7 @@ impl Default for Fly {
             grace: 0.0,
             perch: NO_PERCH,
             crossed: 0,
+            from: [0.0; 3],
             back: [0.0; 3],
             back_left: 0.0,
             phase: 0.0,
@@ -264,6 +324,9 @@ pub struct Swarm {
     rng: u32,
     /// Pollen owed to the emission rate (fractions carry to the next substep).
     pollen_due: f32,
+    /// The current: armed by a new breath until it is tried (once), and its middle point.
+    current_due: bool,
+    current_via: [f32; 3],
     /// Song time owed to flight (s).
     debt: f64,
     /// Song time the flow has advanced (s).
@@ -366,6 +429,8 @@ impl Swarm {
             flies: [Fly::default(); SWARM_MAX],
             rng: seed,
             pollen_due: 0.0,
+            current_due: false,
+            current_via: [0.0; 3],
             debt: 0.0,
             time: 0.0,
             values: [0.0; OUTPUT_LEN],
@@ -441,7 +506,12 @@ impl Swarm {
     pub fn clear_transients(&mut self) {
         for f in self.flies.iter_mut() {
             (f.crossed, f.back_left) = (0, 0.0);
+            // Out of the current where it is (the walls bring it back into the area).
+            if f.mode == Mode::Current {
+                (f.mode, f.timer, f.vel) = (Mode::Flying, 0.0, [0.0; 3]);
+            }
         }
+        self.current_due = false;
         self.wisps = [Wisp::default(); WISPS];
         self.front_on = false;
     }
@@ -458,6 +528,7 @@ impl Swarm {
         let live = strength > 0.0 && radius.is_finite() && age.is_finite();
         if live && (!self.front_on || age < self.front_age) {
             self.front = FRONT_START;
+            self.current_due = !stall;
             for f in self.flies.iter_mut() {
                 f.crossed = 0;
             }
@@ -530,6 +601,33 @@ impl Swarm {
         }
     }
 
+    /// The current: the visible flying fireflies whose path is clear, up to CURRENT_COUNT (none
+    /// if fewer than CURRENT_MIN). No allocation: the members are marked as they are found and
+    /// let go again if too few.
+    fn enrol(&mut self, count: usize) {
+        let via = add(self.anchors[2], CURRENT_LIFT, 1.0);
+        let mut members = [0u16; CURRENT_COUNT];
+        let mut n = 0;
+        for i in 0..count {
+            if n == CURRENT_COUNT {
+                break;
+            }
+            let f = self.flies[i];
+            if f.mode == Mode::Flying && path_clear(f.pos, via, CURRENT_END) {
+                members[n] = i as u16;
+                n += 1;
+            }
+        }
+        if n < CURRENT_MIN {
+            return;
+        }
+        self.current_via = via;
+        for &i in &members[..n] {
+            let f = &mut self.flies[usize::from(i)];
+            (f.mode, f.timer, f.from, f.back_left) = (Mode::Current, 0.0, f.pos, 0.0);
+        }
+    }
+
     /// Pollen from the perch heads at POLLEN_RATE x unfurl (none without perches).
     fn emit(&mut self) {
         if self.perch_count == 0 {
@@ -559,7 +657,7 @@ impl Swarm {
     /// One outward push of the breath; a perched or landing firefly takes off with it.
     fn push(&mut self, i: usize, strength: f32) {
         match self.flies[i].mode {
-            Mode::Fading => return,
+            Mode::Fading | Mode::Current => return,
             Mode::Perched | Mode::Landing => self.take_off(i),
             Mode::Flying | Mode::Spawning => {}
         }
@@ -796,6 +894,19 @@ impl Swarm {
                         self.flies[i].pos = self.perch_head(f.perch as usize);
                     }
                 }
+                Mode::Current => {
+                    let via = self.current_via;
+                    let fly = &mut self.flies[i];
+                    fly.timer += DT;
+                    let u = (fly.timer / CURRENT_TRAVEL).min(1.0);
+                    let (pos, slope) = bezier(fly.from, via, CURRENT_END, u);
+                    fly.pos = pos;
+                    fly.vel = slope.map(|v| v / CURRENT_TRAVEL);
+                    if fly.timer >= CURRENT_TRAVEL {
+                        // Arrived: it rises on into the canopy as it fades.
+                        (fly.mode, fly.timer) = (Mode::Fading, FADE);
+                    }
+                }
                 Mode::Fading => {
                     let fly = &mut self.flies[i];
                     let coast = (-DT / COAST).exp();
@@ -840,9 +951,23 @@ impl Swarm {
     /// Lifetimes age by the part of a stall flight skipped: anything that would have ended in
     /// it is gone, nothing new starts in it.
     fn age(&mut self, seconds: f32) {
+        let via = self.current_via;
         for i in 0..SWARM_MAX {
             let f = &mut self.flies[i];
             f.back_left = (f.back_left - seconds).max(0.0);
+            let mut seconds = seconds;
+            if f.mode == Mode::Current {
+                f.timer += seconds;
+                let u = (f.timer / CURRENT_TRAVEL).min(1.0);
+                (f.pos, f.vel) = bezier(f.from, via, CURRENT_END, u);
+                f.vel = f.vel.map(|v| v / CURRENT_TRAVEL);
+                if f.timer < CURRENT_TRAVEL {
+                    continue;
+                }
+                // What is left of the stall goes on into the fade.
+                seconds = f.timer - CURRENT_TRAVEL;
+                (f.mode, f.timer) = (Mode::Fading, FADE);
+            }
             match f.mode {
                 Mode::Fading | Mode::Spawning => {
                     f.timer -= seconds;
@@ -913,6 +1038,17 @@ impl Swarm {
             let skipped = (self.debt - f64::from(MAX_DEBT)).max(0.0);
             self.debt -= skipped;
             self.breathe(skipped > 0.0);
+            // A stall past the start drops the current (missed, never replayed late).
+            if !self.front_on || (skipped > 0.0 && self.front_age >= CURRENT_START) {
+                self.current_due = false;
+            } else if self.current_due
+                && skipped == 0.0
+                && self.front_age >= CURRENT_START
+                && unit(self.value(FIREFLIES)) >= CURRENT_LEVEL
+            {
+                self.current_due = false;
+                self.enrol(count);
+            }
             let dt = f64::from(DT);
             // DT and forward are f32: 600 substeps carry ~3e-7 s of rounding.
             let n = ((self.debt + 1e-6) / dt).floor() as usize;
@@ -969,9 +1105,28 @@ impl Swarm {
                 0.0
             };
             let size = 0.5 + b;
+            // A current's member streaks along its speed (at most STREAK_MAX), the rest stay round.
+            let speed = length(f.vel);
+            let streak = if f.mode == Mode::Current && speed > 1e-4 {
+                (1.0 + speed).min(STREAK_MAX)
+            } else {
+                1.0
+            };
+            let n = if streak > 1.0 {
+                f.vel.map(|v| v / speed)
+            } else {
+                [0.0; 3]
+            };
             let m = &mut self.output[i * 16..i * 16 + 16];
             m.fill(0.0);
-            (m[0], m[5], m[10], m[15]) = (size, size, size, 1.0);
+            // size x (I + (streak - 1) n n^T): symmetric, so column- and row-major agree.
+            for row in 0..3 {
+                for col in 0..3 {
+                    let id = if row == col { 1.0 } else { 0.0 };
+                    m[col * 4 + row] = size * (id + (streak - 1.0) * n[row] * n[col]);
+                }
+            }
+            m[15] = 1.0;
             m[12..15].copy_from_slice(&f.pos);
             // Above 1 so bloom catches it; a warm yellow-green.
             self.output[colours + i * 3..colours + i * 3 + 3].copy_from_slice(&[
