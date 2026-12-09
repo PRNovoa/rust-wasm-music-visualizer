@@ -3,7 +3,7 @@
 //
 // createWeapons({ THREE, scene }) →
 //   { fireLaser(guns, target, flash), spawnTracers(count, guns, target), impact(point, flash),
-//     update(delta, reducedMotion), beams, spark, activeTracers, tracerPosition(i), dispose() }
+//     update(delta, reducedMotion) → trazadoras que llegaron este frame, beams, spark, activeTracers, tracerPosition(i), dispose() }
 
 /** Cupo de trazadoras vivas a la vez (Designed): a 10/s y ~0,2 s de vuelo sobran. */
 export const TRACER_POOL = 64;
@@ -106,8 +106,10 @@ export function createWeapons({ THREE, scene }) {
       sparkLife = SPARK_LIFE;
       sparkFlash = Boolean(flash);
     },
+    /** Devuelve cuántas trazadoras han llegado al blanco en este frame (A3: cada una roza a la criatura). */
     update(delta, reducedMotion) {
-      if (disposed) return;
+      if (disposed) return 0;
+      let arrived = 0;
       const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
       spark.visible = sparkLife > 0;
       if (spark.visible) {
@@ -132,13 +134,14 @@ export function createWeapons({ THREE, scene }) {
         if (!flight.alive) return;
         const length = flight.from.distanceTo(flight.to);
         flight.travelled += speed * dt;
-        if (flight.travelled >= length) { flight.alive = false; tracers.setMatrixAt(i, hidden); return; }
+        if (flight.travelled >= length) { flight.alive = false; tracers.setMatrixAt(i, hidden); arrived++; return; }
         direction.subVectors(flight.to, flight.from).normalize();
         position.copy(flight.from).addScaledVector(direction, flight.travelled);
         quaternion.setFromUnitVectors(unitZ, direction);
         tracers.setMatrixAt(i, matrix.compose(position, quaternion, tracerScale));
       });
       tracers.instanceMatrix.needsUpdate = true;
+      return arrived;
     },
     dispose() {
       if (disposed) return;

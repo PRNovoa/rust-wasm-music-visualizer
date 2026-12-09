@@ -560,7 +560,9 @@ function animate(now) {
     if (aim && fired.tracers && quality.settings.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
   }
   if (!frozen) {
-    weapons?.update(delta, $('motion').checked);
+    // Las trazadoras que llegan rozan a la criatura (A3, decisión 70): poco daño, sin retroceso.
+    const grazes = weapons?.update(delta, $('motion').checked) ?? 0;
+    if (grazes) combat?.graze(grazes);
     if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
     updateCounter(fired.onset, delta, shipAt);
   }

@@ -10,12 +10,13 @@
 //   - growth (0..1): la criatura crece con la vida perdida, hasta ×2 en la explosión; en la furia se queda ×2
 //     y al recuperar la vida encoge suave (decisión 58). Con MI envelope: crece rápido y encoge despacio.
 //
-// createCombat(kernel) → { hit(part), update({ delta, active }) → { health, fury, furies, hitFlash, exploded, recoil }, reset() }
+// createCombat(kernel) → { hit(part), graze(count), update({ delta, active }) → { health, fury, furies, hitFlash, exploded, recoil }, reset() }
 import { HIT_PARTS } from './firing.js';
 
 /** Valores Designed del combate. Con ~2 onsets/s, de llena a 0 tarda unos 8–9 s. */
 export const COMBAT = Object.freeze({
   damage: 0.06,
+  tracerDamage: 0.005, // A3 (pedido del usuario): cada trazadora que llega roza un poco, sin retroceso
   regenPlaying: 0.02, // por segundo, con la música sonando
   regenSilent: 0.12, // por segundo, en pausa, en silencio o fuera de la nave
   furySeconds: 4,
@@ -47,6 +48,11 @@ export function createCombat(kernel) {
       spring.vel += RECOIL.impulse;
       hitFlashTimer = HIT_FLASH_S;
       if (furyTimer <= 0) pendingDamage += COMBAT.damage;
+    },
+    /** A3: `count` trazadoras han llegado al cuerpo: daño pequeño, sin retroceso ni golpe de rojo. En furia, nada. */
+    graze(count) {
+      if (!Number.isFinite(count) || count <= 0 || furyTimer > 0) return;
+      pendingDamage += count * COMBAT.tracerDamage;
     },
     /** active: modo nave con la música sonando (la regeneración es más lenta). */
     update({ delta, active }) {

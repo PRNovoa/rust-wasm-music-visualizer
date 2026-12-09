@@ -127,6 +127,7 @@ grupos (lanzamiento, música en la derrota, reintentar, corazones, dificultad, r
 | 46 | Aturdimiento: mandos al 40 %, tambaleo ±0,12 rad, borde rojo; con movimiento reducido solo el borde | Aceptada | Tests de `slow` y del tambaleo acotado; captura |
 | 47 | Derrota con la música sonando, "Try again" sin mover la canción, tiempo + furias, corazones en HUD y cabina | Aceptadas (recomendadas) | e2e de la derrota (foco, Escape, música, reintentar) |
 | 48 | Rendimiento: Auto por p95 + selector | Aceptada | 8 tests de `quality.js`; e2e forzando Low; Auto bajando a Low en headless |
+| 49 | Trazadoras solo decorativas (diseño de A2) | **Cambio mío**: que hagan un poco de daño. La IA propuso 0,005 por trazadora sin retroceso y avisó del coste (menos repetible) | Tests de `graze` y de llegadas; furia medida con Thais (~28 s) |
 
 ## Errores de la IA en A3 que se corrigieron
 

@@ -153,3 +153,20 @@ test('growth usa segundos: igual a 30 y a 144 Hz; reset lo pone a 0', () => {
   combat.reset();
   assert.equal(combat.update({ delta: 0, active: true }).growth, 0);
 });
+
+test('A3: las trazadoras rozan (0,005 cada una): sin retroceso ni golpe de rojo, y nada durante la furia', () => {
+  assert.equal(COMBAT.tracerDamage, 0.005);
+  const combat = createCombat(kernel);
+  combat.graze(4);
+  const out = combat.update({ delta: 1e-6, active: true });
+  assert.ok(Math.abs(out.health - (1 - 4 * COMBAT.tracerDamage)) < 1e-4, `vida ${out.health}`);
+  assert.equal(out.hitFlash, 0);
+  assert.ok(Object.values(out.recoil).every((r) => r === 0));
+  for (let i = 0; i < 40 && !out.fury; i++) { combat.hit('body'); Object.assign(out, combat.update({ delta: 1 / 60, active: true })); }
+  const furious = combat.update({ delta: 1 / 60, active: true });
+  assert.ok(furious.fury > 0);
+  combat.graze(100);
+  assert.equal(combat.update({ delta: 1 / 60, active: true }).health, 0, 'en furia no hay daño (ya está a 0 y no se acumula)');
+  combat.graze(Number.NaN); // entradas hostiles no rompen
+  combat.graze(-5);
+});

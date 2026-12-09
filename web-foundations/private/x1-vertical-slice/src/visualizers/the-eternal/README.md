@@ -162,6 +162,7 @@ repetible tras pausa, seek o reinicio (que además reinician envolventes y fase)
 | Qué | Cómo (Designed) |
 | --- | --- |
 | Lanzamiento | En la furia, un planeta por **onset de graves**, hacia donde está la nave **en ese momento** (no persigue). Llega en 1,4 s (2,5 s con movimiento reducido) y crece ×3 para verlo venir |
+| Trazadoras | Cada bala pequeña que llega roza a la criatura: −0,005 de vida (el láser, −0,06), sin retroceso |
 | Defensa | Durante la furia la nave **no dispara**: solo te mueves para esquivar |
 | Impacto | −½ corazón (3 en total). El planeta se deshace y reaparece en su órbita. 1,5 s sin más daño: el segundo de dos seguidos no afecta |
 | Aturdimiento | 1,5 s: mandos al 40 %, la vista se tambalea (±0,12 rad, sin destello) y el borde de la pantalla se pone rojo. Con movimiento reducido, solo el borde |

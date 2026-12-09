@@ -96,3 +96,14 @@ test('destello de impacto en el punto golpeado: más grande con destello, peque�
   assert.equal(weapons.spark.visible, false);
   weapons.dispose();
 });
+
+test('A3: update devuelve cuántas trazadoras han llegado al blanco en ese frame (para el daño)', () => {
+  const { weapons } = make();
+  weapons.spawnTracers(3, guns, target);
+  let arrived = 0;
+  for (let i = 0; i < 120; i++) arrived += weapons.update(1 / 60, false);
+  assert.equal(arrived, 3);
+  assert.equal(weapons.update(1 / 60, false), 0, 'ninguna más');
+  weapons.dispose();
+  assert.equal(weapons.update(1 / 60, false), 0, 'tras dispose');
+});
