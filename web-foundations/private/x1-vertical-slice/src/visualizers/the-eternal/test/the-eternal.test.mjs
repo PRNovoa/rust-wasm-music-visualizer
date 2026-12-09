@@ -517,3 +517,18 @@ test('crece alrededor de su centro: con growth = 1 mide el doble y su centro no 
   assert.ok(big.getCenter(new THREE.Vector3()).distanceTo(small.getCenter(new THREE.Vector3())) < 1e-6, 'no se desplaza');
   visualizer.dispose();
 });
+
+test('A3 calidad: setQuality dibuja una fracción de las estrellas sin crear geometría nueva, y vuelve a todas', () => {
+  const { scene, visualizer } = make(); // 50 estrellas
+  const stars = starsOf(scene);
+  const geometry = stars.geometry;
+  visualizer.setQuality({ stars: 0.25 });
+  assert.equal(stars.count, 12);
+  assert.equal(stars.geometry, geometry);
+  visualizer.update(frame()); // el bucle del titileo usa el count reducido sin romper
+  visualizer.setQuality({ stars: 1 });
+  assert.equal(stars.count, 50);
+  visualizer.setQuality({ stars: Number.NaN });
+  assert.equal(stars.count, 50, 'NaN = todas');
+  visualizer.dispose();
+});

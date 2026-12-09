@@ -75,6 +75,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   root.add(stars);
   // Colores base y fase propia de cada estrella: el titileo se calcula sobre ellos, nunca se acumula.
   const starBase = Float32Array.from(stars.instanceColor.array);
+  const starTotal = stars.count; // A3: la calidad dibuja solo una parte (InstancedMesh.count), sin geometría nueva
   const starPhase = Float32Array.from({ length: stars.count }, (_, i) => (i * 2.399963) % (Math.PI * 2));
   let starsTwinkling = false;
   for (const light of buildLights(THREE)) root.add(light);
@@ -234,6 +235,10 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     },
     /** Planetas de la cabeza (A3): [{ mesh, bone, home, radius }]; vacío hasta que carga el modelo. */
     get planets() { return planets; },
+    /** Calidad (A3, decisión 64): fracción 0..1 de estrellas que se dibujan (NaN = todas). */
+    setQuality({ stars: share }) {
+      stars.count = Math.floor(starTotal * (Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 1));
+    },
     /** Diagnóstico (?test=1): mayor desvío entre cada planeta separado y donde lo pondría el skin. */
     planetDrift() { return planets.reduce((worst, p) => Math.max(worst, p.drift()), 0); },
     resize() {},

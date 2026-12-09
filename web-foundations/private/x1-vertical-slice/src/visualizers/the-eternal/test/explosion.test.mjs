@@ -85,3 +85,19 @@ test('recursos creados una sola vez y dispose doble seguro', () => {
   boom.trigger(center, false);
   boom.update(1 / 60, false);
 });
+
+test('A3 calidad: setQuality(0,5) lanza la mitad de las chispas (y se combina con movimiento reducido)', () => {
+  const { boom } = make();
+  boom.setQuality(0.5);
+  boom.trigger(center, false);
+  run(boom, 0.05);
+  assert.equal(boom.activeParticles, Math.floor(EXPLOSION.particles * 0.5));
+  boom.trigger(center, true);
+  run(boom, 0.05, true);
+  assert.equal(boom.activeParticles, Math.floor(EXPLOSION.particles * 0.25 * 0.5));
+  boom.setQuality(Number.NaN);
+  boom.trigger(center, false);
+  run(boom, 0.05);
+  assert.equal(boom.activeParticles, EXPLOSION.particles, 'NaN = todas');
+  boom.dispose();
+});

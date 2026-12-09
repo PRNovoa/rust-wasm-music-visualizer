@@ -64,7 +64,8 @@ export function createExplosion({ THREE, scene }) {
   let disposed = false;
   for (let i = 0; i < EXPLOSION.particles; i++) particles.setMatrixAt(i, hidden);
 
-  const count = () => (reduced ? Math.floor(EXPLOSION.particles * REDUCED_SHARE) : EXPLOSION.particles);
+  let qualityShare = 1; // A3 (decisión 64): fracción de chispas según el nivel de calidad
+  const count = () => Math.floor(EXPLOSION.particles * (reduced ? REDUCED_SHARE : 1) * qualityShare);
   const sparkPosition = (spark, t, out) => {
     const travel = (spark.speed * (reduced ? 0.5 : 1) * (1 - Math.exp(-DRAG * t))) / DRAG;
     return out.copy(center).addScaledVector(spark.dir, travel);
@@ -74,6 +75,8 @@ export function createExplosion({ THREE, scene }) {
     ring,
     core,
     get activeParticles() { return active; },
+    /** Calidad (A3): fracción 0..1 de chispas que se lanzan (1 = todas; NaN = todas). */
+    setQuality(share) { qualityShare = Number.isFinite(share) ? Math.min(1, Math.max(0, share)) : 1; },
     trigger(point, reducedMotion) {
       if (disposed) return;
       center.copy(point);

@@ -121,6 +121,11 @@
         <label for="hud-style">HUD style
           <select id="hud-style"><option value="fighter" selected>Fighter</option><option value="holo">Holographic</option><option value="none">None</option></select>
         </label>
+        <!-- Respaldo de rendimiento (A3, decisión 64): Auto baja de nivel si el p95 del frame pasa de 33 ms. -->
+        <label for="quality">Quality
+          <select id="quality"><option value="auto" selected>Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+        </label>
+        <p id="quality-note" class="note" role="status">High (auto)</p>
       </section>
 
       <section id="help" class="panel hud-box panel-wide" aria-labelledby="help-heading" hidden>

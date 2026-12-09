@@ -23,13 +23,16 @@ function beatFile() {
 const state = (page) => page.evaluate(() => window.eternalTest());
 
 /** Abre la página, recoge errores de consola y espera kernel, modelo y pista cargados. */
-async function open(page, { blockModel = false } = {}) {
+async function open(page, { blockModel = false, quality = 'high' } = {}) {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(e.message));
   if (blockModel) await page.route('**/*.glb', (route) => route.fulfill({ status: 404, body: 'not found' }));
   await page.goto('?test=1');
   await expect(page.locator('#play')).toBeEnabled();
+  // Chromium sin GPU va a pocos FPS: en Auto la calidad bajaría sola y cambiaría lo que miden los tests.
+  // Se fija High (decisión 64: forzable); el test de calidad prueba Auto y Low aparte.
+  if (quality) await page.evaluate((value) => { const select = document.getElementById('quality'); select.value = value; select.dispatchEvent(new Event('change')); }, quality);
   return errors;
 }
 async function loadBeats(page) {
@@ -300,5 +303,23 @@ test('derrota (A3): corazones accesibles; "Defeated" con foco en Try again, la m
   expect(after.combat.health).toBeGreaterThan(0.8);
   expect(after.playing).toBe(true);
   expect(after.time).toBeGreaterThan(during.time); // la canción sigue donde iba, no vuelve al principio
+  expect(errors).toEqual([]);
+});
+
+test('calidad (A3): Auto muestra su nivel; forzar Low baja el pixel ratio y las estrellas; High las devuelve', async ({ page }) => {
+  const errors = await open(page, { quality: null });
+  await expect(page.locator('#quality')).toHaveValue('auto');
+  await expect(page.locator('#quality-note')).toHaveText(/\((auto)\)/);
+  const all = (await state(page)).quality.stars;
+  await page.locator('#tab-settings').click();
+  await page.getByLabel('Quality').selectOption('low');
+  await expect(page.locator('#quality-note')).toHaveText('Low (forced)');
+  const low = (await state(page)).quality;
+  expect(low.level).toBe('low');
+  expect(low.pixelRatio).toBeLessThanOrEqual(0.75);
+  expect(low.stars).toBeLessThan(all);
+  await page.getByLabel('Quality').selectOption('high');
+  await expect(page.locator('#quality-note')).toHaveText('High (forced)');
+  expect((await state(page)).quality.stars).toBe(1400);
   expect(errors).toEqual([]);
 });

@@ -20,6 +20,7 @@ import { createWeapons } from './weapons.js';
 import { createCombat } from './combat.js';
 import { createExplosion } from './explosion.js';
 import { createCounterAttack, stunWobble } from './counterattack.js';
+import { createQuality } from './quality.js';
 import { dockPlanet, homeWorld, releasePlanet } from './planets.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
@@ -104,6 +105,18 @@ let combatState = { health: 1, fury: 0, furies: 0, recoil: {} };
 let counter = null;
 let counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, planets: [] };
 let planetHits = 0;
+/** Respaldo de rendimiento (A3, decisión 64): quality.js decide el nivel; applyQuality lo aplica. */
+const quality = createQuality();
+let appliedQuality = null;
+function applyQuality() {
+  const settings = quality.settings;
+  appliedQuality = quality.level;
+  visualizer?.setQuality({ stars: settings.stars });
+  explosion?.setQuality(settings.sparks);
+  const name = quality.level[0].toUpperCase() + quality.level.slice(1);
+  $('quality-note').textContent = quality.mode === 'auto' ? `${name} (auto)` : `${name} (forced)`;
+  resize(); // pixel ratio del nivel
+}
 /** Furias al empezar esta partida (para "Furies" en la derrota). */
 let furiesAtStart = 0;
 const homeScratch = new THREE.Vector3();
@@ -207,7 +220,7 @@ function resize() {
   if (!renderer || disposed) return;
   const { width, height } = canvas.getBoundingClientRect();
   if (!width || !height) return;
-  const pixelRatio = Math.min(devicePixelRatio, 1.5);
+  const pixelRatio = Math.min(devicePixelRatio, quality.settings.pixelRatio); // 1,5 como el host; menos en Medium y Low
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
@@ -332,6 +345,7 @@ function applyHudStyle() {
   ship?.setReticle({ visible: style !== 'none', color: RETICLE_COLORS[style] });
 }
 listen($('hud-style'), 'change', applyHudStyle);
+listen($('quality'), 'change', () => { quality.setMode($('quality').value); applyQuality(); });
 applyHudStyle();
 // Paneles del HUD: uno abierto a la vez. Se cierran con Esc, con clic fuera o con su pestaña,
 // y el foco vuelve a la pestaña que lo abrió. Info es el #help del host (atajo ?).
@@ -471,6 +485,9 @@ function animate(now) {
   lastDisplayDelta = delta;
   motionTime += delta;
   if (document.hidden || contextLost) return;
+  // Rendimiento: cada intervalo de frame alimenta el p95; si Auto baja de nivel, se aplica aquí.
+  quality.sample(delta);
+  if (visualizer && quality.level !== appliedQuality) applyQuality();
   const time = transport.audio.currentTime || 0;
   let shipAt = null; // posición de la nave en este frame (para el contraataque)
   const raw = transport.features();
@@ -540,7 +557,7 @@ function animate(now) {
       shots.lasers++; shots.flashes += Number(laser.flash); shots.lastPart = laser.part;
     }
     const aim = visualizer?.aimPoint(hitPoint);
-    if (aim && fired.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
+    if (aim && fired.tracers && quality.settings.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
   }
   if (!frozen) {
     weapons?.update(delta, $('motion').checked);
@@ -563,7 +580,7 @@ function animate(now) {
   frameCount++;
   if (now - fpsStart >= 1000) {
     fps = Math.round(frameCount * 1000 / (now - fpsStart));
-    $('fps-readout').textContent = `${fps} FPS · WebGL2`;
+    $('fps-readout').textContent = `${fps} FPS · p95 ${quality.p95 ? Math.round(quality.p95) : '—'} ms · WebGL2`;
     frameCount = 0; fpsStart = now;
   }
   if (now - lastReadout > 100) {
@@ -619,6 +636,7 @@ if (new URLSearchParams(location.search).has('test')) {
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
     reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots }, planets: visualizer?.planets.length ?? 0, planetRadii: visualizer?.planets.map((p) => +p.radius.toFixed(3)), planetDrift: visualizer?.planetDrift?.() ?? 0, combat: { health: combatState.health, fury: combatState.fury, furies: combatState.furies }, explosions,
+    quality: { mode: quality.mode, level: quality.level, p95: quality.p95, pixelRatio: renderer?.getPixelRatio(), stars: scene.getObjectByName('stars')?.count },
     counter: { hearts: counterState.hearts, stunned: counterState.stunned, defeated: counterState.defeated, hits: planetHits, flying: counterState.planets.filter((p) => p.state !== 'home').length },
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
