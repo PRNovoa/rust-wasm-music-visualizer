@@ -282,7 +282,7 @@ test('the field is the instrument: hand, winds, pigeons, growth and a slow day',
   await expect(page.locator('#ripe-status')).toContainText('Ripeness 2%');
   const sown = (await diagnostic(page)).ripeness;
   await page.waitForTimeout(500);
-  expect((await diagnostic(page)).ripeness).toBe(sown);
+  expect((await diagnostic(page)).ripeness).toBeCloseTo(sown, 5); // f32 from Rust: silence does not make it grow
   await (await reveal(page, 'reset')).click();
   await expect(page.locator('#season')).toHaveValue('july');
   await expect(page.locator('#preset')).toHaveValue('tarde');

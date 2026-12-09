@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVisualizer } from '../src/visualizers/campo-de-trigo.js';
+import { createVisualizer, TRAFFIC } from '../src/visualizers/campo-de-trigo.js';
 
 const quiet = { lean: 0, ripple: 0, glow: 0.25 };
 const loud = { lean: 0.6, ripple: 0.15, glow: 1.4 };
@@ -180,22 +180,41 @@ test('signs, towers and dovecotes have a card, and a click finds their invisible
   visualizer.dispose();
 });
 
-test('a strong beat sends one car down the road, not with reduced motion', () => {
+test('traffic flows in both lanes, a strong beat adds a car, and reduced motion clears the road', () => {
   const { visualizer, root } = build();
-  const car = root.getObjectByName('Coche');
-  const step = (beat, reducedMotion = false) => visualizer.update({ values: { ...quiet, beat }, time: 0, delta: 1 / 60, reducedMotion });
-  step(0.2);
-  assert.equal(car.visible, false, 'no car without a beat');
+  const cars = [];
+  root.traverse((o) => { if (o.name === 'Coche') cars.push(o); });
+  assert.equal(cars.length, TRAFFIC.pool, 'a small pool of vehicles');
+  const step = (beat, reducedMotion = false, delta = 1 / 60) => visualizer.update({ values: { ...quiet, beat }, time: 0, delta, reducedMotion });
+  const moving = () => cars.filter((c) => c.visible);
+  step(0); step(0); // the first frames only warm every vehicle up, invisibly
+  assert.equal(moving().length, 0, 'nothing on the road after the warm-up');
   step(1, true);
-  assert.equal(car.visible, false, 'reduced motion: no car');
+  assert.equal(moving().length, 0, 'reduced motion: an empty road');
   step(1);
-  assert.equal(car.visible, true, 'a strong beat brings a car');
-  assert.ok(car.position.x > -4.3, 'towards Villalpando it drives in the right-hand lane');
-  const z0 = car.position.z;
-  step(0);
-  assert.ok(car.position.z < z0, 'it drives towards the town');
-  for (let i = 0; i < 60 * 30 && car.visible; i++) step(1);
-  assert.equal(car.visible, false, 'it leaves the scene; only one at a time');
-  step(1);
-  assert.ok(car.visible && car.position.x < -4.3, 'the next one comes back in the other lane');
+  assert.equal(moving().length, 1, 'a strong beat brings a car');
+  // Even in silence a trickle of cars keeps coming, in both lanes, each on its own side.
+  const lanes = new Set();
+  for (let i = 0; i < 60 * 60; i++) {
+    step(0);
+    for (const c of moving()) {
+      const towardsTown = Math.abs(c.rotation.y) < 0.1;
+      assert.equal(c.position.x > -4.3, towardsTown, 'Spain drives on the right');
+      lanes.add(towardsTown);
+    }
+  }
+  assert.deepEqual([...lanes].sort(), [false, true], 'both directions');
+  assert.ok(visualizer.traffic >= 0 && visualizer.traffic <= TRAFFIC.pool);
+  // Broken deltas never throw a car off the road.
+  step(1, false, NaN); step(1, false, Infinity); step(1, false, -1);
+  for (const c of moving()) assert.ok(Number.isFinite(c.position.z));
+  step(0, true);
+  assert.equal(moving().length, 0, 'reduced motion clears the road');
+  // Nobody pops in or out: a vehicle is see-through at the ends of the road and solid in the middle.
+  for (let i = 0; i < 60 * 12 && !moving().length; i++) step(0);
+  const [arriving] = moving();
+  const paint = arriving.userData.materials[0];
+  assert.ok(paint.opacity < 0.2, 'it arrives faded');
+  for (let i = 0; i < 60 * 3; i++) step(0);
+  assert.ok(!arriving.visible || paint.opacity > 0.9, 'solid once it is on the road');
 });

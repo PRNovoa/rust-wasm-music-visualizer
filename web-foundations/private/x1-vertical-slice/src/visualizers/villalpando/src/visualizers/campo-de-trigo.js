@@ -1486,68 +1486,171 @@ function infoTargets(THREE, root) {
   return targets;
 }
 
-// A car comes along the road on a strong beat (the onset tracker's pulse), never more
-// than one at a time and at least CAR_GAP seconds apart, alternating direction.
-const CAR_GAP = 6;
-const CAR_SPEED = 16; // m/s, about 58 km/h: slowing down for the town
-function passingCar(THREE, root) {
-  const car = new THREE.Group();
-  car.name = 'Coche';
-  const paint = new THREE.MeshStandardMaterial({ color: '#b3262a', roughness: 0.35, metalness: 0.3 });
-  const glass = new THREE.MeshStandardMaterial({ color: '#25303a', roughness: 0.1, metalness: 0.5 });
-  const tyre = new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.9 });
-  const lamp = new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#fff1c2', emissiveIntensity: 1.2 });
-  const tail = new THREE.MeshStandardMaterial({ color: '#7a0d0d', emissive: '#ff2a1a', emissiveIntensity: 0.8 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.6, 4.2), paint);
-  body.position.y = 0.55;
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.55, 2.2), glass);
-  cabin.position.set(0, 1.1, 0.25);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.06, 1.9), paint);
-  roof.position.set(0, 1.4, 0.3);
-  car.add(body, cabin, roof);
-  const wheel = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 16);
-  wheel.rotateZ(Math.PI / 2);
-  const wheels = [];
-  for (const [x, z] of [[-0.8, -1.35], [0.8, -1.35], [-0.8, 1.35], [0.8, 1.35]]) {
-    const w = new THREE.Mesh(wheel, tyre);
-    w.position.set(x, 0.33, z);
-    wheels.push(w);
-    car.add(w);
+// Traffic on the road. A small pool of vehicles in both lanes: an ordinary trickle
+// even in silence (a car every few seconds, like a quiet national road), and a strong
+// beat sends one more. Each vehicle is a handful of merged meshes (paint, glass,
+// tyres, lights) so a full road stays cheap. Spain drives on the right: towards
+// Villalpando (-z) in the +x lane, back to Villamayor in the -x lane.
+export const TRAFFIC = { pool: 8, gap: [3.5, 9], beatGap: 1.6, spacing: 14, fade: 18 };
+const VEHICLES = [
+  { kind: 'car', paint: '#b3262a', speed: 17 },
+  { kind: 'car', paint: '#d9d6cf', speed: 19 },
+  { kind: 'car', paint: '#1f3d6b', speed: 18 },
+  { kind: 'car', paint: '#2b2b2b', speed: 21 },
+  { kind: 'van', paint: '#eceae4', speed: 15 },
+  { kind: 'car', paint: '#6f7a3a', speed: 16 },
+  { kind: 'tractor', paint: '#2f7d3a', speed: 7 },
+  { kind: 'reblan', paint: '#2a62b8', speed: 15 }, // the van of Reblán, the shop in Villalpando
+];
+// «REBLÁN» in red on a white panel, as on the shop's van, with the trade underneath.
+function reblanTexture(THREE) {
+  if (typeof document === 'undefined') return null; // unit tests run without a DOM
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024; canvas.height = 256;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#2a62b8'; g.fillRect(0, 0, 1024, 256);
+  g.fillStyle = '#ffffff'; g.fillRect(60, 30, 904, 150);
+  g.fillStyle = '#c8102e'; g.font = 'bold 120px Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('REBLÁN', 512, 108);
+  g.fillStyle = '#ffffff'; g.font = 'bold 44px Arial, sans-serif';
+  g.fillText('ELECTRODOMÉSTICOS · VILLALPANDO', 512, 220);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+function vehicleMesh(THREE, spec, shared) {
+  const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+  const group = new THREE.Group();
+  group.name = 'Coche';
+  let paint, glass, tyres, heads, tails;
+  if (spec.kind === 'tractor') {
+    paint = [box(1.5, 0.9, 2.6, 0, 1.0, 0.2), box(1.3, 0.08, 1.3, 0, 2.55, 0.9)];
+    glass = [box(1.25, 1.05, 1.2, 0, 1.95, 0.9)];
+    const big = new THREE.CylinderGeometry(0.75, 0.75, 0.45, 14).rotateZ(Math.PI / 2);
+    const small = new THREE.CylinderGeometry(0.42, 0.42, 0.3, 12).rotateZ(Math.PI / 2);
+    tyres = [big.clone().translate(-0.95, 0.75, 1.0), big.clone().translate(0.95, 0.75, 1.0), small.clone().translate(-0.8, 0.42, -1.0), small.clone().translate(0.8, 0.42, -1.0)];
+    heads = [box(0.25, 0.14, 0.04, -0.45, 1.25, -1.11), box(0.25, 0.14, 0.04, 0.45, 1.25, -1.11)];
+    tails = [box(0.18, 0.1, 0.04, -0.6, 1.1, 1.51), box(0.18, 0.1, 0.04, 0.6, 1.1, 1.51)];
+  } else {
+    const van = spec.kind === 'van' || spec.kind === 'reblan';
+    const length = van ? 4.9 : 4.2;
+    // A van: a tall cargo box at the back and a lower cab with a windscreen at the front (-z).
+    paint = van
+      ? [box(1.95, 1.75, 3.3, 0, 1.3, 0.75), box(1.9, 0.75, 1.55, 0, 0.72, -1.65), box(1.86, 0.5, 1.0, 0, 1.33, -1.35)]
+      : [box(1.75, 0.6, length, 0, 0.55, 0), box(1.5, 0.06, 1.9, 0, 1.4, 0.3)];
+    glass = van
+      ? [box(1.7, 0.48, 0.05, 0, 1.36, -1.86), box(1.88, 0.4, 0.8, 0, 1.38, -1.35)]
+      : [box(1.55, 0.55, 2.2, 0, 1.1, 0.25)];
+    const wheel = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 14).rotateZ(Math.PI / 2);
+    const axle = length / 2 - 0.75;
+    tyres = [[-0.82, -axle], [0.82, -axle], [-0.82, axle], [0.82, axle]].map(([x, z]) => wheel.clone().translate(x, 0.33, z));
+    heads = [-0.6, 0.6].map((x) => box(0.35, 0.14, 0.04, x, 0.65, -length / 2 - 0.01));
+    tails = [-0.6, 0.6].map((x) => box(0.35, 0.14, 0.04, x, 0.65, length / 2 + 0.01));
   }
-  // Front (-z, the car's nose) and rear lights.
-  for (const x of [-0.6, 0.6]) {
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.04), lamp);
-    head.position.set(x, 0.65, -2.11);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.04), tail);
-    back.position.set(x, 0.65, 2.11);
-    car.add(head, back);
+  const paintMaterial = new THREE.MeshStandardMaterial({ color: spec.paint, roughness: 0.4, metalness: spec.kind === 'tractor' ? 0.05 : 0.3 });
+  // Each vehicle has its own copies of the materials so it can fade in and out alone.
+  const own = { glass: shared.glass.clone(), tyre: shared.tyre.clone(), lamp: shared.lamp.clone(), tail: shared.tail.clone() };
+  const sets = [[paint, paintMaterial], [glass, own.glass], [tyres, own.tyre], [heads, own.lamp], [tails, own.tail]];
+  if (spec.kind === 'reblan') {
+    // The shop's lettering on both sides of the van, drawn on a canvas.
+    const side = (x, flip) => new THREE.PlaneGeometry(3.1, 0.78).rotateY(flip ? -Math.PI / 2 : Math.PI / 2).translate(x, 1.45, 0.8);
+    const decal = new THREE.MeshStandardMaterial({ map: reblanTexture(THREE), color: '#ffffff', roughness: 0.5 });
+    sets.push([[side(0.96, false), side(-0.96, true)], decal]);
+    own.decal = decal;
   }
-  car.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  car.visible = false;
-  root.add(car);
-  let since = CAR_GAP;
-  let towardsTown = true;
-  let z = 0;
+  group.userData.materials = [paintMaterial, ...Object.values(own)];
+  for (const [parts, material] of sets) {
+    const mesh = new THREE.Mesh(mergeGeometries(parts), material);
+    mesh.castShadow = material !== own.lamp && material !== own.tail && material !== own.decal;
+    group.add(mesh);
+    for (const g of parts) g.dispose();
+  }
+  group.userData.paint = paintMaterial;
+  return group;
+}
+function passingTraffic(THREE, root, seed = 7) {
+  let state = seed >>> 0;
+  const random = () => ((state = (state * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const shared = {
+    glass: new THREE.MeshStandardMaterial({ color: '#25303a', roughness: 0.1, metalness: 0.5 }),
+    tyre: new THREE.MeshStandardMaterial({ color: '#1b1b1b', roughness: 0.9 }),
+    lamp: new THREE.MeshStandardMaterial({ color: '#fff6d8', emissive: '#fff1c2', emissiveIntensity: 1.2 }),
+    tail: new THREE.MeshStandardMaterial({ color: '#7a0d0d', emissive: '#ff2a1a', emissiveIntensity: 0.8 }),
+  };
+  const vehicles = VEHICLES.slice(0, TRAFFIC.pool).map((spec) => {
+    const mesh = vehicleMesh(THREE, spec, shared);
+    mesh.visible = false;
+    root.add(mesh);
+    return { spec, mesh, towardsTown: true, z: 0 };
+  });
+  // From Villamayor de Campos all the way into Villalpando, and back. Vehicles fade in
+  // and out over the first and last metres, so nothing pops in or vanishes on the road.
+  const enter = (towardsTown) => (towardsTown ? ROAD_START : TOWN_Z + 4);
+  const leave = (towardsTown) => (towardsTown ? TOWN_Z + 4 : ROAD_START);
+  function fade(v) {
+    const along = Math.min(Math.abs(v.z - enter(v.towardsTown)), Math.abs(v.z - leave(v.towardsTown)));
+    const alpha = Math.min(1, Math.max(0, along / TRAFFIC.fade));
+    const solid = alpha >= 1;
+    for (const m of v.mesh.userData.materials) {
+      if (m.transparent !== !solid) { m.transparent = !solid; m.needsUpdate = true; }
+      m.opacity = alpha;
+      m.depthWrite = solid;
+    }
+  }
+  // Nobody enters a lane on top of the last vehicle that entered it.
+  const laneFree = (towardsTown) => vehicles.every((v) => !v.mesh.visible || v.towardsTown !== towardsTown || Math.abs(v.z - enter(towardsTown)) > TRAFFIC.spacing);
+  let nextTrickle = 1.5, sinceBeat = TRAFFIC.beatGap;
+  // The first frames draw every vehicle once, invisible, so the GPU has them all from
+  // the start: later arrivals never add geometry in the middle of a song.
+  let warm = 2;
+  function launch() {
+    const idle = vehicles.filter((v) => !v.mesh.visible);
+    if (!idle.length) return false;
+    const towardsTown = random() < 0.5;
+    if (!laneFree(towardsTown)) return false;
+    const v = idle[Math.floor(random() * idle.length)];
+    v.towardsTown = towardsTown;
+    v.z = enter(towardsTown);
+    v.mesh.position.set(ROAD_X + (towardsTown ? LANE / 2 : -LANE / 2), GROUND, v.z);
+    v.mesh.rotation.y = towardsTown ? 0 : Math.PI;
+    v.mesh.visible = true;
+    fade(v);
+    return true;
+  }
   return {
-    car,
-    update(beat, delta, still) {
-      since += delta;
-      if (still) { car.visible = false; return; }
-      if (!car.visible && beat > 0.85 && since >= CAR_GAP) {
-        // Spain drives on the right: towards Villalpando (-z) in the +x lane, back in the -x lane.
-        car.visible = true;
-        since = 0;
-        z = towardsTown ? ROAD_START - 20 : TOWN_Z + 25;
-        car.position.x = ROAD_X + (towardsTown ? LANE / 2 : -LANE / 2);
-        car.rotation.y = towardsTown ? 0 : Math.PI;
+    vehicles,
+    get moving() { return vehicles.filter((v) => v.mesh.visible).length; },
+    update(beat, delta, still, light = 1) {
+      const dt = Math.min(Math.max(Number.isFinite(delta) ? delta : 0, 0), 0.1);
+      if (warm > 0) {
+        warm -= 1;
+        for (const v of vehicles) {
+          v.mesh.visible = warm > 0;
+          v.mesh.position.set(ROAD_X, GROUND, 0);
+          for (const m of v.mesh.userData.materials) { m.transparent = true; m.opacity = 0; m.depthWrite = false; m.needsUpdate = true; }
+        }
+        return;
       }
-      if (!car.visible) return;
-      z += (towardsTown ? -1 : 1) * CAR_SPEED * delta;
-      car.position.set(car.position.x, GROUND, z);
-      for (const w of wheels) w.rotation.x -= CAR_SPEED * delta / 0.33;
-      if (towardsTown ? z < TOWN_Z + 25 : z > ROAD_START - 20) {
-        car.visible = false;
-        towardsTown = !towardsTown;
+      if (still) { for (const v of vehicles) v.mesh.visible = false; return; }
+      nextTrickle -= dt; sinceBeat += dt;
+      if (nextTrickle <= 0) { launch(); nextTrickle = TRAFFIC.gap[0] + random() * (TRAFFIC.gap[1] - TRAFFIC.gap[0]); }
+      if (beat > 0.85 && sinceBeat >= TRAFFIC.beatGap && launch()) sinceBeat = 0;
+      // Headlights matter more at dusk and at night.
+      const night = 1 - (Number.isFinite(light) ? light : 1);
+      for (const v of vehicles) {
+        if (!v.mesh.visible) continue;
+        const [, , , lamp, tail] = v.mesh.userData.materials;
+        lamp.emissiveIntensity = 1.2 + night * 2.5;
+        tail.emissiveIntensity = 0.8 + night * 1.6;
+        // Keep a safe distance from the vehicle ahead in the same lane (the tractor holds people up).
+        const ahead = vehicles.filter((o) => o !== v && o.mesh.visible && o.towardsTown === v.towardsTown && (v.towardsTown ? o.z < v.z : o.z > v.z));
+        const gap = ahead.reduce((m, o) => Math.min(m, Math.abs(o.z - v.z)), Infinity);
+        const speed = gap < 9 ? Math.min(v.spec.speed, ahead.find((o) => Math.abs(o.z - v.z) === gap).spec.speed) : v.spec.speed;
+        v.z += (v.towardsTown ? -1 : 1) * speed * dt;
+        v.mesh.position.z = v.z;
+        fade(v);
+        if (v.towardsTown ? v.z < leave(true) : v.z > leave(false)) v.mesh.visible = false;
       }
     },
   };
@@ -1576,7 +1679,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   pickables.push(...exit.pickables);
   verge(THREE, root, (options.seed ?? 1979) + 7);
   const infoBoxes = infoTargets(THREE, root);
-  const traffic = passingCar(THREE, root);
+  const traffic = passingTraffic(THREE, root, (options.seed ?? 1979) + 11);
   let rattle = 0;
   // Villalpando ahead, Villamayor de Campos behind at the other end of the road, and
   // another village across the road, so far away it is almost lost in the haze.
@@ -1600,7 +1703,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   // colour of the horizon. The towns and the sky already carry their own haze.
   const hostFog = scene.fog;
   scene.fog = new THREE.Fog(HORIZON, 38, 135);
-  const hazed = new Set(['Coche', 'Cielo', 'Nubes', 'Pueblo de Villalpando', 'Villamayor de Campos', 'Pueblo lejano', 'Cartel de Villalpando', 'Cartel de salida de Villalpando']);
+  const hazed = new Set(['Cielo', 'Nubes', 'Pueblo de Villalpando', 'Villamayor de Campos', 'Pueblo lejano', 'Cartel de Villalpando', 'Cartel de salida de Villalpando']);
   root.children.forEach((child) => {
     if (hazed.has(child.name) || child.isPoints) return;
     child.traverse((object) => {
@@ -1623,6 +1726,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     ground: GROUND,
     sky: sky.state,
     pigeons,
+    /** How many vehicles are on the road right now. */
+    get traffic() { return traffic.moving; },
     /** Where the pointer brushes the field (metres) and how hard (0..1, from Rust hand_pressure). */
     touch({ x, z, pressure }) {
       if (disposed || !Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -1695,8 +1800,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       plate.rotation.x = rattle * (0.65 * Math.sin(time * 13.1) + 0.35 * Math.sin(time * 7.3 + 1.2));
       plate.rotation.z = rattle * 0.25 * Math.sin(time * 9.7 + 0.4);
       sun.intensity = light.sunBase * (0.85 + values.glow * 0.2);
-      // Computed: a strong beat sends a car along the road (none with reduced motion).
-      traffic.update(values.beat ?? 0, delta ?? 1 / 60, still);
+      // A trickle of traffic all the time, and a strong beat sends one more car (none with reduced motion).
+      traffic.update(values.beat ?? 0, delta ?? 1 / 60, still, light.daylight);
       root.userData.features = { bass: features.bass, rms: features.rms, high: features.high };
     },
     resize({ width, height, pixelRatio }) {
