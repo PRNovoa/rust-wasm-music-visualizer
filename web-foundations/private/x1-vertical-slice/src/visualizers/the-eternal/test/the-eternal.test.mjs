@@ -351,3 +351,25 @@ test('aleteo: la fase la marca presets.js (no el reloj), así que media vuelta d
   assert.ok(Math.abs(a.angleTo(rest) - b.angleTo(rest)) < 1e-6 && a.angleTo(b) > 0.1);
   visualizer.dispose();
 });
+
+// ---------- Punto de mira: el torso real (la nave apunta ahí en modo nave) ----------
+
+test('aimPoint: antes de cargar no hay; después es el punto medio entre el cuerpo y la cabeza, en el mundo', async () => {
+  const loader = deferredLoader();
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features: silence(), options: { loadModel: loader.load, starCount: 1, tentacleWave } });
+  assert.equal(visualizer.aimPoint(new THREE.Vector3()), null);
+  const gltf = riggedGltf();
+  gltf.scene.getObjectByName('Tentacle049_0522').position.set(0, 0, 1);
+  gltf.scene.getObjectByName('Head_1_0523').position.set(0, 2, 0);
+  loader.resolve(gltf);
+  await tick();
+  visualizer.update(frame());
+  scene.updateMatrixWorld(true);
+  const body = scene.getObjectByName('Tentacle049_0522').getWorldPosition(new THREE.Vector3());
+  const head = scene.getObjectByName('Head_1_0523').getWorldPosition(new THREE.Vector3());
+  const aim = visualizer.aimPoint(new THREE.Vector3());
+  assert.ok(aim.distanceTo(body.clone().add(head).multiplyScalar(0.5)) < 1e-9, `aim ${aim.toArray()}`);
+  assert.ok(Math.abs(aim.z) > 0.01, 'no es el centro de la caja: la criatura está curvada');
+  visualizer.dispose();
+});

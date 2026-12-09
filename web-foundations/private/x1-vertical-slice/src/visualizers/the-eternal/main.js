@@ -83,6 +83,7 @@ const FLIGHT_KEYS = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'up',
 const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
 const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) flightKeys[key] = false; };
 let flight, head;
+const aimPoint = new THREE.Vector3();
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
  * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
 function setShipMode(on) {
@@ -408,7 +409,9 @@ function animate(now) {
   // Modo nave: el vuelo coloca la nave apuntando a la criatura, el ratón gira la cabeza (la cámara) y la
   // palanca sigue la velocidad (decisiones 40, 45 y 46).
   if (ship?.active && flight && head) {
-    const pose = flight.update({ keys: flightKeys, delta });
+    // Apunta al torso real (aimPoint), no al centro de la caja: desde la espalda caería fuera del cuerpo.
+    const aim = visualizer?.aimPoint(aimPoint)?.toArray();
+    const pose = flight.update({ keys: flightKeys, delta, aim });
     const { azimuth, distance } = flight.motion;
     ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance } });
   }

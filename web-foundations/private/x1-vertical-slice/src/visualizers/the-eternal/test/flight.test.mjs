@@ -160,3 +160,32 @@ test('motion: velocidad normalizada (−1..1) para mover la palanca; 0 parado', 
   hold(flight, {}, 3);
   assert.ok(Math.abs(flight.motion.azimuth) < 1e-3 && Math.abs(flight.motion.distance) < 1e-3);
 });
+
+// ---------- Apuntar al torso real (no al centro de la caja) ----------
+
+test('la nave apunta al punto de mira que le pasan; sin él, al centro', () => {
+  const flight = start();
+  assert.deepEqual(hold(flight, {}, 0.1).target, [0, FLIGHT_LIMITS.centerY, 0]);
+  const aimed = createFlight(kernel);
+  aimed.setPose({ azimuth: Math.PI, distance: 8, height: 2 });
+  const pose = aimed.update({ keys: none, delta: 1 / 60, aim: [0.3, 1.2, -0.6] });
+  assert.deepEqual(pose.target, [0.3, 1.2, -0.6], 'el primer punto se toma tal cual');
+});
+
+test('si el punto de mira salta, la nave lo sigue suave (sin temblar) y llega en menos de 1 s', () => {
+  const flight = start();
+  flight.update({ keys: none, delta: 1 / 60, aim: [0, 1, 0] });
+  const first = flight.update({ keys: none, delta: 1 / 60, aim: [0.5, 1, 0] }).target;
+  assert.ok(first[0] > 0 && first[0] < 0.1, `primer frame: ${first[0]}`);
+  const later = hold(flight, {}, 0.01) && (() => { let t; for (let i = 0; i < 60; i++) t = flight.update({ keys: none, delta: 1 / 60, aim: [0.5, 1, 0] }).target; return t; })();
+  assert.ok(Math.abs(later[0] - 0.5) < 0.01, `tras 1 s: ${later[0]}`);
+});
+
+test('el punto de mira usa segundos: igual a 30 y a 144 Hz; uno no finito se ignora', () => {
+  const at = (hz) => { const f = start(); f.update({ keys: none, delta: 1 / hz, aim: [0, 0, 0] }); let t; for (let i = 0; i < hz / 2; i++) t = f.update({ keys: none, delta: 1 / hz, aim: [1, 1, 1] }).target; return t; };
+  const a = at(30), b = at(144);
+  for (let k = 0; k < 3; k++) assert.ok(Math.abs(a[k] - b[k]) < 1e-3);
+  const flight = start();
+  flight.update({ keys: none, delta: 1 / 60, aim: [0.2, 0.4, 0] });
+  assert.deepEqual(flight.update({ keys: none, delta: 1 / 60, aim: [Number.NaN, 0, 0] }).target, [0.2, 0.4, 0]);
+});

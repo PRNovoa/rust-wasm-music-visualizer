@@ -12,6 +12,8 @@ const SPEED = { azimuth: 0.9, distance: 4, height: 3 };
 /** Muelle de la inercia: 1,2 Hz y crítico (no rebota, así que nunca va marcha atrás al soltar). */
 const INERTIA_HZ = 1.2;
 const INERTIA_DAMPING = 1;
+/** Seguimiento del punto de mira (el torso, que se mueve con la animación): muelle crítico de 2 Hz (Designed). */
+const AIM_HZ = 2;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
@@ -28,6 +30,9 @@ export function createFlight(kernel) {
     height: [FLIGHT_LIMITS.minHeight, FLIGHT_LIMITS.maxHeight],
   };
 
+  // Punto al que apunta la nave: el torso real si lo hay (suavizado), si no el centro de la órbita.
+  const aim = { value: [0, FLIGHT_LIMITS.centerY, 0], vel: [0, 0, 0], tracking: false };
+
   function set(name, value) {
     const axis = axes[name];
     axis.value = clamp(Number.isFinite(value) ? value : axis.value, ...limits[name]);
@@ -39,8 +44,20 @@ export function createFlight(kernel) {
     const { azimuth, distance, height } = axes;
     return {
       position: [Math.sin(azimuth.value) * distance.value, FLIGHT_LIMITS.centerY + height.value, Math.cos(azimuth.value) * distance.value],
-      target: [0, FLIGHT_LIMITS.centerY, 0],
+      target: aim.tracking ? [...aim.value] : [0, FLIGHT_LIMITS.centerY, 0],
     };
+  }
+
+  /** El primer punto se toma tal cual; los siguientes se siguen con el muelle (sin temblar). */
+  function follow(point, dt) {
+    if (!point) { aim.tracking = false; return; }
+    if (!point.every(Number.isFinite)) return;
+    if (!aim.tracking) { aim.value = [...point]; aim.vel = [0, 0, 0]; aim.tracking = true; return; }
+    for (let k = 0; k < 3; k++) {
+      const value = kernel.spring_pos(aim.value[k], aim.vel[k], point[k], dt, AIM_HZ, 1);
+      aim.vel[k] = kernel.spring_vel(aim.value[k], aim.vel[k], point[k], dt, AIM_HZ, 1);
+      aim.value[k] = value;
+    }
   }
 
   return {
@@ -50,14 +67,18 @@ export function createFlight(kernel) {
       return Object.fromEntries(Object.entries(axes).map(([name, axis]) => [name, clamp(axis.vel / SPEED[name], -1, 1)]));
     },
     /** Coloca la nave sin inercia. */
-    setPose({ azimuth, distance, height }) { set('azimuth', azimuth); set('distance', distance); set('height', height); },
+    setPose({ azimuth, distance, height }) { set('azimuth', azimuth); set('distance', distance); set('height', height); aim.tracking = false; },
     /** Al entrar en la nave: parte de donde está la cámara, recortado a los límites. */
     fromPosition([x, y, z]) {
       this.setPose({ azimuth: Math.atan2(x, z), distance: Math.hypot(x, z), height: y - FLIGHT_LIMITS.centerY });
     },
-    /** keys: { forward, back, left, right, up, down } booleanos; delta en segundos (recortado a 0,1). */
-    update({ keys, delta }) {
+    /**
+     * keys: { forward, back, left, right, up, down } booleanos; delta en segundos (recortado a 0,1);
+     * aim: [x, y, z] punto de mira (el torso, de the-eternal.js) o nada para apuntar al centro.
+     */
+    update({ keys, delta, aim: point }) {
       const dt = Number.isFinite(delta) ? clamp(delta, 0, 0.1) : 0;
+      follow(point, dt);
       if (dt === 0) return pose();
       const wanted = {
         azimuth: SPEED.azimuth * (Number(Boolean(keys.right)) - Number(Boolean(keys.left))),

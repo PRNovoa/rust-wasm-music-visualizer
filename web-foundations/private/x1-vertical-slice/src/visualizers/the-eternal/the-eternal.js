@@ -66,6 +66,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   let rig = null;
   let creature = null;
   const tentacleWave = options.tentacleWave ?? (() => 0);
+  const aimHead = new THREE.Vector3();
 
   onStatus('loading', 'Waking The Eternal…');
   loadModel().then((gltf) => {
@@ -143,6 +144,19 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       const glow = Number.isFinite(values.glow) ? values.glow : GLOW_REST;
       for (const material of glowMaterials) material.emissiveIntensity = glow * (1 + PULSE_GLOW * pulse);
     },
+    /**
+     * Punto de mira de la nave (A2): el torso real, a medio camino entre el hueso del cuerpo y el de la cabeza,
+     * en coordenadas del mundo y con la pose de este frame. La criatura está curvada: el centro de su caja cae
+     * fuera del cuerpo visto desde la espalda. null si el modelo no ha cargado.
+     */
+    aimPoint(out) {
+      if (!rig?.body || !rig.head) return null;
+      rig.body.updateWorldMatrix(true, false);
+      rig.head.updateWorldMatrix(true, false);
+      out.setFromMatrixPosition(rig.body.matrixWorld);
+      aimHead.setFromMatrixPosition(rig.head.matrixWorld);
+      return out.add(aimHead).multiplyScalar(0.5);
+    },
     resize() {},
     dispose() {
       if (disposed) return;
@@ -166,6 +180,7 @@ function buildRig(THREE, model) {
   const find = (re) => bones.find((b) => re.test(b.name)) ?? null;
   const isLink = (b) => b.isBone && /^(Tentacle|Bone)/.test(b.name) && !/_end/.test(b.name);
   const body = find(/^Tentacle\.?049_/);
+  const head = find(/^Head_1_/);
   const sun = find(/^Sun_/);
   const chains = [];
   for (const start of (body?.children ?? []).filter(isLink)) {
@@ -191,7 +206,7 @@ function buildRig(THREE, model) {
   const inParent = new THREE.Quaternion();
   const inverse = new THREE.Quaternion(); // reutilizado: sin asignaciones de memoria por frame
   return {
-    sun, chains, arms,
+    body, head, sun, chains, arms,
     /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
     restore() {
       for (const [bone, pose] of rest) { bone.quaternion.copy(pose.quaternion); bone.scale.copy(pose.scale); }
