@@ -31,23 +31,24 @@ const STAR_BRIGHT_REST = 0.55;
 const STAR_BRIGHT_GAIN = 0.85;
 const STAR_TWINKLE_DEPTH = 0.45;
 const STAR_TWINKLE_SPEED = 7; // rad/s de motionTime
-/** Canales de los presets → huesos (paso 6), todo Designed:
- *  breathe: escala hasta +6 % e inclinación de la cabeza 0,12 rad;
- *  wave: ola de tentacle_wave en las 10 cadenas, fase a 3 rad/s y desfase 0,7 rad por cadena;
- *  pulse: Sun hasta ×1,5, escala +3 % y brillo de ojos ×2;
- *  sway: balanceo del cuerpo ±0,22 rad a 1,2 rad/s y anillos a contracorriente ±0,5 rad;
- *  turn: giro de la cabeza ±0,35 rad a 0,7 rad/s. */
-const BREATHE_SCALE = 0.06;
-const BREATHE_TILT = 0.12;
-const WAVE_SPEED = 3;
+/** Canales de los presets → huesos (paso 6; exagerado en la decisión 30), todo Designed:
+ *  breathe: escala hasta +12 % e inclinación de la cabeza 0,25 rad;
+ *  wave: ola de tentacle_wave (±0,6 rad por hueso, el tope de Rust) en las 10 cadenas, fase a 4 rad/s
+ *        y desfase 0,7 rad por cadena;
+ *  pulse: Sun hasta ×2, escala +6 % y brillo de ojos ×2,5;
+ *  sway: balanceo del cuerpo ±0,4 rad a 1,2 rad/s y anillos a contracorriente ±0,9 rad;
+ *  turn: giro de la cabeza ±0,6 rad a 0,7 rad/s. */
+const BREATHE_SCALE = 0.12;
+const BREATHE_TILT = 0.25;
+const WAVE_SPEED = 4;
 const WAVE_CHAIN_PHASE = 0.7;
-const PULSE_SUN = 0.5;
-const PULSE_SCALE = 0.03;
-const PULSE_GLOW = 1;
-const SWAY_ANGLE = 0.22;
+const PULSE_SUN = 1;
+const PULSE_SCALE = 0.06;
+const PULSE_GLOW = 1.5;
+const SWAY_ANGLE = 0.4;
 const SWAY_SPEED = 1.2;
-const RING_COUNTER = 0.5;
-const TURN_ANGLE = 0.35;
+const RING_COUNTER = 0.9;
+const TURN_ANGLE = 0.6;
 const TURN_SPEED = 0.7;
 
 export function createVisualizer({ scene, THREE, options = {} }) {
@@ -93,11 +94,13 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   });
 
   /** Pulso, brillo y titileo del campo de estrellas. Solo lee valores ya acotados por Rust (0..1). */
+  // values.universeStill (botón "Universe", decisión 29): estrellas fijas, sin pulso, brillo ni titileo.
   function updateUniverse(values, motionTime, reducedMotion) {
     const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
-    stars.scale.setScalar(reducedMotion ? 1 : 1 - STAR_PULSE_DEPTH * unit(values.onsetPulse));
-    stars.material.color.setScalar(STAR_BRIGHT_REST + STAR_BRIGHT_GAIN * unit(values.starGlow));
-    const twinkle = reducedMotion || !Number.isFinite(motionTime) ? 0 : unit(values.twinkle);
+    const still = Boolean(values.universeStill);
+    stars.scale.setScalar(reducedMotion || still ? 1 : 1 - STAR_PULSE_DEPTH * unit(values.onsetPulse));
+    stars.material.color.setScalar(STAR_BRIGHT_REST + (still ? 0 : STAR_BRIGHT_GAIN * unit(values.starGlow)));
+    const twinkle = reducedMotion || still || !Number.isFinite(motionTime) ? 0 : unit(values.twinkle);
     if (twinkle === 0 && !starsTwinkling) return; // nada que escribir: ahorra 1400 colores por frame
     const colors = stars.instanceColor.array;
     for (let i = 0; i < stars.count; i++) {
@@ -142,7 +145,8 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       rig?.restore();
       mixer?.setTime(clipTime);
       const pulse = rig ? applyChannels(values.channels ?? {}, motionTime) : 0;
-      if (!reducedMotion && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
+      // El giro se congela donde esté (sin saltos) con movimiento reducido o con el universo quieto.
+      if (!reducedMotion && !values.universeStill && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
       updateUniverse(values, motionTime, reducedMotion);
       const glow = Number.isFinite(values.glow) ? values.glow : GLOW_REST;
       for (const material of glowMaterials) material.emissiveIntensity = glow * (1 + PULSE_GLOW * pulse);

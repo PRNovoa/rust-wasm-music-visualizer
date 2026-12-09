@@ -98,6 +98,8 @@ meter::-moz-meter-bar { background: var(--hud); }
 .hud button.primary.hud-play { min-width: 120px; min-height: 48px; background: var(--hud); color: #021018; border-color: var(--hud); font-weight: 700; box-shadow: var(--hud-glow); }
 body.hud-fighter .hud button.primary.hud-play { background: transparent; color: var(--hud); border-width: 2px; }
 .hud button:disabled { opacity: 0.5; }
+/* Universe apagado: el botón se ve tachado y atenuado (además de aria-pressed=false para lectores). */
+.hud-tab[aria-pressed=false] { opacity: 0.6; text-decoration: line-through; }
 kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-size: 0.75em; }
 :focus-visible { outline: 2px solid var(--hud); outline-offset: 3px; }
 
@@ -128,16 +130,18 @@ kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-
 /* Móvil: medidores en fila arriba, telemetría reducida. */
 @media (max-width: 720px) {
   .masthead p, .hud-telemetry .clock-readout { display: none; }
-  .hud-telemetry { top: auto; bottom: 128px; right: var(--edge); width: auto; padding: 6px 10px; }
+  .hud-telemetry { top: auto; bottom: 148px; right: var(--edge); width: auto; padding: 6px 10px; }
   .hud-gauges { top: calc(var(--edge) + 62px); left: var(--edge); right: var(--edge); translate: none; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; }
   .gauge { grid-template-columns: 1fr; justify-items: center; }
   .gauge::before { grid-row: 1; width: 48px; height: 48px; mask: radial-gradient(circle, transparent 17px, #000 18px); -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px); }
   .gauge output { width: 100%; top: 24px; }
   .gauge meter { display: none; }
-  .hud-tabs { bottom: 70px; width: calc(100vw - 2 * var(--edge)); justify-content: space-between; gap: 6px; }
-  .hud-tab { padding: 6px 8px; font-size: 0.72rem; }
-  .hud button.primary.hud-play { min-width: 84px; }
-  .panel { bottom: 128px; max-height: calc(100dvh - 330px); }
+  .hud-tabs { bottom: 90px; width: calc(100vw - 2 * var(--edge)); justify-content: space-between; gap: 4px; }
+  .hud-tab { flex: 1 1 auto; min-width: 0; padding: 6px 3px; font-size: 0.6rem; letter-spacing: 0; }
+  .hud-tab kbd { display: none; } /* sin teclado en móvil: las pistas de atajo solo ocupan sitio */
+  .hud button.primary.hud-play { flex: 0 0 auto; min-width: 56px; padding: 6px 8px; }
+  .seekbar .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una línea: no pisa los botones */
+  .panel { bottom: 148px; max-height: calc(100dvh - 350px); }
   .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .model-credit { text-align: left; }
 }

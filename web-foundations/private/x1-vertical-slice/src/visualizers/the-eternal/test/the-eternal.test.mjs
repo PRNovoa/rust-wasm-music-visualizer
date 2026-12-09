@@ -290,3 +290,27 @@ test('pulso: el Sun crece y los ojos brillan más que con el glow solo', async (
   assert.ok(scene.getObjectByName('body').material.emissiveIntensity > 0.5);
   visualizer.dispose();
 });
+
+// ---------- Universo quieto (botón "Universe", decisión 29) ----------
+
+test('con el universo desactivado las estrellas no se mueven, no laten, no titilan ni cambian de brillo', () => {
+  const { scene, visualizer } = make();
+  const stars = starsOf(scene);
+  visualizer.update(frame({ values: { glow: 0.2 }, motionTime: 0 }));
+  const rest = { rotation: stars.rotation.y, color: stars.material.color.r, colors: Array.from(stars.instanceColor.array) };
+  const loudUniverse = { glow: 0.2, onsetPulse: 1, starGlow: 1, twinkle: 1, universeStill: true };
+  visualizer.update(frame({ values: loudUniverse, motionTime: 40 }));
+  assert.equal(stars.scale.x, 1, 'sin pulso');
+  assert.equal(stars.rotation.y, rest.rotation, 'sin giro');
+  assert.equal(stars.material.color.r, rest.color, 'sin cambio de brillo');
+  assert.deepEqual(Array.from(stars.instanceColor.array), rest.colors, 'sin titileo');
+  visualizer.dispose();
+});
+
+test('al reactivar el universo vuelve a reaccionar', () => {
+  const { scene, visualizer } = make();
+  visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1, universeStill: true } }));
+  visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1, universeStill: false } }));
+  assert.ok(starsOf(scene).scale.x < 1);
+  visualizer.dispose();
+});

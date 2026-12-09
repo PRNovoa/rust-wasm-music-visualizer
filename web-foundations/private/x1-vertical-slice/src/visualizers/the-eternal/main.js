@@ -196,11 +196,18 @@ function reset() {
   $('smoothing-output').textContent = '0.50 s';
   $('motion').checked = motionPreference.matches;
   $('drift').checked = true;
+  setUniverse(true);
   clearHistory();
   motionChanged();
   centerCamera();
 }
 listen($('reset'), 'click', reset);
+// Universo encendido / apagado (decisión 29). Botón con aria-pressed, atajo U.
+function setUniverse(on) {
+  $('universe').setAttribute('aria-pressed', String(on));
+  $('universe').title = on ? 'Stars move with the music (U)' : 'Stars are still (U)';
+}
+listen($('universe'), 'click', () => setUniverse($('universe').getAttribute('aria-pressed') !== 'true'));
 // Selector de presets (paso 6): las opciones y la tabla de Info salen de presets.js, una sola fuente.
 $('preset').replaceChildren(...PRESETS.map(({ key, label }) => new Option(label, key)));
 $('preset-table').replaceChildren(...PRESETS.map(({ label, drives, perception }) => {
@@ -263,6 +270,7 @@ listen(document, 'keydown', (event) => {
     arrowup: () => transport.setGain(transport.gain + 0.05),
     arrowdown: () => transport.setGain(transport.gain - 0.05),
     r: reset,
+    u: () => setUniverse($('universe').getAttribute('aria-pressed') !== 'true'),
     '?': toggleHelp,
   };
   if (!actions[key]) return;
@@ -315,6 +323,8 @@ function animate(now) {
       // RMS → brillo de ojos y Sun, con umbral 0,1 y curva cuadrática (Designed).
       glow: kernel.glow(boosted('rms'), 0.1, 2),
       onsetPulse: onsetEnvelope,
+      // Botón Universe (decisión 29): apagado = estrellas quietas para fijarse solo en la criatura.
+      universeStill: $('universe').getAttribute('aria-pressed') !== 'true',
       // RMS → brillo de las estrellas; agudos → titileo. Curvas no lineales de Rust (Designed).
       starGlow: kernel.shape(boosted('rms'), 0.1, 2),
       twinkle: kernel.shape(boosted('high'), 0.15, 2),

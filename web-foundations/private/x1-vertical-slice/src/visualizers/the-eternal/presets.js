@@ -18,27 +18,27 @@ export const PRESETS = [
     key: 'breath', label: 'Breath',
     description: 'Bass swells and tilts the whole body slowly.',
     perception: 'A heavy being breathing',
-    drives: [{ feature: 'bass', channel: 'breathe', attack: 0.15, release: 1.2, knee: 0.1, gamma: 1.5 }],
+    drives: [{ feature: 'bass', channel: 'breathe', attack: 0.12, release: 1, knee: 0.05, gamma: 1.1 }],
   },
   {
     key: 'ripple', label: 'Ripple',
     description: 'Highs send a wave from the body to the tentacle tips.',
     perception: 'Lightness, a shiver',
-    drives: [{ feature: 'high', channel: 'wave', attack: 0.03, release: 0.35, knee: 0.1, gamma: 2 }],
+    drives: [{ feature: 'high', channel: 'wave', attack: 0.03, release: 0.5, knee: 0.03, gamma: 1.2 }],
   },
   {
     key: 'pulse', label: 'Pulse',
     description: 'Energy gives quick pulses of size and light (fast attack, slow release).',
     perception: 'Energy that throbs (energy, not a detected beat)',
-    drives: [{ feature: 'rms', channel: 'pulse', attack: 0.02, release: 0.6, knee: 0.1, gamma: 2 }],
+    drives: [{ feature: 'rms', channel: 'pulse', attack: 0.02, release: 0.6, knee: 0.05, gamma: 1.3 }],
   },
   {
     key: 'sway', label: 'Sway',
     description: 'Bass rocks the body side to side, mids turn the head, rings counter-rotate.',
     perception: 'A slow dance',
     drives: [
-      { feature: 'bass', channel: 'sway', attack: 0.1, release: 0.8, knee: 0.1, gamma: 1.5 },
-      { feature: 'mid', channel: 'turn', attack: 0.1, release: 0.8, knee: 0.1, gamma: 1.5 },
+      { feature: 'bass', channel: 'sway', attack: 0.1, release: 0.8, knee: 0.05, gamma: 1.1 },
+      { feature: 'mid', channel: 'turn', attack: 0.1, release: 0.8, knee: 0.05, gamma: 1.1 },
     ],
   },
 ];
