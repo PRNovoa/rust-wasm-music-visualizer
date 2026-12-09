@@ -16,8 +16,8 @@
 export const COUNTER = Object.freeze({
   hearts: 3,
   damage: 0.5, // medio corazón por impacto
-  flightSeconds: 0.8, // difícil (decisión 61)
-  reducedFlightSeconds: 2, // con movimiento reducido
+  flightSeconds: 1.4, // el usuario lo pidió más despacio (antes 0,8, decisión 67)
+  reducedFlightSeconds: 2.5, // con movimiento reducido
   overshoot: 1.6, // sigue volando hasta 1,6 veces el viaje antes de volver
   returnSeconds: 1, // vuelta suave a casa
   growSeconds: 0.25, // crece de ×1 a ×3 al salir

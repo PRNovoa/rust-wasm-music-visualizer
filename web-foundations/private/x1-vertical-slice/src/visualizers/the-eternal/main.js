@@ -491,7 +491,8 @@ function animate(now) {
   // una parte del cuerpo; trazadoras con la energía hacia el torso. firing.js decide, weapons.js dibuja.
   const fired = firing.update({
     onsetPulse: features.beatPulse, energy: clamp(raw.rms * INPUT_GAIN.rms), time, delta,
-    active: Boolean(ship?.active && transport.playing), reducedMotion: $('motion').checked,
+    // Furia = momento de defensa (decisión 67): la nave no dispara, solo se mueve para esquivar.
+    active: Boolean(ship?.active && transport.playing && !(combatState.fury > 0)), reducedMotion: $('motion').checked,
   });
   if (fired.lasers.length || fired.tracers) {
     ship.muzzles(guns);

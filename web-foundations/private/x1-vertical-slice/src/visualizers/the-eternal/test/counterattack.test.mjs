@@ -47,13 +47,14 @@ test('apunta a donde estaba la nave: si te quedas quieto, te da y quita medio co
   assert.equal(out.hearts, 2.5);
 });
 
-test('llega en ~0,8 s (difícil)', () => {
+test('llega en ~1,4 s (más despacio, pedido del usuario)', () => {
+  assert.equal(COUNTER.flightSeconds, 1.4);
   const counter = createCounterAttack({ radii: RADII });
   let when = null;
-  for (let i = 0; i < 120 && when === null; i++) {
+  for (let i = 0; i < 180 && when === null; i++) {
     if (counter.update({ delta: 1 / 60, fury: 1, onset: i === 0, ship: SHIP, homes: HOMES }).hit) when = (i + 1) / 60;
   }
-  assert.ok(when > 0.55 && when <= COUNTER.flightSeconds + 1e-9, `impacto a los ${when} s`);
+  assert.ok(when > 0.6 * COUNTER.flightSeconds && when <= COUNTER.flightSeconds + 1e-9, `impacto a los ${when} s`);
 });
 
 test('no persigue: si te apartas después del lanzamiento, no hay daño', () => {
@@ -70,10 +71,10 @@ test('un planeta solo golpea una vez aunque siga atravesando la nave', () => {
 
 test('tras un impacto, 1,5 s sin recibir más daño (aturdido)', () => {
   const counter = createCounterAttack({ radii: RADII });
-  const first = run(counter, { seconds: 0.9, onsetFirst: true });
+  const first = run(counter, { seconds: 1.3, onsetFirst: true });
   assert.equal(first.out.hearts, 2.5);
   assert.ok(first.out.stunned > 0);
-  const second = run(counter, { seconds: 0.9, onsetFirst: true }); // llega dentro del aturdimiento
+  const second = run(counter, { seconds: 1.3, onsetFirst: true }); // llega dentro del aturdimiento
   assert.equal(second.out.hearts, 2.5);
 });
 
@@ -118,16 +119,17 @@ test('sin corazones: derrota y deja de lanzar', () => {
   assert.equal(after.planets.filter((p) => p.state === 'flying').length, 0);
 });
 
-test('con movimiento reducido vuelan más despacio (~2 s)', () => {
+test('con movimiento reducido vuelan más despacio (~2,5 s)', () => {
   const counter = createCounterAttack({ radii: RADII });
   const { hits } = run(counter, { seconds: 1, onsetFirst: true, reducedMotion: true });
   assert.equal(hits, 0, 'a 1 s todavía no ha llegado');
-  assert.equal(run(counter, { seconds: 1.2, reducedMotion: true }).hits, 1);
+  assert.equal(run(counter, { seconds: 0.8, reducedMotion: true }).hits, 0, 'a 1,8 s tampoco');
+  assert.equal(run(counter, { seconds: 0.6, reducedMotion: true }).hits, 1);
 });
 
 test('reset: 3 corazones, sin aturdir y todos en casa', () => {
   const counter = createCounterAttack({ radii: RADII });
-  run(counter, { seconds: 0.9, onsetFirst: true });
+  run(counter, { seconds: 1.3, onsetFirst: true });
   counter.reset();
   const { out } = run(counter, { seconds: 0.02, fury: 0 });
   assert.equal(out.hearts, 3);
@@ -165,4 +167,17 @@ test('tambaleo: acotado a ±0,12 rad, se mueve mientras dura y es 0 sin aturdir 
   assert.equal(stunWobble(1, 1.3, true), 0);
   assert.equal(stunWobble(Number.NaN, Number.NaN, false), 0);
   assert.ok(Math.abs(stunWobble(0.1, 0.2, false)) < Math.abs(stunWobble(1, 0.2, false)) + 1e-12, 'se apaga al acabar');
+});
+
+test('dos planetas seguidos (un onset tras otro): el segundo no afecta', () => {
+  const counter = createCounterAttack({ radii: RADII });
+  let hits = 0;
+  let hearts;
+  for (let i = 0; i < 240; i++) { // dos lanzamientos separados 0,3 s, sin moverse
+    const out = counter.update({ delta: 1 / 60, fury: 1, onset: i === 0 || i === 18, ship: SHIP, homes: HOMES });
+    hits += Number(out.hit);
+    hearts = out.hearts;
+  }
+  assert.equal(hits, 1);
+  assert.equal(hearts, 2.5);
 });
