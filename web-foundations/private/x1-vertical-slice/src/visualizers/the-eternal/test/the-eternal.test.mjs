@@ -136,3 +136,61 @@ test('dispose antes de que termine la carga: el modelo que llega tarde no entra 
   assert.ok(freed, 'la geometría que llegó tarde se libera');
   assert.notEqual(statuses.at(-1).state, 'ready');
 });
+
+// ---------- Universo: pulso y brillo (decisión 26) ----------
+
+const starsOf = (scene) => scene.getObjectByName('stars');
+
+test('en cada onset las estrellas se acercan un poco y en silencio vuelven a su sitio', () => {
+  const { scene, visualizer } = make();
+  const stars = starsOf(scene);
+  visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1 } }));
+  const pulled = stars.scale.x;
+  assert.ok(pulled < 1 && pulled >= 0.9, `escala en el onset: ${pulled}`);
+  visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 0 } }));
+  assert.equal(stars.scale.x, 1);
+  visualizer.dispose();
+});
+
+test('con movimiento reducido el universo no se mueve con los onsets', () => {
+  const { scene, visualizer } = make();
+  visualizer.update(frame({ values: { glow: 0.2, onsetPulse: 1 }, reducedMotion: true }));
+  assert.equal(starsOf(scene).scale.x, 1);
+  visualizer.dispose();
+});
+
+test('la energía hace brillar las estrellas; silencio y NaN vuelven al brillo de reposo', () => {
+  const { scene, visualizer } = make();
+  const material = starsOf(scene).material;
+  visualizer.update(frame({ values: { glow: 0.2, starGlow: 0 } }));
+  const rest = material.color.r;
+  visualizer.update(frame({ values: { glow: 0.2, starGlow: 1 } }));
+  assert.ok(material.color.r > rest, `brillo ${material.color.r} > reposo ${rest}`);
+  visualizer.update(frame({ values: { glow: 0.2, starGlow: Number.NaN } }));
+  assert.equal(material.color.r, rest);
+  visualizer.dispose();
+});
+
+test('los agudos hacen titilar las estrellas, de forma repetible, y nunca con movimiento reducido', () => {
+  const colors = (twinkle, reducedMotion, motionTime = 1.3) => {
+    const { scene, visualizer } = make();
+    visualizer.update(frame({ values: { glow: 0.2, twinkle }, motionTime, reducedMotion }));
+    const copy = Array.from(starsOf(scene).instanceColor.array);
+    visualizer.dispose();
+    return copy;
+  };
+  const base = colors(0, false);
+  assert.notDeepEqual(colors(1, false), base, 'con agudos los colores cambian');
+  assert.deepEqual(colors(1, false), colors(1, false), 'mismo tiempo, mismo titileo');
+  assert.deepEqual(colors(1, true), base, 'movimiento reducido: sin titileo');
+});
+
+test('tras titilar, si los agudos callan las estrellas recuperan su color', () => {
+  const { scene, visualizer } = make();
+  visualizer.update(frame({ values: { glow: 0.2, twinkle: 0 } }));
+  const base = Array.from(starsOf(scene).instanceColor.array);
+  visualizer.update(frame({ values: { glow: 0.2, twinkle: 1 }, motionTime: 2 }));
+  visualizer.update(frame({ values: { glow: 0.2, twinkle: 0 }, motionTime: 2.1 }));
+  assert.deepEqual(Array.from(starsOf(scene).instanceColor.array), base);
+  visualizer.dispose();
+});

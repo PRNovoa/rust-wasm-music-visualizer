@@ -18,8 +18,16 @@ const CLIP_SPEED = 0.35;
 const REDUCED_CLIP_SPEED = 0.05;
 /** Brillo en silencio; coincide con el suelo de glow() en Rust. */
 const GLOW_REST = 0.2;
-/** Giro lento del campo de estrellas, en rad/s de motionTime (Designed). */
+/** Giro lento del campo de estrellas, en rad/s de motionTime (Designed). Independiente de la criatura. */
 const STAR_DRIFT = 0.01;
+/** Universo (decisión 26), todo Designed:
+ *  onset de graves → el campo se encoge hasta un 6 % (las estrellas "se acercan" y vuelven);
+ *  energía → brillo de 0,55 a 1,4; agudos → titileo de ±45 % por estrella. */
+const STAR_PULSE_DEPTH = 0.06;
+const STAR_BRIGHT_REST = 0.55;
+const STAR_BRIGHT_GAIN = 0.85;
+const STAR_TWINKLE_DEPTH = 0.45;
+const STAR_TWINKLE_SPEED = 7; // rad/s de motionTime
 
 export function createVisualizer({ scene, THREE, options = {} }) {
   const root = new THREE.Group();
@@ -30,6 +38,10 @@ export function createVisualizer({ scene, THREE, options = {} }) {
 
   const stars = buildStars(THREE, options.starCount ?? 1400);
   root.add(stars);
+  // Colores base y fase propia de cada estrella: el titileo se calcula sobre ellos, nunca se acumula.
+  const starBase = Float32Array.from(stars.instanceColor.array);
+  const starPhase = Float32Array.from({ length: stars.count }, (_, i) => (i * 2.399963) % (Math.PI * 2));
+  let starsTwinkling = false;
   for (const light of buildLights(THREE)) root.add(light);
 
   let disposed = false;
@@ -55,6 +67,22 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     if (!disposed) onStatus('error', `The creature could not load (${error?.message ?? error}). The music still works.`);
   });
 
+  /** Pulso, brillo y titileo del campo de estrellas. Solo lee valores ya acotados por Rust (0..1). */
+  function updateUniverse(values, motionTime, reducedMotion) {
+    const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
+    stars.scale.setScalar(reducedMotion ? 1 : 1 - STAR_PULSE_DEPTH * unit(values.onsetPulse));
+    stars.material.color.setScalar(STAR_BRIGHT_REST + STAR_BRIGHT_GAIN * unit(values.starGlow));
+    const twinkle = reducedMotion || !Number.isFinite(motionTime) ? 0 : unit(values.twinkle);
+    if (twinkle === 0 && !starsTwinkling) return; // nada que escribir: ahorra 1400 colores por frame
+    const colors = stars.instanceColor.array;
+    for (let i = 0; i < stars.count; i++) {
+      const k = 1 + STAR_TWINKLE_DEPTH * twinkle * Math.sin(motionTime * STAR_TWINKLE_SPEED + starPhase[i]);
+      for (let c = 0; c < 3; c++) colors[i * 3 + c] = starBase[i * 3 + c] * k;
+    }
+    stars.instanceColor.needsUpdate = true;
+    starsTwinkling = twinkle > 0;
+  }
+
   return {
     update({ values = {}, motionTime = 0, delta = 0, reducedMotion = false }) {
       if (disposed) return;
@@ -63,6 +91,7 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       clipTime += dt * (reducedMotion ? REDUCED_CLIP_SPEED : CLIP_SPEED);
       mixer?.setTime(clipTime);
       if (!reducedMotion && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
+      updateUniverse(values, motionTime, reducedMotion);
       const glow = Number.isFinite(values.glow) ? values.glow : GLOW_REST;
       for (const material of glowMaterials) material.emissiveIntensity = glow;
     },

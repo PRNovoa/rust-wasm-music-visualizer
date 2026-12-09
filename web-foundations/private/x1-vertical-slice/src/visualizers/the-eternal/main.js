@@ -24,6 +24,16 @@ const KERNEL_EXPORTS = ['envelope', 'shape', 'tentacle_wave', 'glow'];
 const ATTACK_S = 0.05;
 /** Caída mínima con movimiento reducido (Designed): todo se relaja más despacio. */
 const REDUCED_MOTION_RELEASE_S = 1.2;
+/**
+ * Ganancia de entrada antes de las curvas de Rust (Designed, calibrada con "Thais Theme" al 70 % de volumen):
+ * la música real llega baja (energía máx. ≈0,17, media ≈0,09; agudos máx. ≈0,05) y sin esto los umbrales
+ * de shape() no se superaban. El analizador del host lee DESPUÉS del volumen, así que el volumen también cuenta.
+ */
+const INPUT_GAIN = { rms: 4, high: 12 };
+const boosted = (name) => clamp(features[name] * INPUT_GAIN[name]);
+/** Pulso del universo en cada onset (Designed): llega en 0,02 s y se relaja en 0,3 s. */
+const ONSET_ATTACK_S = 0.02;
+const ONSET_RELEASE_S = 0.3;
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('scene');
@@ -52,7 +62,7 @@ const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 40);
 
 /** Valores en silencio: lo que verá el visualizador antes de cargar el kernel o tras un seek. */
 function restValues() {
-  return { glow: 0.2 };
+  return { glow: 0.2, onsetPulse: 0, starGlow: 0, twinkle: 0 };
 }
 /** Estado de carga del GLB, visible en el escenario. Un error no bloquea la música. */
 function showModelStatus(state, message) {
@@ -61,7 +71,8 @@ function showModelStatus(state, message) {
   element.classList.toggle('error', state === 'error');
   element.hidden = state === 'ready';
 }
-function clearHistory() { smoothed = silence(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
+let onsetEnvelope = 0;
+function clearHistory() { smoothed = silence(); onsetEnvelope = 0; values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
 const transport = new AudioTransport({
   fixtureUrl,
   onChange: renderTransport,
@@ -287,8 +298,16 @@ function animate(now) {
     }
     // El módulo solo recibe características envueltas (0..1) y valores Designed acotados.
     Object.assign(features, smoothed);
-    // RMS → brillo de ojos y Sun, con umbral 0,1 y curva cuadrática (Designed).
-    values = { glow: kernel.glow(features.rms, 0.1, 2) };
+    // Onset de graves (rhythm.js del host, beatPulse = 1 en el onset) → pulso del universo, con mi envolvente.
+    onsetEnvelope = kernel.envelope(onsetEnvelope, features.beatPulse, delta, ONSET_ATTACK_S, ONSET_RELEASE_S);
+    values = {
+      // RMS → brillo de ojos y Sun, con umbral 0,1 y curva cuadrática (Designed).
+      glow: kernel.glow(boosted('rms'), 0.1, 2),
+      onsetPulse: onsetEnvelope,
+      // RMS → brillo de las estrellas; agudos → titileo. Curvas no lineales de Rust (Designed).
+      starGlow: kernel.shape(boosted('rms'), 0.1, 2),
+      twinkle: kernel.shape(boosted('high'), 0.15, 2),
+    };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
   if ($('drift').checked && !$('motion').checked) {
