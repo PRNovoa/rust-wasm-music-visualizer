@@ -213,6 +213,8 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 45. **Mirar dentro de la cabina:** con el ratón, **arrastrar gira la cabeza** (±70° a los lados, ±40° arriba/abajo) y **al soltar vuelve sola al frente** con el muelle de Rust. La nave sigue apuntando a la criatura: el ratón solo mueve la cabeza. Para esto, la cabina va pegada a **la nave** y no a la cámara: la cámara es la cabeza dentro de la nave.
 46. **Palanca:** se inclina según la velocidad real de la nave (A/D a los lados, W/S adelante/atrás, con la inercia del vuelo).
 47. **Luz de la cabina:** el interior se veía muy oscuro. Se añade una luz interior suave, de corto alcance, que no ilumina a la criatura.
+48. **Pestañas en modo nave:** tapaban la palanca. En la nave se ven más pequeñas (82 %) y semitransparentes (35 %), y se encienden al pasar el ratón o al enfocarlas con el teclado.
+49. **Punto de mira = torso real:** la nave apuntaba al centro de la caja del modelo, que desde la espalda cae fuera del cuerpo (lo vio el usuario). Ahora apunta al punto medio entre los huesos del cuerpo y de la cabeza, seguido con el muelle de Rust.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 

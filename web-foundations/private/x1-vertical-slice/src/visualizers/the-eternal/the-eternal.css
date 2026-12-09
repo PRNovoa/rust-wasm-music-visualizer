@@ -65,6 +65,10 @@ h2, h3 { font-family: var(--hud-font); letter-spacing: 0.1em; text-transform: up
 /* Mira más pequeña (decisión 44). En modo nave se oculta: la sustituye la mira 3D proyectada en el cristal. */
 .hud-reticle { position: absolute; left: 50%; top: 50%; width: min(30vh, 40vw); translate: -50% -50%; overflow: visible; }
 body.ship-mode .hud-reticle { display: none; }
+/* Modo nave (decisión 48): las pestañas no tapan la palanca ni el salpicadero; pequeñas y semitransparentes,
+   se encienden al pasar el ratón o al llegar con el teclado (focus-within), así siguen siendo accesibles. */
+body.ship-mode .hud-tabs { opacity: 0.35; scale: 0.82; transform-origin: bottom center; transition: opacity 0.2s; }
+body.ship-mode .hud-tabs:hover, body.ship-mode .hud-tabs:focus-within { opacity: 1; }
 .hud-reticle * { fill: none; stroke: var(--hud); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .hud-reticle .ring { opacity: 0.35; }
 .hud-reticle .dashed { stroke-dasharray: 3 9; opacity: 0.5; }
@@ -165,4 +169,4 @@ body.hud-none .hud-tabs { opacity: 0.55; transition: opacity 0.2s; }
 body.hud-none .hud-tabs:hover, body.hud-none .hud-tabs:focus-within { opacity: 1; }
 body.hud-none .hud button.primary.hud-play { background: transparent; color: var(--hud); box-shadow: none; }
 
-@media (prefers-reduced-motion: reduce) { body.hud-holo .hud-reticle .dashed { animation: none; } }
+@media (prefers-reduced-motion: reduce) { body.hud-holo .hud-reticle .dashed { animation: none; } body.ship-mode .hud-tabs { transition: none; } }
