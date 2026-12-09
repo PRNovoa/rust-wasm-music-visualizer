@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Campo de trigo: a wheat field in Tierra de Campos that bends with the bass of your music, on the road from Villamayor de Campos to Villalpando. Rust, WebAssembly and Three.js at UDIT." />
+    <link rel="icon" href="data:," />
+    <title>Campo de trigo — Villalpando</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="masthead">
+        <div><h1>Campo de trigo</h1><p>The field is the instrument. Brush the wheat, call the winds, scare the pigeons, and let the music grow it, from sunrise to a starry night on the road to Villalpando.</p></div>
+        <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help">How to play <kbd>?</kbd></button>
+      </header>
+      <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
+      <div class="instrument">
+        <section class="stage" aria-label="Wheat field of Villalpando">
+          <canvas id="scene" tabindex="0" aria-label="3D wheat field on the road from Villamayor de Campos to Villalpando, through a whole summer day. Move the pointer over the wheat to brush it, double-click the field to send a gust, keys 1 to 4 call the winds. Drag to orbit, scroll to zoom, click the town sign or press V to turn it round." aria-describedby="mapping-note"></canvas>
+          <div class="stage-top"><span class="pill">Tierra de Campos · Zamora</span><span id="clock-pill" class="pill" aria-live="off">20:30 · golden hour</span><span id="fps-readout" class="pill">Waiting for renderer</span></div>
+          <aside id="info-card" class="info-card" aria-live="polite" hidden><button id="info-close" type="button" aria-label="Close">×</button><h3 id="info-title"></h3><p id="info-text"></p></aside>
+          <div class="stage-bottom"><span id="motion-note" class="pill">Brush the wheat with the pointer. Double-click to send a gust.</span><button id="stage-play" class="stage-play primary" type="button" disabled>Play</button><span class="stage-actions"><button id="hand-mode" type="button" aria-pressed="false" title="H">Hand: brush, don't turn</button><button id="view-reset" type="button">Center view</button><button id="flip-sign" type="button" aria-pressed="false" aria-describedby="sign-status">Go round the sign</button><button id="fullscreen" type="button" aria-pressed="false" hidden>Full screen</button></span></div>
+          <p id="render-error" role="alert" hidden></p>
+        </section>
+        <section class="controls" aria-labelledby="controls-heading">
+          <h2 id="controls-heading">Give it something to hear</h2>
+          <p class="group">Music</p>
+          <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
+          <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button><button id="field-track" type="button">Tierra de Campos</button></div></div>
+          <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
+          <p class="credit">“Tierra de Campos” · original track by Alejandro Blanco, synthesised in code for this field (<code>scripts/make-field-track.py</code>)</p>
+          <button id="mic" type="button" aria-pressed="false">Listen to the microphone</button>
+          <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+          <div class="transport-row">
+            <button class="primary" id="play" type="button" disabled>Play</button>
+            <button id="mute" type="button" aria-pressed="false">Mute</button>
+            <button id="reset" type="button">Reset</button>
+          </div>
+          <label for="seek">Position <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output></label>
+          <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
+          <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
+          <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
+          <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
+          <p class="group">Play the field</p>
+          <p class="hint">Brush the wheat with the pointer (or with <em>Hand</em> on, with your finger). Double-click the field: a gust rings out from there.</p>
+          <div class="winds" role="group" aria-label="Call a wind across the field">
+            <button type="button" data-wind="cierzo" title="Key 1">Cierzo <small>north · 1</small></button>
+            <button type="button" data-wind="solano" title="Key 2">Solano <small>east · 2</small></button>
+            <button type="button" data-wind="abrego" title="Key 3">Ábrego <small>south-west · 3</small></button>
+            <button type="button" data-wind="gallego" title="Key 4">Gallego <small>north-west · 4</small></button>
+          </div>
+          <button id="pigeons" type="button" title="P">Scare the pigeons <kbd>P</kbd></button>
+          <div class="toggle-row"><label for="beat-gusts">Strong beats send gusts</label><input id="beat-gusts" type="checkbox" checked /></div>
+          <div class="toggle-row"><label for="beat-pigeons">Very loud beats scare the pigeons</label><input id="beat-pigeons" type="checkbox" checked /></div>
+          <label for="season">The wheat</label>
+          <select id="season">
+            <option value="sown">Just sown: the music makes it grow</option>
+            <option value="may">Green, in May</option>
+            <option value="july" selected>Golden, in July</option>
+            <option value="stubble">Stubble, after the harvest</option>
+          </select>
+          <p id="ripe-status" class="sign-status" role="status">Ripe wheat, ready for the harvest.</p>
+          <label for="wind-from">The wind of the music blows from</label>
+          <select id="wind-from">
+            <option value="abrego" selected>Ábrego, the south-west</option>
+            <option value="cierzo">Cierzo, the north</option>
+            <option value="solano">Solano, the east</option>
+            <option value="gallego">Gallego, the north-west</option>
+          </select>
+          <label for="smoothing">Response time <output id="smoothing-output" for="smoothing">0.22 s</output></label>
+          <input id="smoothing" type="range" min="0.08" max="0.8" step="0.02" value="0.22" />
+          <label for="strength">Wind strength <output id="strength-output" for="strength">3.0×</output></label>
+          <input id="strength" type="range" min="0.5" max="5" step="0.1" value="3" aria-describedby="strength-note" />
+          <p id="strength-note" class="sign-status">How much the music bends the wheat.</p>
+          <details class="mixer"><summary>What moves what</summary>
+            <p class="hint">Choose which part of the sound plays each part of the field.</p>
+            <label for="map-wind">The wind that bends the wheat</label>
+            <select id="map-wind" data-map="wind"><option value="bass" selected>Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms">Loudness</option></select>
+            <label for="map-waves">The waves across the field</label>
+            <select id="map-waves" data-map="waves"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
+            <label for="map-light">The light on the ears and the stars</label>
+            <select id="map-light" data-map="light"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high" selected>Highs</option><option value="rms">Loudness</option></select>
+            <label for="map-growth">What makes the wheat grow</label>
+            <select id="map-growth" data-map="growth"><option value="bass">Bass</option><option value="mid">Mids</option><option value="high">Highs</option><option value="rms" selected>Loudness</option></select>
+          </details>
+          <p class="group">The sky</p>
+          <label for="hour">Time of day <output id="hour-output" for="hour">20:30</output></label>
+          <input id="hour" type="range" min="0" max="23.99" step="0.05" value="20.5" />
+          <div class="toggle-row"><label for="time-passes">Time passes</label><input id="time-passes" type="checkbox" checked /></div>
+          <label for="day-length">One day lasts</label>
+          <select id="day-length"><option value="6">6 minutes</option><option value="12" selected>12 minutes</option><option value="24">24 minutes</option><option value="48">48 minutes</option></select>
+          <p class="group">Look</p>
+          <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
+          <p id="sign-status" class="sign-status" role="status">Entering Villalpando.</p>
+          <details class="view-controls"><summary>Camera controls</summary>
+            <label for="angle">View angle <output id="angle-output" for="angle">6°</output></label>
+            <input id="angle" type="range" min="-180" max="180" step="1" value="6" />
+            <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+          </details>
+          <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
+        </section>
+      </div>
+      <section class="readings" aria-label="Computed audio features">
+        <div><label for="rms-meter">Energy <span>waves across the field</span></label><div><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div></div>
+        <div><label for="bass-meter">Bass <span>the wind that bends it</span></label><div><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div></div>
+        <div><label for="mid-meter">Mids <span>rattle the town sign</span></label><div><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div></div>
+        <div><label for="high-meter">Highs <span>light on the ears</span></label><div><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div></div>
+        <div class="bpm-readout"><span>Rhythm estimate</span><output id="bpm-output" aria-live="off">— BPM</output></div>
+        <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </section>
+      <section class="correspondence" aria-labelledby="correspondence-heading">
+        <h2 id="correspondence-heading">Declared correspondence</h2>
+        <p>Every change in the field names its source. Measured and Computed inputs, Designed mappings: a picture of the music, not a simulation of wind or of a real sign. The first four rows follow your choices in <em>What moves what</em>.</p>
+        <table>
+          <thead><tr><th>Feature</th><th>Kind</th><th>Rust map</th><th>Property in the scene</th><th>What you perceive</th></tr></thead>
+          <tbody>
+            <tr><td id="src-wind">Bass band</td><td>Measured</td><td><code>wind</code> → <code>lean_velocity</code> / <code>lean_step</code></td><td>Lean of every stalk towards the chosen wind</td><td>The field breathes with the low notes and springs back, slightly past upright, when they stop</td></tr>
+            <tr><td id="src-waves">RMS energy</td><td>Measured</td><td><code>ripple</code></td><td>Height of the waves running across the field</td><td>Loud passages ruffle the whole field; quiet ones leave it smooth</td></tr>
+            <tr><td id="src-light">High band</td><td>Measured</td><td><code>sunlight</code></td><td>Glow of the ears by day, twinkle of the stars by night</td><td>Cymbals and voices catch the light</td></tr>
+            <tr><td id="src-growth">RMS energy</td><td>Measured</td><td><code>grow</code> (stateful)</td><td>Ripeness: height and colour, from green to gold</td><td>With <em>Just sown</em>, one song ripens the field; silence leaves it as it is</td></tr>
+            <tr><td>Onset (bass rise)</td><td>Computed</td><td><code>gust</code></td><td>A gust front crossing the field from the wind</td><td>You see the beat travel, not just flash</td></tr>
+            <tr><td>Very loud onset</td><td>Computed</td><td>—</td><td>Pigeons leave a dovecote, circle and come home (not at night)</td><td>A big hit disturbs the place</td></tr>
+            <tr><td>Pointer speed over the wheat</td><td>Measured (input)</td><td><code>hand_pressure</code></td><td>Stalks part around your hand and close behind it</td><td>The field answers your gesture, with a rustle</td></tr>
+            <tr><td>Mid band</td><td>Measured</td><td><code>assembly_twist</code></td><td>The town sign rattles on its clamps (at most about 3°)</td><td>A shiver of metal on busy mids</td></tr>
+            <tr><td>Bass band</td><td>Measured</td><td>—</td><td>Town lights breathe slightly at night</td><td>Villalpando is awake to the music</td></tr>
+            <tr><td>Time of day</td><td>Designed</td><td>—</td><td>Real path of the sun in Villalpando in July, moon, stars, lights</td><td>The same music feels different at noon and under the stars</td></tr>
+            <tr><td>Authored <code>motionTime</code></td><td>Designed</td><td>—</td><td>A faint breeze that keeps moving while the track is paused</td><td>The place is alive even in silence</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section id="help" class="help" hidden aria-labelledby="help-heading">
+        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
+        <p>The field is the instrument. Choose an audio file (or the microphone) and press Play: the bass is the wind, loud passages ripple the field, strong beats send gusts across it and very loud ones scare the pigeons out of the dovecotes. Brush the wheat with the pointer; turn on <em>Hand</em> to brush with a finger or a drag instead of turning the view. Double-click the field and a gust rings out from there. Keys 1 to 4 call the four winds of Tierra de Campos. Choose <em>Just sown</em> and the music makes the wheat grow, from green to gold. The day passes slowly with the real path of the sun over Villalpando in July: sunset behind the town, a full moon, stars that turn round the pole and the lights of the villages. Reduce motion keeps the wheat, the gusts and the pigeons still; only the light follows the music and the time of day stops unless you move it. Reset rewinds the track and brings back the golden evening.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>V</kbd></dt><dd>Turn the town sign round</dd></div><div><dt><kbd>F</kbd></dt><dd>Full screen</dd></div><div><dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Call a wind</dd></div><div><dt><kbd>P</kbd></dt><dd>Scare the pigeons</dd></div><div><dt><kbd>H</kbd></dt><dd>Hand: brush instead of turning</dd></div><div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>One hour back / forward</dd></div><div><dt><kbd>T</kbd></dt><dd>Time passes / stops</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide help</dd></div></dl>
+        <p>Focused form controls keep their native keys. Space activates a focused button. Reduced motion keeps the wheat and the camera still while retaining slow lighting feedback. You can still move the camera deliberately.</p>
+      </section>
+      <footer><p id="mapping-note">Declared correspondence only — not an acoustic or orbital simulation. Graphics never own the audio clock. <a href="./architecture.html">See how it works</a></p><p>Rubén Vega Balbás / UDIT · Track rights cleared for this demo</p></footer>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

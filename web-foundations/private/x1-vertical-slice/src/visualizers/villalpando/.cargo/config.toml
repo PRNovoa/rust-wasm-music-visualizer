@@ -1,0 +1,3 @@
+# Rust tests also run compiled to WASI inside Node (see scripts/wasi-runner.mjs).
+[target.wasm32-wasip1]
+runner = ["node", "--no-warnings", "../scripts/wasi-runner.mjs"]

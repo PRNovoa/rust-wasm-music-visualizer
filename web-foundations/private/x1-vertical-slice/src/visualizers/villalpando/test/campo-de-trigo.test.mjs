@@ -1,0 +1,201 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { createVisualizer } from '../src/visualizers/campo-de-trigo.js';
+
+const quiet = { lean: 0, ripple: 0, glow: 0.25 };
+const loud = { lean: 0.6, ripple: 0.15, glow: 1.4 };
+
+function build(features = { rms: 0, bass: 0, high: 0 }) {
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features, options: {} });
+  const root = scene.children[0];
+  const wind = () => Object.fromEntries(Object.entries(root.userData.wind).map(([k, u]) => [k, u.value]));
+  return { scene, visualizer, root, wind };
+}
+
+test('the field, the road, the town sign and a far Villalpando are all in the scene', () => {
+  const { root, visualizer } = build();
+  for (const name of ['Campo de trigo', 'Carretera', 'Cartel de Villalpando', 'Pueblo de Villalpando', 'Villamayor de Campos', 'Pueblo lejano', 'Trigo del horizonte', 'Tierra de Campos', 'Camino de tierra', 'Tendido eléctrico', 'Hitos de la carretera', 'Villalpando', 'Villalpando tachado', 'Trigo lejano', 'Cielo', 'Tierra']) {
+    assert.ok(root.getObjectByName(name), `missing ${name}`);
+  }
+  const field = root.getObjectByName('Campo de trigo');
+  assert.equal(field.count, 8500);
+  const matrix = new THREE.Matrix4();
+  const position = new THREE.Vector3();
+  for (let i = 0; i < field.count; i++) {
+    field.getMatrixAt(i, matrix);
+    position.setFromMatrixPosition(matrix);
+    assert.ok(Math.abs(position.x - (-4.3)) >= 4, 'no wheat grows on the road or its shoulders');
+  }
+  visualizer.dispose();
+});
+
+test('the wind follows the Rust values, repeats them exactly and is still in silence', () => {
+  const { visualizer, wind } = build();
+  visualizer.update({ values: quiet, time: 0, motionTime: 0, delta: 1 / 60, reducedMotion: false });
+  assert.equal(wind().uLean, 0);
+  assert.equal(wind().uRipple, 0);
+  visualizer.update({ values: loud, time: 12, motionTime: 12, delta: 1 / 60, reducedMotion: false });
+  const first = wind();
+  assert.ok(first.uLean > 0.5 && first.uRipple > 0.1);
+  visualizer.update({ values: quiet, time: 40, motionTime: 40, delta: 1 / 60, reducedMotion: false });
+  visualizer.update({ values: loud, time: 12, motionTime: 12, delta: 1 / 60, reducedMotion: false });
+  assert.deepEqual(wind(), first, 'same values and time give the same field');
+  visualizer.dispose();
+});
+
+test('reduced motion keeps the wheat still while the light keeps following the music', () => {
+  const { visualizer, wind, root } = build();
+  const ears = root.getObjectByName('Campo de trigo').material[1];
+  visualizer.update({ values: loud, time: 5, motionTime: 5, delta: 1 / 60, reducedMotion: true });
+  assert.deepEqual([wind().uLean, wind().uRipple, wind().uIdle], [0, 0, 0]);
+  const bright = ears.emissiveIntensity;
+  visualizer.update({ values: quiet, time: 6, motionTime: 6, delta: 1 / 60, reducedMotion: true });
+  assert.ok(ears.emissiveIntensity < bright, 'the highs still change the light');
+  visualizer.dispose();
+});
+
+test('the two town signs stay still and tell the camera where to look', () => {
+  const { visualizer, root } = build();
+  const sign = root.getObjectByName('Cartel de Villalpando');
+  const exit = root.getObjectByName('Cartel de salida de Villalpando');
+  for (let i = 0; i < 120; i++) visualizer.update({ values: loud, time: i / 60, motionTime: i / 60, delta: 1 / 60, reducedMotion: false });
+  assert.equal(sign.rotation.y, 0, 'the entry sign never turns: the camera flies to the other one');
+  assert.equal(exit.rotation.y, Math.PI, 'the end-of-town sign faces the other way');
+  const near = (a, b) => Math.abs(a.x - b.position.x) < 1e-6 && Math.abs(a.z - b.position.z) < 1e-6;
+  assert.ok(near(visualizer.signFocus, sign) && near(visualizer.exitFocus, exit));
+  assert.equal(visualizer.pickables.length, 4, 'both signs can be clicked');
+  visualizer.dispose();
+});
+
+test('the land reaches the horizon: far wheat, a long road and a whole town', () => {
+  const { root, visualizer } = build();
+  const far = root.getObjectByName('Trigo lejano');
+  assert.ok(far.count >= 10000);
+  const ground = root.getObjectByName('Tierra');
+  ground.geometry.computeBoundingSphere();
+  assert.ok(ground.geometry.boundingSphere.radius > 100, 'the ground goes beyond what the camera can see');
+  const town = root.getObjectByName('Pueblo de Villalpando');
+  assert.ok(town.children.length >= 5 && town.children.length <= 8, 'the town is merged into a few meshes');
+  visualizer.dispose();
+});
+
+test('dispose releases every geometry and material once and can be called twice', () => {
+  const { scene, visualizer, root } = build();
+  const resources = new Set();
+  root.traverse((object) => {
+    if (object.geometry) resources.add(object.geometry);
+    if (object.material) (Array.isArray(object.material) ? object.material : [object.material]).forEach((m) => resources.add(m));
+  });
+  const counts = new Map([...resources].map((resource) => [resource, 0]));
+  for (const resource of resources) resource.addEventListener('dispose', () => counts.set(resource, counts.get(resource) + 1));
+  visualizer.dispose();
+  visualizer.dispose();
+  assert.equal(scene.children.length, 0);
+  assert.ok([...counts.values()].every((count) => count === 1));
+});
+
+test('the mids rattle the sign plate a few degrees on its clamps, and silence or reduced motion stop it', () => {
+  const { visualizer, root } = build();
+  const sign = root.getObjectByName('Cartel de Villalpando');
+  const plate = root.getObjectByName('Placa del cartel');
+  const posts = sign.children.filter((c) => c !== plate).map((c) => c.position.clone());
+  let biggest = 0;
+  for (let i = 0; i < 240; i++) {
+    visualizer.update({ values: { ...loud, assemblyTwist: 0.55 }, time: i / 60, motionTime: i / 60, delta: 1 / 60, reducedMotion: false });
+    biggest = Math.max(biggest, Math.abs(plate.rotation.x));
+  }
+  assert.ok(biggest > 0.01, 'loud mids shake the plate');
+  assert.ok(biggest <= 0.055 + 1e-9, 'never more than about 3 degrees');
+  assert.deepEqual(sign.children.filter((c) => c !== plate).map((c) => c.position), posts, 'the posts stay where they are');
+  for (let i = 0; i < 240; i++) visualizer.update({ values: { ...quiet, assemblyTwist: 0 }, time: 4 + i / 60, motionTime: 4 + i / 60, delta: 1 / 60, reducedMotion: false });
+  assert.ok(Math.abs(plate.rotation.x) < 1e-3, 'in silence the plate settles');
+  for (let i = 0; i < 240; i++) visualizer.update({ values: { ...loud, assemblyTwist: 0.55 }, time: 8 + i / 60, motionTime: 8 + i / 60, delta: 1 / 60, reducedMotion: true });
+  assert.ok(Math.abs(plate.rotation.x) < 1e-3, 'reduced motion keeps the sign still');
+  visualizer.dispose();
+});
+
+test('the town sign and the traffic signs stand on the right-hand side for drivers going to Villalpando', () => {
+  const { root, visualizer } = build();
+  // Traffic to Villalpando drives towards -z: its right-hand side is +x of the road.
+  const road = -4.3;
+  const town = root.getObjectByName('Cartel de Villalpando').position;
+  assert.ok(town.x > road + 3.9);
+  const order = ['Señal P-24 ciervos', 'Señal R-301 50', 'Señal R-305 prohibido adelantar', 'Señal P-1b intersección'];
+  const signs = order.map((name) => root.getObjectByName(name));
+  signs.forEach((sign, i) => {
+    assert.ok(sign, `missing ${order[i]}`);
+    assert.ok(sign.position.x > road + 3.9, `${order[i]} is on the right shoulder`);
+  });
+  // Driving to Villalpando: the deer in the open fields, the town sign, then the 50,
+  // no overtaking and the junction with the dirt track.
+  const z = signs.map((sign) => sign.position.z);
+  assert.ok(z[0] > town.z && town.z > z[1] && z[1] > z[2] && z[2] > z[3]);
+  // The town sign on both shoulders: entry on the right, end-of-town (crossed out) on the left facing the other way.
+  const exit = root.getObjectByName('Cartel de salida de Villalpando');
+  assert.ok(exit && exit.position.x < road - 3.9 && Math.abs(exit.position.z - town.z) < 1e-6);
+  assert.ok(Math.cos(exit.rotation.y) < 0, 'it faces the drivers leaving Villalpando');
+  assert.ok(root.getObjectByName('Villalpando tachado'));
+  assert.equal(root.getObjectByName('Cartel de Villalpando').getObjectByName('Villalpando tachado'), undefined, 'the entry sign has a bare back');
+  // Signs on both sides: turned-round signs for the other direction on the left.
+  assert.equal(root.getObjectByName('Señal R-301 50 (izquierda)'), undefined, 'only one 50, on the right');
+  const back = root.getObjectByName('Señal P-1c intersección (izquierda)');
+  assert.ok(back.position.x < road - 3.9 && Math.cos(back.rotation.y) < 0, 'faces the drivers coming out of Villalpando');
+  visualizer.dispose();
+});
+
+test('the road looks like the real one: concrete poles on the right, grass and poppies on the verge, the entrance landmarks', () => {
+  const { root, visualizer } = build();
+  for (const name of ['Hierba del arcén', 'Amapolas', 'Campo · concrete', 'Campo · panels', 'Campo · cypress', 'Campo · shedRoofs']) {
+    assert.ok(root.getObjectByName(name), `missing ${name}`);
+  }
+  assert.ok(root.getObjectByName('Hierba del arcén').count > 800);
+  const wires = root.getObjectByName('Tendido eléctrico').geometry.attributes.position;
+  assert.ok(wires.getX(0) > -4.3 + 3, 'the power line runs on the right of the road');
+  visualizer.dispose();
+});
+
+test('signs, towers and dovecotes have a card, and a click finds their invisible box', () => {
+  const { scene, visualizer } = build();
+  // The renderer updates world matrices every frame; here there is no renderer.
+  scene.updateMatrixWorld(true);
+  const targets = visualizer.infoTargets;
+  assert.ok(targets.length >= 15, 'every traffic sign plus the landmarks');
+  for (const box of targets) {
+    assert.equal(box.visible, false, 'the click boxes are never drawn');
+    const { title, text, focus, distance } = box.userData.info;
+    assert.ok(title && text.length > 40 && focus.isVector3 && distance > 0);
+  }
+  const tower = targets.find((t) => t.userData.info.title === 'Water tower');
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
+  camera.position.set(tower.position.x, tower.position.y, tower.position.z + 30);
+  camera.lookAt(tower.position);
+  camera.updateMatrixWorld();
+  const raycaster = new THREE.Raycaster();
+  raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+  const [hit] = raycaster.intersectObjects(targets, false);
+  // Compare titles, not meshes: a failing assert on a Mesh prints the whole scene.
+  assert.equal(hit?.object.userData.info.title, 'Water tower', 'the raycaster hits a box that is not drawn');
+  visualizer.dispose();
+});
+
+test('a strong beat sends one car down the road, not with reduced motion', () => {
+  const { visualizer, root } = build();
+  const car = root.getObjectByName('Coche');
+  const step = (beat, reducedMotion = false) => visualizer.update({ values: { ...quiet, beat }, time: 0, delta: 1 / 60, reducedMotion });
+  step(0.2);
+  assert.equal(car.visible, false, 'no car without a beat');
+  step(1, true);
+  assert.equal(car.visible, false, 'reduced motion: no car');
+  step(1);
+  assert.equal(car.visible, true, 'a strong beat brings a car');
+  assert.ok(car.position.x > -4.3, 'towards Villalpando it drives in the right-hand lane');
+  const z0 = car.position.z;
+  step(0);
+  assert.ok(car.position.z < z0, 'it drives towards the town');
+  for (let i = 0; i < 60 * 30 && car.visible; i++) step(1);
+  assert.equal(car.visible, false, 'it leaves the scene; only one at a time');
+  step(1);
+  assert.ok(car.visible && car.position.x < -4.3, 'the next one comes back in the other lane');
+});
