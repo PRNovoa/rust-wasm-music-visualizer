@@ -24,11 +24,15 @@ const RETICLE_RADIUS = 0.03;
 const RETICLE_TICK = [0.036, 0.05];
 /** Palanca (decisión 46): inclinación máxima de 0,35 rad (≈20°) con la velocidad de la nave. */
 const STICK_TILT = 0.35;
-/** Luz interior (decisión 47): sobre la cabeza del piloto, 2,5 m de alcance (la criatura está a ≥ 5). */
 /** Bocas de los dos cañones en coordenadas de la nave (ojo en el origen, mira a −Z): a los lados del cristal,
  * apenas por debajo del ojo y por delante del morro. Más abajo (y = −0,45) el salpicadero tapaba casi todo el
  * rayo, porque la criatura queda justo por encima de él (Designed, comprobado con capturas). */
 const MUZZLES = [[-0.6, -0.12, -1.4], [0.6, -0.12, -1.4]];
+/** Fogonazo (decisión 50): brillo en la boca 0,25 s; la luz solo destella si el láser lleva destello (≤ 3/s)
+ * y nunca con movimiento reducido. Luz cian de 3 m de alcance: ilumina la cabina, no a la criatura. */
+const GUN_FLASH_LIFE = 0.25;
+const GUN_LIGHT = { color: '#9ffcff', intensity: 8, distance: 3 };
+/** Luz interior (decisión 47): sobre la cabeza del piloto, 2,5 m de alcance (la criatura está a ≥ 5). */
 const COCKPIT_LIGHT = { color: '#cfefff', intensity: 4, distance: 2.5, position: [0, 0.35, 0.25] };
 
 const unit = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
@@ -60,6 +64,11 @@ export function createShip({ THREE, scene, camera, options = {} }) {
   light.position.set(...COCKPIT_LIGHT.position);
   rig.add(light);
 
+  const guns = buildGuns(THREE);
+  guns.forEach((gun, i) => { gun.position.set(...MUZZLES[i]); rig.add(gun); });
+  let gunTimer = 0;
+  let gunStrength = 0;
+
   let active = false;
   let loading = false;
   let disposed = false;
@@ -69,6 +78,19 @@ export function createShip({ THREE, scene, camera, options = {} }) {
   const target = new THREE.Vector3();
   const headTurn = new THREE.Quaternion();
   const headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+
+  /** El fogonazo se apaga solo: brillo que encoge y luz que baja hasta 0. */
+  function updateGuns(dt) {
+    const k = gunTimer / GUN_FLASH_LIFE;
+    for (const gun of guns) {
+      const glow = gun.getObjectByName('muzzle-flash');
+      glow.visible = gunTimer > 0;
+      glow.scale.setScalar(0.4 + 0.6 * k);
+      glow.material.opacity = 0.9 * k;
+      gun.getObjectByName('muzzle-light').intensity = gunTimer > 0 ? GUN_LIGHT.intensity * gunStrength * k : 0;
+    }
+    gunTimer = Math.max(0, gunTimer - dt);
+  }
 
   function load() {
     if (loading) return;
@@ -101,8 +123,9 @@ export function createShip({ THREE, scene, camera, options = {} }) {
      * pose: { position, target } de flight.js; head: { yaw, pitch } de createHeadLook; stick: { x, y } en −1..1
      * (x = velocidad lateral, y = velocidad hacia fuera; W la hace negativa y empuja la palanca adelante).
      */
-    update({ pose, head = {}, stick = {} }) {
+    update({ pose, head = {}, stick = {}, delta = 0 }) {
       if (disposed) return;
+      updateGuns(Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0);
       rig.position.set(...pose.position);
       rig.quaternion.setFromRotationMatrix(look.lookAt(rig.position, target.set(...pose.target), up));
       headEuler.set(Number.isFinite(head.pitch) ? head.pitch : 0, Number.isFinite(head.yaw) ? head.yaw : 0, 0);
@@ -111,6 +134,11 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       // Palanca en coordenadas de la cabina (mira a +Z): +X de giro empuja la punta hacia delante,
       // +Z de giro la lleva a −X, que es la derecha del piloto.
       if (stickPivot) stickPivot.rotation.set(-STICK_TILT * unit(stick.y), 0, STICK_TILT * unit(stick.x));
+    },
+    /** Fogonazo en las dos bocas al disparar el láser. flash: el disparo lleva destello (firing.js ya limita a 3/s). */
+    flashGuns({ flash, reducedMotion }) {
+      gunTimer = GUN_FLASH_LIFE;
+      gunStrength = flash && !reducedMotion ? 1 : 0;
     },
     /** Posición en el mundo de los dos cañones (escribe en `out`, dos Vector3). */
     muzzles(out) {
@@ -130,6 +158,35 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       disposeTree(rig);
     },
   };
+}
+
+/**
+ * Dos cañones (decisión 50): cañón oscuro que sale hacia atrás desde la boca, anillo cian en la punta (como
+ * cargado), fogonazo aditivo y luz puntual en la boca. Geometrías y materiales compartidos, creados una vez.
+ * "muzzle" está en el origen de cada cañón: de ahí nace el rayo (ship.muzzles()).
+ */
+function buildGuns(THREE) {
+  // Finos: están a ~1,5 m de la cámara y más gruesos tapaban los lados de la vista (comprobado con capturas).
+  const barrelGeometry = new THREE.CylinderGeometry(0.016, 0.022, 0.35, 12);
+  barrelGeometry.rotateX(Math.PI / 2).translate(0, 0, 0.175); // a lo largo de +Z: hacia atrás desde la boca
+  const ringGeometry = new THREE.TorusGeometry(0.024, 0.005, 8, 24);
+  const flashGeometry = new THREE.SphereGeometry(0.06, 12, 8);
+  const metal = new THREE.MeshStandardMaterial({ color: '#2b3340', metalness: 0.8, roughness: 0.35, emissive: '#0b2a33', emissiveIntensity: 0.6 });
+  const ring = new THREE.MeshBasicMaterial({ color: '#5ef2e0', toneMapped: false, fog: false });
+  const flash = new THREE.MeshBasicMaterial({ color: '#c9fdff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
+  return ['gun-left', 'gun-right'].map((name) => {
+    const gun = new THREE.Group();
+    gun.name = name;
+    const muzzle = new THREE.Object3D();
+    muzzle.name = 'muzzle';
+    const glow = new THREE.Mesh(flashGeometry, flash);
+    glow.name = 'muzzle-flash';
+    glow.visible = false;
+    const light = new THREE.PointLight(GUN_LIGHT.color, 0, GUN_LIGHT.distance, 2);
+    light.name = 'muzzle-light';
+    gun.add(new THREE.Mesh(barrelGeometry, metal), new THREE.Mesh(ringGeometry, ring), muzzle, glow, light);
+    return gun;
+  });
 }
 
 /** Aro, marcas y punto central, como un HUD proyectado en el cristal. Se dibuja encima del vidrio. */

@@ -189,3 +189,56 @@ test('los dos cañones están a los lados de la nave, por delante y por debajo d
   assert.ok(left.y < 0 && left.z < 0, 'por debajo y por delante del ojo');
   ship.dispose();
 });
+
+// ---------- Cañones visibles y fogonazo (el láser no debe salir "de la nada") ----------
+
+test('hay dos cañones dibujados cuya boca coincide con el origen del láser', async () => {
+  const { ship, scene } = await flying();
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0 });
+  scene.updateMatrixWorld(true);
+  const muzzles = ship.muzzles([new THREE.Vector3(), new THREE.Vector3()]);
+  ['gun-left', 'gun-right'].forEach((name, i) => {
+    const gun = ship.rig.getObjectByName(name);
+    assert.ok(gun, name);
+    const tip = gun.getObjectByName('muzzle').getWorldPosition(new THREE.Vector3());
+    assert.ok(tip.distanceTo(muzzles[i]) < 1e-6, `${name}: la boca está donde nace el rayo`);
+  });
+  ship.dispose();
+});
+
+test('al disparar con destello, fogonazo y luz en la boca que se apagan solos en ~0,25 s', async () => {
+  const { ship } = await flying();
+  const glow = ship.rig.getObjectByName('gun-left').getObjectByName('muzzle-flash');
+  const light = ship.rig.getObjectByName('gun-left').getObjectByName('muzzle-light');
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0 });
+  assert.equal(glow.visible, false);
+  assert.equal(light.intensity, 0);
+  ship.flashGuns({ flash: true, reducedMotion: false });
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0 });
+  assert.ok(glow.visible && light.intensity > 1, `luz ${light.intensity}`);
+  for (let i = 0; i < 18; i++) ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 1 / 60 });
+  assert.equal(glow.visible, false);
+  assert.equal(light.intensity, 0);
+  ship.dispose();
+});
+
+test('sin destello o con movimiento reducido: brillo suave en la boca, sin destello de luz', async () => {
+  for (const shot of [{ flash: false, reducedMotion: false }, { flash: true, reducedMotion: true }]) {
+    const { ship } = await flying();
+    ship.flashGuns(shot);
+    ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0 });
+    const gun = ship.rig.getObjectByName('gun-right');
+    assert.ok(gun.getObjectByName('muzzle-flash').visible, 'se ve que dispara');
+    assert.equal(gun.getObjectByName('muzzle-light').intensity, 0, `sin destello: ${JSON.stringify(shot)}`);
+    ship.dispose();
+  }
+});
+
+test('los cañones se crean una sola vez: disparar mil veces no crea geometrías ni materiales', async () => {
+  const { ship } = await flying();
+  const count = () => { const set = new Set(); ship.rig.traverse((o) => { if (o.geometry) set.add(o.geometry); if (o.material) set.add(o.material); }); return set.size; };
+  const before = count();
+  for (let i = 0; i < 1000; i++) { ship.flashGuns({ flash: i % 2 === 0, reducedMotion: false }); ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 1 / 60 }); }
+  assert.equal(count(), before);
+  ship.dispose();
+});

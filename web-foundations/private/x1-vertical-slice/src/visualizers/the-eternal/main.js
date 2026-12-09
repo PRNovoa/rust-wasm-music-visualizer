@@ -1,4 +1,4 @@
-// Punto de entrada de The Eternal. Copia adaptada de src/main.js del host.
+/// Punto de entrada de The Eternal. Copia adaptada de src/main.js del host.
 // Cambios respecto al host (ver README.md):
 //  - carga MI kernel (wasm/the_eternal_kernel.wasm con ?url) y comprueba MIS exports;
 //  - suaviza las 4 características con envelope (ataque rápido, caída lenta) en vez de smooth;
@@ -421,7 +421,7 @@ function animate(now) {
     const aim = visualizer?.aimPoint(aimPoint)?.toArray();
     const pose = flight.update({ keys: flightKeys, delta, aim });
     const { azimuth, distance } = flight.motion;
-    ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance } });
+    ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance }, delta });
   }
   // Disparos (paso 4 de A2): solo en modo nave y con la música sonando. Láser en cada onset de graves hacia
   // una parte del cuerpo; trazadoras con la energía hacia el torso. firing.js decide, weapons.js dibuja.
@@ -435,6 +435,7 @@ function animate(now) {
       const target = visualizer?.partPosition(laser.part, hitPoint);
       if (!target) continue;
       weapons.fireLaser(guns, target, laser.flash);
+      ship.flashGuns({ flash: laser.flash, reducedMotion: $('motion').checked });
       shots.lasers++; shots.flashes += Number(laser.flash); shots.lastPart = laser.part;
     }
     const aim = visualizer?.aimPoint(hitPoint);
