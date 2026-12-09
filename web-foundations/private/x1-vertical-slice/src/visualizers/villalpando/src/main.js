@@ -640,6 +640,7 @@ if (import.meta.hot) import.meta.hot.dispose(dispose);
 // Opt-in read-only diagnostics. No file contents or recording, inspired by First Light.
 if (new URLSearchParams(location.search).has('test')) {
   window.__scene = scene;
+  window.__view = () => ({ camera, orbit });
   window.orreryTest = () => ({
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
