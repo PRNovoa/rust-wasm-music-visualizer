@@ -1,8 +1,12 @@
-# The Eternal — instrumento cinético (fase A1)
+# The Eternal — instrumento cinético (fases A1 y A2)
 
 Una criatura estilizada y articulada ("The Eternal") flota en un cosmos oscuro y **reacciona a la música
 local**: late, da palmadas en los golpes de graves, estira los brazos con la energía y aletea los tentáculos
 como si volara. La página entera es el espacio de la criatura; la interfaz es el HUD de una cabina.
+
+**A2 — modo nave (tecla N):** te sientas en la cabina de una nave que vuela alrededor de la criatura (WASD,
+Space/Shift) y **le dispara sola en cada golpe de graves**. Cada impacto la sacude, la enrojece y la hace crecer;
+al perder toda la vida estalla en una **mega explosión** y entra en **furia** unos segundos, y después vuelve.
 
 Reto "Hacer Visible el Sonido" (UDIT). Cadena obligatoria:
 
@@ -26,11 +30,11 @@ Sin el `.wasm`, Vite para con un mensaje que dice qué comando ejecutar. Diagnó
 ## Cómo probar
 
 ```sh
-cargo test --manifest-path src/visualizers/the-eternal/rust/Cargo.toml   # 17 tests del kernel
+cargo test --manifest-path src/visualizers/the-eternal/rust/Cargo.toml   # 25 tests del kernel
 cargo clippy --manifest-path src/visualizers/the-eternal/rust/Cargo.toml --all-targets -- -D warnings
 node src/visualizers/the-eternal/test/wasm-boundary.mjs                  # frontera Wasm (el binario real)
-node --test 'src/visualizers/the-eternal/test/*.test.mjs'                # 36 tests: criatura, rig, presets
-npx playwright test --config src/visualizers/the-eternal/playwright.config.js  # 5 e2e en Chromium (puerto 4174)
+node --test 'src/visualizers/the-eternal/test/*.test.mjs'                # 119 tests: criatura, presets, nave, vuelo, disparos, combate, explosión
+npx playwright test --config src/visualizers/the-eternal/playwright.config.js  # 13 e2e en Chromium (puerto 4174)
 npm test && npm run build                                                # suite y build del host (sin cambios)
 ```
 
@@ -40,7 +44,8 @@ npm test && npm run build                                                # suite
 | Silencio → reposo | Rust (`*_silence_*`), `presets.test.mjs` y `the-eternal.test.mjs` ("silencio: los huesos…") |
 | Entrada inválida o fallo | NaN/∞ en Rust y Wasm; GLB que devuelve 404 en `the-eternal.test.mjs` y en el e2e (mensaje legible, la música sigue) |
 | Transporte (play, pausa, seek, reinicio) | `test/e2e/the-eternal.spec.js`: play (la criatura reacciona), pausa (vuelve al reposo), seek, R, atajos, presets, movimiento reducido |
-| `dispose` doble y recursos liberados | `the-eternal.test.mjs` (doble `dispose` y GLB que llega tarde) |
+| `dispose` doble y recursos liberados | `the-eternal.test.mjs`, `ship.test.mjs`, `weapons.test.mjs`, `explosion.test.mjs` (doble `dispose`, cargas tardías, recursos creados una sola vez) |
+| Modo nave (A2) | `ship`, `flight`, `firing`, `weapons`, `combat`, `explosion` (`*.test.mjs`) y 6 e2e: entrar/salir, vuelo, mirar, disparos, combate, barra de vida |
 
 ## Qué copié del host, qué importo y por qué
 
@@ -64,10 +69,17 @@ npm test && npm run build                                                # suite
 | `the-eternal.js` | `createVisualizer`: GLB asíncrono, estrellas, luces, clip del autor, huesos, `dispose` |
 | `presets.js` | Tabla de los 3 presets y driver música → canales (con mi kernel) |
 | `the-eternal.css` | HUD de cabina con 3 estilos (Fighter, Holographic, None) y versión móvil |
+| `ship.js` *(A2)* | La nave: cabina Wasp pegada a la nave, la cámara es la cabeza del piloto, mira en el cristal, palanca, cañones, luz y pantallas con vida/BPM |
+| `flight.js` *(A2)* | Vuelo con inercia (muelle de Rust), límites, punto de mira = torso real, mirar con el ratón |
+| `firing.js` *(A2)* | Cuándo y a qué se dispara: láser en cada onset, parte repetible, tope de 3 destellos/s, trazadoras |
+| `weapons.js` *(A2)* | Rayos, trazadoras instanciadas y destello de impacto |
+| `combat.js` *(A2)* | Vida (`health` de Rust), retroceso (`spring`), golpe de rojo, crecimiento ×2, furia y momento de la explosión |
+| `explosion.js` *(A2)* | Mega explosión: chispas, onda, núcleo y sacudida, con límites de seguridad |
 | `test/*.test.mjs`, `test/wasm-boundary.mjs` | Tests en Node (criatura, rig, presets) y frontera Wasm |
 | `playwright.config.js`, `test/e2e/the-eternal.spec.js` | e2e de mi página (copia adaptada de la config del host; el spec sigue el patrón de `instrument.spec.js`) |
 | `assets/modelo3d.glb` | El modelo (1k, 8,9 MB), ver `CREDITS.md` |
-| `CLAUDE.md` | Reglas de trabajo y **decisiones tomadas** (1–33) |
+| `assets/spacefighter_cockpit_wasp_interdictor.glb` *(A2)* | La cabina (4,5 MB), ver `CREDITS.md` |
+| `CLAUDE.md` | Reglas de trabajo y **decisiones tomadas** (1–59) |
 | `AI-USE.md` | Declaración de uso de IA |
 
 ## Mi kernel Rust en lenguaje llano
@@ -80,7 +92,12 @@ llama pasa el valor anterior. NaN, ∞ o fuera de rango cuentan como silencio; l
 | `envelope(previous, input, delta, attack_s, release_s)` | Sigue al sonido con dos velocidades: sube rápido, baja despacio, en segundos | 0–1 | `smooth` tiene una sola velocidad |
 | `shape(x, knee, gamma)` | Umbral + curva de potencia: el sonido suave mueve poco y el fuerte mucho | 0–1 | `aperture`, `core_scale`… son rectas |
 | `tentacle_wave(phase, distance, amplitude)` | Ola que viaja del cuerpo a la punta; la punta se mueve más (`distance^1,5`) | ±0,6 rad | Es la única espacial: mezcla tiempo (fase) y posición |
-| `glow(energy, knee, gamma)` | Brillo de ojos y Sun: nunca se apaga del todo | 0,2–2,5 | Como `radiance`, pero con curva y umbral |
+| `glow(energy, knee, gamma)` | Brillo de la criatura: nunca se apaga del todo | 0,2–2,5 | Como `radiance`, pero con curva y umbral |
+| `spring_pos` / `spring_vel` *(A2)* | Muelle amortiguado con **solución exacta**: posición y velocidad tras `delta` s. Rebota (ζ < 1) o no (ζ ≥ 1) | finito, acotado | El profesor no tiene inercia; al ser exacto, 4 pasos de 0,25 s = 1 paso de 1 s y nunca gana energía |
+| `health(previous, damage, delta, regen)` *(A2)* | Vida 0..1: el daño resta (uno negativo no cura) y se regenera en segundos | 0–1 | Estado explícito, igual que `smooth` |
+
+Usos en A2: el muelle da la inercia de la nave, el regreso de la cabeza, el seguimiento del torso, el retroceso
+de cada impacto (rebota) y las transiciones; `health` lleva la vida; `envelope` también el crecimiento ×2.
 
 ## Correspondencias (Measured → Designed)
 
@@ -91,6 +108,8 @@ llama pasa el valor anterior. NaN, ∞ o fuera de rango cuentan como silencio; l
 | BPM (`rhythm.js` del host) | Computed | fase integrada en `presets.js` | 1 aleteo de los tentáculos cada 2 golpes (`tentacle_wave`) |
 | Agudos | Measured | `shape` | Las estrellas titilan |
 | Silencio | — | todas | Reposo: la criatura "duerme" con el clip del autor lento |
+| Onset de graves *(A2, modo nave)* | Computed | — | Láser a una parte del cuerpo (repetible por el instante del onset) |
+| Impactos *(A2)* | Designed (juego) | `health`, `spring_*`, `envelope` | Retroceso con rebote, rojo progresivo, crecimiento hasta ×2, explosión y furia a vida 0 |
 
 Ningún "beat" se deduce de la energía de una banda: los golpes son los **onsets** que detecta la regla del host.
 La música real llega baja, así que hay una **ganancia de entrada Designed** (energía ×4, agudos ×12) calibrada
@@ -110,9 +129,29 @@ offsets de huesos y el aleteo de vuelo.
 Cada frame el orden es fijo: **reposo → clip del autor → canales**, así que nada se acumula y la pose es
 repetible tras pausa, seek o reinicio (que además reinician envolventes y fase).
 
+## Modo nave (A2)
+
+| Control | Qué hace |
+| --- | --- |
+| **N** o botón Ship | Entrar / salir de la nave (la cabina se descarga la primera vez) |
+| **W/S**, **A/D**, **Space/Shift** | Acercarse/alejarse (5–14), rodear a la criatura, subir/bajar (−4…+6); inercia del muelle de Rust; la nave siempre apunta al torso |
+| **Arrastrar** | Girar la cabeza dentro de la cabina (±70°/±40°); al soltar vuelve al frente |
+| **P** | Play / pausa dentro de la nave (Space es "subir"; fuera de la nave Space vuelve a ser Play, como en el host) |
+
+- Disparos solo con música y dentro de la nave: un láser por onset de graves (dos cañones con fogonazo) y trazadoras con la energía.
+- Vida en el HUD (`<meter>` "Creature") y en las tres pantallas de la cabina (vida, BPM y estado del blanco).
+- Vida 0 → mega explosión → 4 s de furia (roja, más grande y exagerada, el universo late el doble) → vida llena. Es eterna: nunca muere.
+- Seek, R o salir de la nave reinician el combate.
+- **Descartado tras probarlo:** la vista exterior de la nave (decisión 54).
+
+### Seguridad (decisión 42)
+
+- Como mucho **3 destellos por segundo**: por encima, el láser dispara sin destello. Nunca un destello a pantalla completa: el núcleo de la explosión y su onda tienen radio máximo y la cámara nunca queda dentro.
+- **Movimiento reducido**: sin destellos ni sacudida de cámara, láser fino, balas lentas, el 25 % de las chispas, retroceso al 15 %.
+
 ## Accesibilidad, estados y modos
 
-- Atajos del host intactos (Espacio, L, M, flechas, R, ?), más **Esc** (cierra panel) y **U** (universo).
+- Atajos del host intactos (Espacio, L, M, flechas, R, ?), más **Esc** (cierra panel), **U** (universo) y, en A2, **N**, **P**, **WASD**, **Space/Shift**. La única excepción es Space dentro de la nave (decisión 20).
 - Estados visibles: cargando Rust/Wasm, cargando o error del modelo (la música sigue funcionando), WebGL no disponible o perdido.
 - **Movimiento reducido**: canales al 15 %, clip casi parado y universo sin pulso ni titileo; la luz sigue al sonido.
 - **Universe** (botón o U): estrellas quietas para fijarse solo en la criatura.
@@ -120,14 +159,21 @@ repetible tras pausa, seek o reinicio (que además reinician envolventes y fase)
 
 ## Rendimiento
 
-Medido con Chromium headless **sin GPU** (rasterizado por software): 25–28 FPS a 1280×720, 77–82 draw calls.
+Medido con Chromium headless **sin GPU** (rasterizado por software): 25–28 FPS a 1280×720 sin nave, 77–82 draw
+calls; **dentro de la nave y disparando baja a ~6–13 FPS** en ese entorno sin GPU.
 **No he medido con GPU real** ni el p95 del intervalo de frame. El **respaldo automático y forzable** (menos
 estrellas, sin sombras, menor pixel ratio) **está pendiente** para la fase A3 (decisión 23); ya existe la opción
 `starCount` en `createVisualizer`.
 
+## Lo que encontré y corregí en A2 (para la defensa)
+
+- **Materiales unlit:** los dos materiales de la criatura son `KHR_materials_unlit` (→ `MeshBasicMaterial`, sin emisivo ni luces). El brillo de A1 nunca se había visto con el modelo real; ahora actúa sobre su color.
+- **Rig Rigify:** los pulgares cuelgan de la cadena ORG y no de la DEF; cada brazo gira junto a su gemelo con el mismo giro visto desde el padre.
+- **Punto de mira:** el centro de la caja del modelo cae fuera del cuerpo visto desde la espalda; la nave apunta al torso (huesos).
+- **Cabina:** mira a +Z (girada 180°), el metal sin mapa de entorno reflejaba negro, y la textura de los monitores está invertida en vertical.
+
 ## Próximas fases
 
-- **A2**: modo nave (cabina Wasp Interdictor, WASD + Space/Shift, disparos en los onsets, impactos y barra de vida).
-- **A3**: rendimiento y respaldo, pulido; si da tiempo, apuntar a partes del cuerpo.
+- **A3**: contraataque de la furia (lanza sus planetas, 3 corazones, aturdimiento, pantalla "Defeated"; decisión 59), respaldo de rendimiento y medición con GPU; si da tiempo, apuntar a partes del cuerpo.
 
 Créditos completos en `CREDITS.md`; uso de IA en `AI-USE.md`.

@@ -1,6 +1,7 @@
-# Declaración de uso de IA — The Eternal (fase A1)
+# Declaración de uso de IA — The Eternal (fases A1 y A2)
 
-**Herramienta:** Claude Code (modelo Claude Opus 5.5, Anthropic), en terminal, del 4 al 9 de diciembre de 2026.
+**Herramienta:** Claude Code (modelo Claude Opus 5.5, Anthropic), en terminal, del 4 al 9 de diciembre de 2026
+(A1) y el 9 de diciembre de 2026 (A2).
 
 **Cómo la usé:** la IA investigó el código del host y el GLB en solo lectura, me propuso opciones con su
 coste y riesgo, y yo decidí. Después escribió el código paso a paso: primero el test (lo veía fallar), luego el
@@ -50,7 +51,7 @@ Leyenda: **Aceptada** (tal cual), **Modificada** (la cambié yo), **Rechazada**.
 | 18 | Quedarse con un solo preset | **Modificada**: me quedo con **Pulse, Arms y Pulse + Arms** (por defecto), elegibles | 14 tests del driver |
 | 19 | Dejar `tentacle_wave` sin usar o borrarla al quitar Ripple | **Rechazada**: la quiero, pero como **aleteo de vuelo a 2 tiempos** (1 aleteo cada 2 golpes del BPM) | Test de fase; 7 aleteos en 7,7 s a 110 BPM |
 
-## Modo nave (A2, solo decisiones)
+## Modo nave: diseño (decidido al final de A1)
 
 | # | Propuesta de la IA | Mi decisión |
 | --- | --- | --- |
@@ -69,3 +70,43 @@ Leyenda: **Aceptada** (tal cual), **Modificada** (la cambié yo), **Rechazada**.
   test, no el código, después de comprobar la causa.
 - La IA no vio en el paso 5 que el brillo de los ojos no reaccionaba con música real (lo probó solo con el tono
   de prueba); se detectó en el paso del universo.
+
+---
+
+# Fase A2: modo nave
+
+Mismo método: la IA investigaba en solo lectura (cabina GLB, ejes del rig, UV de los monitores), proponía
+opciones con coste y riesgo, yo decidía, y escribía test primero. Cada fallo que vi yo en pantalla se reprodujo
+con un test antes de arreglarlo.
+
+| # | Propuesta de la IA | Mi decisión | Cómo lo verifiqué |
+| --- | --- | --- | --- |
+| 25 | Rust: muelle exacto (`spring_pos/vel`) y vida (`health`) | Aceptada | 25 tests nativos (30 = 144 Hz, nunca explota); frontera Wasm con 7 exports |
+| 26 | Cabina pegada a la cámara, ojo del piloto estimado | **Corregida por capturas**: se veía el respaldo y luego dentro del asiento; la cabina mira a +Z | Perfil del GLB por la línea central + capturas |
+| 27 | Vuelo orbitando con límites e inercia | Aceptada | 9 tests (límites, nunca dentro, 30 = 144 Hz) y e2e con WASD |
+| 28 | — | **Pedido mío**: mira más pequeña en el cristal, mirar dentro con el ratón, palanca que se mueve, más luz | Tests de cabeza/palanca/luz; capturas |
+| 29 | — | **Fallo que vi yo**: desde la espalda la mira no apuntaba al cuerpo. La IA apuntó al torso real (huesos) | Test + captura desde detrás |
+| 30 | Pestañas del HUD tapando la palanca: 3 opciones | Elegí pequeñas y semitransparentes | Comprobación de opacidad y foco |
+| 31 | Disparos: láser en onsets + trazadoras, blanco repetible, tope de destellos | Aceptada | 7 tests de lógica, 6 de dibujo, e2e del tope de 3/s |
+| 32 | — | **Fallos que vi yo**: el láser salía "de la nada" y los cañones flotaban. Cañones visibles con fogonazo, asentados en el casco medido | Tests (boca = origen del rayo, soporte hasta el casco) + capturas |
+| 33 | Vista exterior de la nave (solo la cápsula, como prueba fácil de quitar) | **Rechazada tras probarla**: no me gustó; se quitó entera | Suite verde tras quitarla |
+| 34 | Mapa de entorno solo para la nave (su metal reflejaba negro) | Aceptada; se quedó aunque se quitara la vista exterior | Capturas de la cabina más clara |
+| 35 | Impactos, vida y furia con muelle y `health` | Aceptada | 8 tests de combate + e2e |
+| 36 | — | **Idea mía**: mega explosión a vida 0 y más rojo con cada disparo. La IA añadió límites de seguridad (sin destello a pantalla completa) | 7 tests de explosión, capturas |
+| 37 | — | **Idea mía**: que crezca hasta ×2 al perder la vida | Tests (×2 alrededor del centro), capturas a 100/50/0 % |
+| 38 | Barra de vida en el HUD + pantallas de la cabina | Aceptada | 4 tests con canvas falso, e2e del `<meter>`, capturas de los monitores |
+| 39 | Contraataque de la furia: diseño en 4 preguntas | **Modificada**: elegí sus propios planetas (más riesgo) y pantalla de derrota; va en A3 | Decisión 59 en `CLAUDE.md` |
+
+## Errores de la IA en A2 que se corrigieron
+
+- **El más importante:** los materiales de la criatura son *unlit*. El brillo de A1 nunca se había visto con el
+  modelo real porque el código solo buscaba materiales con emisivo y los tests usaban uno falso que sí lo tenía.
+  Se descubrió al no verse la furia en pantalla; ahora hay tests con un material unlit como el real.
+- La "luz roja" de la furia no hacía nada (materiales unlit) y se quitó.
+- La cabina mirando al revés; los cañones bajo el salpicadero (el rayo quedaba tapado); el rayo como franja ancha
+  cerca de la cámara (ahora cono); los monitores primero boca abajo y luego en espejo.
+- Tests propios mal planteados y corregidos tras comprobar la causa: una aserción que siempre era verdadera,
+  `angleTo` y `-0`, pasos de tiempo mayores que el recorte de 0,1 s, ventanas de tiempo cortas, una vida > 1
+  imposible y dos lecturas separadas que se comparaban como si fueran del mismo instante.
+- Algunos tests se escribieron junto con el código y no se vieron fallar antes; está anotado en los commits.
+- Rendimiento: dentro de la nave, en Chromium sin GPU, baja a ~6–13 FPS. No se ha medido con GPU real (A3).
