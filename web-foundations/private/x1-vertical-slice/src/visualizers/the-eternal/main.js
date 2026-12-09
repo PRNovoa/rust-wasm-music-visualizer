@@ -14,6 +14,8 @@ import { createVisualizer } from './the-eternal.js';
 import { DEFAULT_PRESET, PRESETS, createPresetDriver } from './presets.js';
 import { createShip } from './ship.js';
 import { createFlight, createHeadLook } from './flight.js';
+import { createFiring } from './firing.js';
+import { createWeapons } from './weapons.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -45,7 +47,12 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, ship, fatalError;
+let kernel, renderer, orbit, visualizer, ship, weapons, fatalError;
+const firing = createFiring();
+/** Recuento de disparos para el diagnóstico ?test=1 (los e2e comprueban el límite de destellos con él). */
+const shots = { lasers: 0, flashes: 0, tracers: 0, lastPart: null };
+const guns = [new THREE.Vector3(), new THREE.Vector3()];
+const hitPoint = new THREE.Vector3();
 let disposed = false;
 let contextLost = false;
 let smoothed = silence();
@@ -176,6 +183,7 @@ try {
   orbit.minPolarAngle = 0.35;
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
+  weapons = createWeapons({ THREE, scene });
   ship = createShip({ THREE, scene, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus, tentacleWave: (...args) => kernel?.tentacle_wave(...args) ?? 0 } });
   centerCamera();
@@ -415,6 +423,24 @@ function animate(now) {
     const { azimuth, distance } = flight.motion;
     ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance } });
   }
+  // Disparos (paso 4 de A2): solo en modo nave y con la música sonando. Láser en cada onset de graves hacia
+  // una parte del cuerpo; trazadoras con la energía hacia el torso. firing.js decide, weapons.js dibuja.
+  const fired = firing.update({
+    onsetPulse: features.beatPulse, energy: clamp(raw.rms * INPUT_GAIN.rms), time, delta,
+    active: Boolean(ship?.active && transport.playing), reducedMotion: $('motion').checked,
+  });
+  if (fired.lasers.length || fired.tracers) {
+    ship.muzzles(guns);
+    for (const laser of fired.lasers) {
+      const target = visualizer?.partPosition(laser.part, hitPoint);
+      if (!target) continue;
+      weapons.fireLaser(guns, target, laser.flash);
+      shots.lasers++; shots.flashes += Number(laser.flash); shots.lastPart = laser.part;
+    }
+    const aim = visualizer?.aimPoint(hitPoint);
+    if (aim && fired.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
+  }
+  weapons?.update(delta, $('motion').checked);
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
@@ -455,6 +481,7 @@ function dispose() {
   orbit?.dispose();
   visualizer?.dispose();
   ship?.dispose();
+  weapons?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
@@ -467,7 +494,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion,
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion, shots: { ...shots },
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

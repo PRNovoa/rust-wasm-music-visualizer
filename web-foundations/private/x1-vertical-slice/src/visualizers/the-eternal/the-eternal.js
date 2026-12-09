@@ -157,6 +157,17 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       aimHead.setFromMatrixPosition(rig.head.matrixWorld);
       return out.add(aimHead).multiplyScalar(0.5);
     },
+    /**
+     * Posición en el mundo de una parte que se puede golpear (A2, decisión 38): head, body, upperL/upperR
+     * (manos de los brazos de arriba), lowerL/lowerR (manos de los de abajo) o tentacle (punta de una cadena).
+     * Si el hueso no existe, el punto de mira (torso). null si el modelo no ha cargado.
+     */
+    partPosition(part, out) {
+      const bone = rig?.parts?.[part];
+      if (!bone) return this.aimPoint(out);
+      bone.updateWorldMatrix(true, false);
+      return out.setFromMatrixPosition(bone.matrixWorld);
+    },
     resize() {},
     dispose() {
       if (disposed) return;
@@ -200,13 +211,20 @@ function buildRig(THREE, model) {
   };
   const armBones = Object.values(arms).filter(Boolean).flatMap((a) => [a.def, a.org]);
   const touched = [sun, ...chains.flat(), ...armBones].filter(Boolean);
+  // Partes que pueden recibir un disparo (firing.js elige cuál). "body" usa el punto de mira (torso).
+  const parts = {
+    head,
+    upperL: find(/^DEF-hand\.?L_\d/), upperR: find(/^DEF-hand\.?R_\d/),
+    lowerL: find(/^DEF-hand\.?L\.?001_/), lowerR: find(/^DEF-hand\.?R\.?001_/),
+    tentacle: chains[0]?.at(-1) ?? null,
+  };
   const rest = new Map(touched.map((b) => [b, { quaternion: b.quaternion.clone(), scale: b.scale.clone() }]));
   const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
   const turn = new THREE.Quaternion();
   const inParent = new THREE.Quaternion();
   const inverse = new THREE.Quaternion(); // reutilizado: sin asignaciones de memoria por frame
   return {
-    body, head, sun, chains, arms,
+    body, head, sun, chains, arms, parts,
     /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
     restore() {
       for (const [bone, pose] of rest) { bone.quaternion.copy(pose.quaternion); bone.scale.copy(pose.scale); }

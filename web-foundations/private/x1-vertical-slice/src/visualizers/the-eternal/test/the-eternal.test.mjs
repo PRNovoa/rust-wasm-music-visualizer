@@ -373,3 +373,24 @@ test('aimPoint: antes de cargar no hay; después es el punto medio entre el cuer
   assert.ok(Math.abs(aim.z) > 0.01, 'no es el centro de la caja: la criatura está curvada');
   visualizer.dispose();
 });
+
+test('partPosition: cabeza = hueso de la cabeza; cuerpo = punto de mira; sin ese hueso, el punto de mira', async () => {
+  const loader = deferredLoader();
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features: silence(), options: { loadModel: loader.load, starCount: 1, tentacleWave } });
+  assert.equal(visualizer.partPosition('head', new THREE.Vector3()), null, 'sin modelo, nada');
+  const gltf = riggedGltf();
+  gltf.scene.getObjectByName('Head_1_0523').position.set(0, 2, 0);
+  loader.resolve(gltf);
+  await tick();
+  visualizer.update(frame());
+  scene.updateMatrixWorld(true);
+  const head = scene.getObjectByName('Head_1_0523').getWorldPosition(new THREE.Vector3());
+  assert.ok(visualizer.partPosition('head', new THREE.Vector3()).distanceTo(head) < 1e-9);
+  const aim = visualizer.aimPoint(new THREE.Vector3());
+  assert.ok(visualizer.partPosition('body', new THREE.Vector3()).distanceTo(aim) < 1e-9);
+  assert.ok(visualizer.partPosition('lowerR', new THREE.Vector3()).distanceTo(aim) < 1e-9, 'el falso no tiene manos: cae en el cuerpo');
+  const tip = scene.getObjectByName('Tentacle002_0534').getWorldPosition(new THREE.Vector3());
+  assert.ok(visualizer.partPosition('tentacle', new THREE.Vector3()).distanceTo(tip) < 1e-9, 'tentáculo = su punta');
+  visualizer.dispose();
+});

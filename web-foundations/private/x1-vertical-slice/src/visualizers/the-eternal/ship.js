@@ -25,6 +25,10 @@ const RETICLE_TICK = [0.036, 0.05];
 /** Palanca (decisión 46): inclinación máxima de 0,35 rad (≈20°) con la velocidad de la nave. */
 const STICK_TILT = 0.35;
 /** Luz interior (decisión 47): sobre la cabeza del piloto, 2,5 m de alcance (la criatura está a ≥ 5). */
+/** Bocas de los dos cañones en coordenadas de la nave (ojo en el origen, mira a −Z): a los lados del cristal,
+ * apenas por debajo del ojo y por delante del morro. Más abajo (y = −0,45) el salpicadero tapaba casi todo el
+ * rayo, porque la criatura queda justo por encima de él (Designed, comprobado con capturas). */
+const MUZZLES = [[-0.6, -0.12, -1.4], [0.6, -0.12, -1.4]];
 const COCKPIT_LIGHT = { color: '#cfefff', intensity: 4, distance: 2.5, position: [0, 0.35, 0.25] };
 
 const unit = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(-1, v)) : 0);
@@ -107,6 +111,12 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       // Palanca en coordenadas de la cabina (mira a +Z): +X de giro empuja la punta hacia delante,
       // +Z de giro la lleva a −X, que es la derecha del piloto.
       if (stickPivot) stickPivot.rotation.set(-STICK_TILT * unit(stick.y), 0, STICK_TILT * unit(stick.x));
+    },
+    /** Posición en el mundo de los dos cañones (escribe en `out`, dos Vector3). */
+    muzzles(out) {
+      rig.updateWorldMatrix(true, false);
+      MUZZLES.forEach((point, i) => rig.localToWorld(out[i].set(...point)));
+      return out;
     },
     /** La mira sigue al estilo de HUD: oculta con "None" y del color de su tema. */
     setReticle({ visible, color }) {

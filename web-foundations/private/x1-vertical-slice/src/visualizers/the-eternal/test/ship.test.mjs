@@ -178,3 +178,14 @@ test('dispose antes de que termine la carga: la cabina que llega tarde no entra 
   assert.equal(scene.getObjectByName('cockpit_cockpit_0'), undefined);
   assert.ok(freed);
 });
+
+test('los dos cañones están a los lados de la nave, por delante y por debajo del ojo, y viajan con ella', async () => {
+  const { ship, scene } = await flying();
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 } });
+  scene.updateMatrixWorld(true);
+  const muzzles = ship.muzzles([new THREE.Vector3(), new THREE.Vector3()]);
+  const [left, right] = muzzles.map((m) => ship.rig.worldToLocal(m.clone()));
+  assert.ok(left.x < -0.3 && right.x > 0.3, 'uno a cada lado');
+  assert.ok(left.y < 0 && left.z < 0, 'por debajo y por delante del ojo');
+  ship.dispose();
+});

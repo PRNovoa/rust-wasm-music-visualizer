@@ -198,3 +198,38 @@ test('cabina (A2): arrastrar mira a un lado sin mover la nave, al soltar vuelve 
   await expect.poll(async () => Math.abs((await state(page)).stick.azimuth)).toBeLessThan(0.01);
   expect(errors).toEqual([]);
 });
+
+test('disparos (A2): solo en la nave y con música; un láser por onset; nunca más de 3 destellos por segundo', async ({ page }) => {
+  const errors = await open(page);
+  await loadBeats(page); // 120 BPM de graves durante 8 s
+  await page.locator('#play').click();
+  await page.waitForTimeout(1500);
+  expect((await state(page)).shots.lasers).toBe(0); // fuera de la nave no se dispara
+  await page.keyboard.press('n');
+  const start = (await state(page)).shots;
+  await page.waitForTimeout(3000);
+  const after = (await state(page)).shots;
+  const lasers = after.lasers - start.lasers;
+  expect(lasers).toBeGreaterThanOrEqual(3); // ~6 onsets en 3 s (la detección del host no los coge todos)
+  expect(lasers).toBeLessThanOrEqual(7);
+  expect(after.flashes - start.flashes).toBeLessThanOrEqual(3 * 3 + 1);
+  expect(after.tracers).toBeGreaterThan(start.tracers);
+  await page.keyboard.press('p'); // pausa: deja de disparar
+  await expect.poll(async () => (await state(page)).playing).toBe(false);
+  const paused = (await state(page)).shots;
+  await page.waitForTimeout(1500);
+  expect((await state(page)).shots).toEqual(paused);
+  expect(errors).toEqual([]);
+});
+
+test('disparos con movimiento reducido: el láser dispara pero sin destellos', async ({ page }) => {
+  await open(page);
+  await page.locator('#tab-settings').click();
+  await page.locator('#motion').check();
+  await page.keyboard.press('Escape');
+  await loadBeats(page);
+  await page.keyboard.press('n');
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).shots.lasers, { timeout: 8000 }).toBeGreaterThan(1);
+  expect((await state(page)).shots.flashes).toBe(0);
+});
