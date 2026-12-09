@@ -242,3 +242,21 @@ test('los cañones se crean una sola vez: disparar mil veces no crea geometrías
   assert.equal(count(), before);
   ship.dispose();
 });
+
+test('cada cañón va unido al casco con un soporte que llega desde el cañón hasta el lateral de la cabina', async () => {
+  const { ship, scene } = await flying();
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0 });
+  scene.updateMatrixWorld(true);
+  for (const name of ['gun-left', 'gun-right']) {
+    const gun = ship.rig.getObjectByName(name);
+    const mount = gun.getObjectByName('gun-mount');
+    assert.ok(mount, `${name} tiene soporte`);
+    const box = new THREE.Box3().setFromObject(mount);
+    const inRig = [box.min, box.max].map((p) => ship.rig.worldToLocal(p.clone()));
+    const xs = inRig.map((p) => Math.abs(p.x));
+    assert.ok(Math.min(...xs) <= 0.45, `${name}: llega hasta el casco (|x| ≤ 0,45): ${xs}`);
+    const gunX = Math.abs(ship.rig.worldToLocal(gun.getWorldPosition(new THREE.Vector3())).x);
+    assert.ok(Math.max(...xs) >= gunX - 1e-6, `${name}: llega hasta el cañón (|x| = ${gunX}): ${xs}`);
+  }
+  ship.dispose();
+});

@@ -27,7 +27,8 @@ const STICK_TILT = 0.35;
 /** Bocas de los dos cañones en coordenadas de la nave (ojo en el origen, mira a −Z): a los lados del cristal,
  * apenas por debajo del ojo y por delante del morro. Más abajo (y = −0,45) el salpicadero tapaba casi todo el
  * rayo, porque la criatura queda justo por encima de él (Designed, comprobado con capturas). */
-const MUZZLES = [[-0.6, -0.12, -1.4], [0.6, -0.12, -1.4]];
+// Asentados sobre el borde del casco: medido en el GLB, el casco llega a |x| ≈ 0,5 con su borde a y ≈ −0,2.
+const MUZZLES = [[-0.58, -0.18, -1.4], [0.58, -0.18, -1.4]];
 /** Fogonazo (decisión 50): brillo en la boca 0,25 s; la luz solo destella si el láser lleva destello (≤ 3/s)
  * y nunca con movimiento reducido. Luz cian de 3 m de alcance: ilumina la cabina, no a la criatura. */
 const GUN_FLASH_LIFE = 0.25;
@@ -171,12 +172,19 @@ function buildGuns(THREE) {
   barrelGeometry.rotateX(Math.PI / 2).translate(0, 0, 0.175); // a lo largo de +Z: hacia atrás desde la boca
   const ringGeometry = new THREE.TorusGeometry(0.024, 0.005, 8, 24);
   const flashGeometry = new THREE.SphereGeometry(0.06, 12, 8);
+  // Soporte que asienta cada cañón sobre el borde del casco (decisión 51): antes flotaban en el aire.
+  // De x = ±0,58 (cañón) a ±0,42 (ya sobre el casco), justo por debajo del cañón.
+  const mountGeometry = new THREE.BoxGeometry(0.16, 0.06, 0.26);
   const metal = new THREE.MeshStandardMaterial({ color: '#2b3340', metalness: 0.8, roughness: 0.35, emissive: '#0b2a33', emissiveIntensity: 0.6 });
   const ring = new THREE.MeshBasicMaterial({ color: '#5ef2e0', toneMapped: false, fog: false });
   const flash = new THREE.MeshBasicMaterial({ color: '#c9fdff', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, fog: false });
-  return ['gun-left', 'gun-right'].map((name) => {
+  return ['gun-left', 'gun-right'].map((name, i) => {
     const gun = new THREE.Group();
     gun.name = name;
+    const inward = i === 0 ? 1 : -1; // el izquierdo (x < 0) se une hacia +x y el derecho hacia −x
+    const mount = new THREE.Mesh(mountGeometry, metal);
+    mount.name = 'gun-mount';
+    mount.position.set(inward * 0.08, -0.035, 0.19);
     const muzzle = new THREE.Object3D();
     muzzle.name = 'muzzle';
     const glow = new THREE.Mesh(flashGeometry, flash);
@@ -184,7 +192,7 @@ function buildGuns(THREE) {
     glow.visible = false;
     const light = new THREE.PointLight(GUN_LIGHT.color, 0, GUN_LIGHT.distance, 2);
     light.name = 'muzzle-light';
-    gun.add(new THREE.Mesh(barrelGeometry, metal), new THREE.Mesh(ringGeometry, ring), muzzle, glow, light);
+    gun.add(new THREE.Mesh(barrelGeometry, metal), mount, new THREE.Mesh(ringGeometry, ring), muzzle, glow, light);
     return gun;
   });
 }

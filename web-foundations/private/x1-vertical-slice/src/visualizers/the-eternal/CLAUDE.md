@@ -216,6 +216,8 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 48. **Pestañas en modo nave:** tapaban la palanca. En la nave se ven más pequeñas (82 %) y semitransparentes (35 %), y se encienden al pasar el ratón o al enfocarlas con el teclado.
 49. **Punto de mira = torso real:** la nave apuntaba al centro de la caja del modelo, que desde la espalda cae fuera del cuerpo (lo vio el usuario). Ahora apunta al punto medio entre los huesos del cuerpo y de la cabeza, seguido con el muelle de Rust.
 50. **Cañones visibles (2026-12-09):** el usuario veía que el láser "salía de la nada". Ahora hay dos cañones finos a los lados del cristal, con un anillo cian en la punta, y la boca de cada uno es exactamente donde nace el rayo. Al disparar hay un fogonazo en la boca (0,25 s) y una luz cian de 3 m que ilumina la cabina, pero **solo si el disparo lleva destello** (como mucho 3 por segundo). Con movimiento reducido hay brillo, sin luz.
+51. **Cañones unidos al casco:** flotaban separados de la nave. Ahora están asentados sobre el borde del casco: medido en el GLB, el casco llega a |x| ≈ 0,5 con el borde a y ≈ −0,2. Los cañones van en x = ±0,58, y = −0,18, con un soporte hasta x = ±0,42.
+52. **Vista exterior (prueba):** tecla **V** y botón **View** alternan entre cabina y vista **detrás y arriba** de la nave (arrastrar la rodea y al soltar vuelve detrás). El exterior es **solo la cápsula** (cabina, cañones y brillo de motor). Va en un módulo aparte (`exterior.js`) **fácil de quitar** si al usuario no le convence.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
