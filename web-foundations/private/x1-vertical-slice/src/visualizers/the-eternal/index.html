@@ -52,7 +52,18 @@
         <meter id="health-meter" min="0" max="1" low="0.3" high="0.7" optimum="1" value="1"></meter>
         <output id="health-output" for="health-meter" aria-live="off">100%</output>
         <span id="fury-label" class="fury-label" hidden>Fury</span>
+        <!-- Corazones de la nave (A3, decisión 63): role="img" con su texto, así el lector dice "Hearts 2.5 of 3". -->
+        <p class="hearts-row"><span class="hearts-label" aria-hidden="true">Ship</span><span id="hearts" class="hearts" role="img" aria-label="Hearts 3 of 3"><i style="--fill: 100%"></i><i style="--fill: 100%"></i><i style="--fill: 100%"></i></span></p>
       </section>
+      <!-- Derrota (A3, decisión 62): <dialog> modal nativo (foco atrapado, resto inerte). La música sigue sonando. -->
+      <dialog id="defeated" class="defeated hud-box" aria-labelledby="defeated-title" aria-describedby="defeated-stats">
+        <h2 id="defeated-title">Defeated</h2>
+        <dl id="defeated-stats" class="defeated-stats">
+          <dt>Time survived</dt><dd id="defeated-time">0:00</dd>
+          <dt>Furies</dt><dd id="defeated-furies">0</dd>
+        </dl>
+        <button id="try-again" class="primary" type="button" autofocus>Try again</button>
+      </dialog>
       <p id="render-error" role="alert" hidden></p>
       <p id="model-status" class="model-status" role="status">Waking The Eternal…</p>
       <p id="ship-status" class="model-status ship-status" role="status" hidden></p>

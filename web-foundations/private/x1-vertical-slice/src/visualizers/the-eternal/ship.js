@@ -88,7 +88,7 @@ export function createShip({ THREE, scene, camera, options = {} }) {
   let environment = null;
   // Pantallas: canvas propio que sustituye a la textura de los monitores (se crea al cargar la cabina).
   let display = null;
-  let displayState = { health: 1, bpm: 0, fury: 0 };
+  let displayState = { health: 1, bpm: 0, fury: 0, hearts: 3 };
   let displayDirty = true;
   let displayTimer = DISPLAY_INTERVAL;
   /** Aplica el mapa de entorno a todos los materiales estándar de la nave (cabina y cañones). */
@@ -176,9 +176,9 @@ export function createShip({ THREE, scene, camera, options = {} }) {
       if (stickPivot) stickPivot.rotation.set(-STICK_TILT * unit(stick.y), 0, STICK_TILT * unit(stick.x));
     },
     /** Lo que muestran las pantallas de la cabina: vida (0..1), BPM del host y furia (0..1). */
-    setDisplay({ health, bpm, fury }) {
-      const next = { health: Number.isFinite(health) ? health : 1, bpm: Number.isFinite(bpm) ? Math.round(bpm) : 0, fury: Number.isFinite(fury) ? fury : 0 };
-      if (next.health !== displayState.health || next.bpm !== displayState.bpm || (next.fury > 0) !== (displayState.fury > 0)) displayDirty = true;
+    setDisplay({ health, bpm, fury, hearts = 3 }) {
+      const next = { health: Number.isFinite(health) ? health : 1, bpm: Number.isFinite(bpm) ? Math.round(bpm) : 0, fury: Number.isFinite(fury) ? fury : 0, hearts: Number.isFinite(hearts) ? Math.min(3, Math.max(0, hearts)) : 3 };
+      if (next.health !== displayState.health || next.bpm !== displayState.bpm || next.hearts !== displayState.hearts || (next.fury > 0) !== (displayState.fury > 0)) displayDirty = true;
       displayState = next;
     },
     /** Mapa de entorno (PMREM) solo para la nave; si la cabina carga después, se le aplica al cargar. */
@@ -269,8 +269,8 @@ function buildDisplay(THREE, model, createCanvas) {
   return { context: canvas.getContext('2d'), texture };
 }
 
-/** Dibuja las tres pantallas en fósforo verde: vida con barra (arriba), BPM (izquierda) y estado (derecha). */
-function drawDisplay(ctx, { health, bpm, fury }) {
+/** Dibuja las tres pantallas en fósforo verde: vida con barra y corazones de la nave (arriba), BPM (izquierda) y estado (derecha). */
+function drawDisplay(ctx, { health, bpm, fury, hearts = 3 }) {
   const box = ([u0, v0, u1, v1]) => [u0 * DISPLAY_SIZE, v0 * DISPLAY_SIZE, (u1 - u0) * DISPLAY_SIZE, (v1 - v0) * DISPLAY_SIZE];
   // En este modelo cada monitor tiene su textura invertida en vertical (visto en capturas: sin corregir salía
   // boca abajo; girando 180° salía en espejo, luego era solo vertical): cada zona se voltea sobre su centro.
@@ -295,13 +295,20 @@ function drawDisplay(ctx, { health, bpm, fury }) {
     ctx.fillStyle = green;
     ctx.font = 'bold 26px monospace';
     ctx.textAlign = 'left';
-    ctx.fillText('CREATURE', ax + 16, ay + 28);
+    ctx.fillText('CREATURE', ax + 16, ay + 22);
     ctx.textAlign = 'right';
-    ctx.fillText(`${pct}%`, ax + aw - 16, ay + 28);
+    ctx.fillText(`${pct}%`, ax + aw - 16, ay + 22);
     ctx.strokeStyle = green;
-    ctx.strokeRect(ax + 16, ay + 56, aw - 32, ah - 76);
+    ctx.strokeRect(ax + 16, ay + 40, aw - 32, 30);
     ctx.fillStyle = fury > 0 || health < 0.3 ? red : green;
-    ctx.fillRect(ax + 20, ay + 60, (aw - 40) * (pct / 100), ah - 84);
+    ctx.fillRect(ax + 20, ay + 44, (aw - 40) * (pct / 100), 22);
+    // A3 (decisión 63): corazones de la nave, llenos, medios o vacíos, y el número.
+    ctx.textAlign = 'left';
+    ctx.fillStyle = hearts <= 1 ? red : green;
+    ctx.fillText('SHIP', ax + 16, ay + 98);
+    for (let i = 0; i < 3; i++) drawHeart(ctx, ax + 110 + i * 40, ay + 98, 15, Math.min(1, Math.max(0, hearts - i)), ctx.fillStyle);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${hearts}/3`, ax + aw - 16, ay + 98);
   });
   // Abajo izquierda: BPM estimado por el host.
   upright(DISPLAY_REGIONS.left, (bx, by, bw, bh) => {
@@ -321,6 +328,33 @@ function drawDisplay(ctx, { health, bpm, fury }) {
     ctx.font = 'bold 36px monospace'; // "CRITICAL" a 48 px se salía del monitor (captura)
     ctx.fillText(fury > 0 ? 'FURY' : health < 0.3 ? 'CRITICAL' : 'LOCKED', cx + cw / 2, cy + ch * 0.62);
   });
+}
+
+/** Corazón centrado en (x, y) de radio r: fill 1 lleno, 0,5 la mitad izquierda, 0 solo el contorno. */
+function drawHeart(ctx, x, y, r, fill, color) {
+  const shape = () => {
+    ctx.beginPath();
+    ctx.moveTo(x, y + r);
+    ctx.bezierCurveTo(x - r * 1.6, y - r * 0.2, x - r * 0.6, y - r * 1.3, x, y - r * 0.45);
+    ctx.bezierCurveTo(x + r * 0.6, y - r * 1.3, x + r * 1.6, y - r * 0.2, x, y + r);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 2;
+  shape();
+  ctx.stroke();
+  if (fill > 0) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x - r * 2, y - r * 2, fill >= 1 ? r * 4 : r * 2, r * 4); // medio corazón: solo la mitad izquierda
+    ctx.clip();
+    shape();
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
 }
 
 /** Aro, marcas y punto central, como un HUD proyectado en el cristal. Se dibuja encima del vidrio. */

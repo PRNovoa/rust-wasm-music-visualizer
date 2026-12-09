@@ -181,3 +181,23 @@ test('dos planetas seguidos (un onset tras otro): el segundo no afecta', () => {
   assert.equal(hits, 1);
   assert.equal(hearts, 2.5);
 });
+
+test('tiempo aguantado: cuenta en la nave, se para en la derrota y reset lo pone a 0', () => {
+  const counter = createCounterAttack({ radii: RADII });
+  assert.ok(Math.abs(run(counter, { seconds: 2, fury: 0 }).out.survived - 2) < 1e-6);
+  let out;
+  for (let round = 0; round < 6; round++) out = run(counter, { seconds: 1.6, onsetFirst: true }).out;
+  assert.equal(out.defeated, true);
+  const frozen = out.survived;
+  assert.equal(run(counter, { seconds: 1, fury: 0 }).out.survived, frozen, 'derrotado: ya no cuenta');
+  counter.reset();
+  assert.ok(run(counter, { seconds: 0.5, fury: 0 }).out.survived < 0.51);
+});
+
+test('defeat() (atajo de ?test=1): 0 corazones y derrota en el siguiente update', () => {
+  const counter = createCounterAttack({ radii: RADII });
+  counter.defeat();
+  const { out } = run(counter, { seconds: 0.02, fury: 0 });
+  assert.equal(out.hearts, 0);
+  assert.equal(out.defeated, true);
+});

@@ -348,3 +348,14 @@ test('sin monitores en el modelo no pasa nada; dispose libera la textura de las 
   made.ship.dispose();
   assert.ok(freed);
 });
+
+test('A3: el monitor de arriba muestra los corazones de la nave (2.5/3) y se redibuja al perder medio', async () => {
+  const { ship, fake } = await withMonitors();
+  ship.setDisplay({ health: 1, bpm: 100, fury: 0, hearts: 3 });
+  ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0.25 });
+  assert.ok(fake.texts.some((t) => t.includes('3/3')), fake.texts.join(' | '));
+  ship.setDisplay({ health: 1, bpm: 100, fury: 0, hearts: 2.5 });
+  for (let i = 0; i < 3; i++) ship.update({ pose, head: still, stick: { x: 0, y: 0 }, delta: 0.1 });
+  assert.ok(fake.texts.some((t) => t.includes('2.5/3')), fake.texts.join(' | '));
+  ship.dispose();
+});

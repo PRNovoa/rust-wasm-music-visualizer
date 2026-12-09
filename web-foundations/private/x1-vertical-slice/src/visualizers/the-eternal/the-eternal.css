@@ -185,3 +185,23 @@ body.hud-none .hud button.primary.hud-play { background: transparent; color: var
  * La opacidad la pone main.js (--stun, 1 → 0 en 1,5 s): se apaga suave, nunca parpadea. */
 .stun-edge { position: absolute; inset: 0; pointer-events: none; opacity: var(--stun, 0);
   background: radial-gradient(ellipse at center, transparent 55%, rgb(255 40 50 / 0.28) 80%, rgb(255 30 40 / 0.6) 100%); }
+
+/* Corazones de la nave (A3, decisión 63): ♥ con relleno por porcentaje (--fill: 100 %, 50 % o 0 %),
+ * del color del estilo de HUD; con 1 corazón o menos, en rojo. */
+.hearts-row { grid-column: 1 / -1; margin: 0; display: flex; justify-content: center; align-items: center; gap: 10px; }
+.hearts-label { color: var(--muted); }
+.hearts { display: inline-flex; gap: 4px; --heart: var(--hud); }
+.hearts.low { --heart: var(--error); }
+.hearts i { font-style: normal; font-size: 1.15rem; line-height: 1; color: transparent;
+  background: linear-gradient(90deg, var(--heart) var(--fill), rgb(255 255 255 / 0.18) var(--fill));
+  -webkit-background-clip: text; background-clip: text; }
+.hearts i::before { content: '♥'; }
+
+/* Derrota (A3, decisión 62): encima de todo, la escena congelada y oscurecida detrás. */
+body .defeated.hud-box { background-color: rgb(5 3 13 / 0.92); }
+.defeated { min-width: min(340px, 90vw); padding: 24px 28px; text-align: center; color: var(--ink); background: rgb(5 3 13 / 0.92); border: 1px solid var(--error); }
+.defeated::backdrop { background: rgb(0 0 0 / 0.62); }
+.defeated h2 { margin: 0 0 16px; color: var(--error); letter-spacing: 0.3em; font-size: 1.6rem; text-shadow: 0 0 10px rgb(255 58 74 / 0.5); }
+.defeated-stats { display: grid; grid-template-columns: auto auto; gap: 6px 18px; justify-content: center; margin: 0 0 20px; }
+.defeated-stats dt { color: var(--muted); text-align: right; }
+.defeated-stats dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; color: var(--hud); }

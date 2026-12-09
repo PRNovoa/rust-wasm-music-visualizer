@@ -10,7 +10,7 @@
 //   - 0 corazones → derrota: deja de lanzar.
 //
 // createCounterAttack({ radii }) → { update({ delta, fury, onset, ship, homes, reducedMotion }) →
-//   { hearts, hit, stunned, defeated, planets: [{ index, state, position, scale, visible }] }, reset() }
+//   { hearts, hit, stunned, defeated, survived, planets: [{ index, state, position, scale, visible }] }, reset() }
 
 /** Valores Designed del contraataque. */
 export const COUNTER = Object.freeze({
@@ -57,6 +57,7 @@ export function createCounterAttack({ radii = [] } = {}) {
   const planets = radii.map((radius, index) => ({ index, radius: Number.isFinite(radius) ? radius : 0, state: 'home', t: 0 }));
   let hearts = COUNTER.hearts;
   let stunTimer = 0;
+  let survived = 0; // segundos aguantados en la nave (para "Defeated"); se para en la derrota
   let next = 0; // siguiente planeta a lanzar (por turnos)
 
   function launch(ship, homes, reducedMotion) {
@@ -109,6 +110,7 @@ export function createCounterAttack({ radii = [] } = {}) {
     update({ delta, fury, onset, ship, homes = [], reducedMotion = false }) {
       const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
       stunTimer = Math.max(0, stunTimer - dt);
+      if (hearts > 0) survived += dt;
       if (onset && fury > 0 && hearts > 0 && finite3(ship)) launch(ship, homes, reducedMotion);
       let hit = false;
       for (const planet of planets) if (planet.state !== 'home') hit = fly(planet, dt, ship, homes) || hit;
@@ -117,6 +119,7 @@ export function createCounterAttack({ radii = [] } = {}) {
         hit,
         stunned: stunTimer / COUNTER.stunSeconds,
         defeated: hearts <= 0,
+        survived,
         planets: planets.map((p) => ({
           index: p.index,
           state: p.state,
@@ -126,10 +129,13 @@ export function createCounterAttack({ radii = [] } = {}) {
         })),
       };
     },
+    /** Solo para el diagnóstico ?test=1 (e2e de la derrota): pierde los corazones al instante. */
+    defeat() { hearts = 0; },
     /** Seek, R, salir de la nave o "Try again": 3 corazones y todos los planetas en casa. */
     reset() {
       hearts = COUNTER.hearts;
       stunTimer = 0;
+      survived = 0;
       next = 0;
       for (const planet of planets) Object.assign(planet, { state: 'home', t: 0, hidden: false });
     },

@@ -266,3 +266,39 @@ test('barra de vida (A2): solo en modo nave; el <meter> accesible refleja la vid
   await expect(page.locator('#health-panel')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('derrota (A3): corazones accesibles; "Defeated" con foco en Try again, la música sigue; reintentar = 3 corazones', async ({ page }) => {
+  const errors = await open(page);
+  await loadBeats(page);
+  await page.keyboard.press('n');
+  await expect(page.getByRole('img', { name: 'Hearts 3 of 3' })).toBeVisible();
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+  await page.evaluate(() => window.eternalDefeat()); // solo con ?test=1: perder los 3 corazones al instante
+  const dialog = page.getByRole('dialog', { name: 'Defeated' });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator('#try-again')).toBeFocused();
+  await expect(dialog).toContainText(/Time survived/);
+  await expect(dialog).toContainText(/Furies/);
+  await expect(page.getByRole('img', { name: 'Hearts 0 of 3' })).toBeAttached();
+  // La música sigue sonando detrás (decisión 62).
+  const before = (await state(page)).time;
+  await page.waitForTimeout(800);
+  const during = await state(page);
+  expect(during.playing).toBe(true);
+  expect(during.time).toBeGreaterThan(before);
+  // Escape no la cierra, y las teclas del juego no actúan detrás (N no saca de la nave).
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await expect(dialog).toBeVisible();
+  expect((await state(page)).shipMode).toBe(true);
+  await page.keyboard.press('Enter'); // el foco está en Try again
+  await expect(dialog).toBeHidden();
+  const after = await state(page);
+  expect(after.counter.hearts).toBe(3);
+  // Vida llena al reintentar; la nave vuelve a disparar enseguida, así que puede haber caído algún impacto (0,06).
+  expect(after.combat.health).toBeGreaterThan(0.8);
+  expect(after.playing).toBe(true);
+  expect(after.time).toBeGreaterThan(during.time); // la canción sigue donde iba, no vuelve al principio
+  expect(errors).toEqual([]);
+});

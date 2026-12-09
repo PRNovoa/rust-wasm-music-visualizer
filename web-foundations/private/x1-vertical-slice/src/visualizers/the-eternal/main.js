@@ -104,12 +104,37 @@ let combatState = { health: 1, fury: 0, furies: 0, recoil: {} };
 let counter = null;
 let counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, planets: [] };
 let planetHits = 0;
+/** Furias al empezar esta partida (para "Furies" en la derrota). */
+let furiesAtStart = 0;
 const homeScratch = new THREE.Vector3();
 /** Seek, R, entrar o salir de la nave: 3 corazones y cada planeta de vuelta a su hueso, al instante. */
 function resetCounter() {
   counter?.reset();
   for (const planet of visualizer?.planets ?? []) dockPlanet(planet);
-  counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, planets: [] };
+  counterState = { hearts: 3, hit: false, stunned: 0, defeated: false, survived: 0, planets: [] };
+  furiesAtStart = combatState.furies;
+  if ($('defeated').open) $('defeated').close();
+}
+/** Sin corazones (decisión 62): "Defeated" encima; la escena se congela (ver animate) y la música sigue. */
+function showDefeat() {
+  const seconds = Math.floor(counterState.survived);
+  $('defeated-time').textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  $('defeated-furies').textContent = String(combatState.furies - furiesAtStart);
+  releaseFlightKeys();
+  $('defeated').showModal(); // el foco va a Try again (autofocus)
+}
+/** Try again: 3 corazones y la criatura con la vida llena; la canción sigue donde iba. */
+function tryAgain() {
+  combat?.reset();
+  resetCounter();
+  canvas.focus({ preventScroll: true });
+}
+/** Corazones en el HUD: relleno de cada ♥ y el texto accesible ("Hearts 2.5 of 3"). */
+function renderHearts(hearts) {
+  const icons = $('hearts').children;
+  for (let i = 0; i < icons.length; i++) icons[i].style.setProperty('--fill', `${Math.min(1, Math.max(0, hearts - i)) * 100}%`);
+  $('hearts').classList.toggle('low', hearts <= 1);
+  $('hearts').setAttribute('aria-label', `Hearts ${hearts} of 3`);
 }
 const aimPoint = new THREE.Vector3();
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
@@ -284,6 +309,11 @@ function setUniverse(on) {
 }
 listen($('ship'), 'click', () => setShipMode(!ship?.active));
 listen($('universe'), 'click', () => setUniverse($('universe').getAttribute('aria-pressed') !== 'true'));
+// Derrota: Try again reinicia la partida. Escape no la cierra (cancel); si el navegador la cerrara igualmente
+// (Chrome lo permite tras varios Escape seguidos), cuenta como Try again: nunca se queda congelada sin diálogo.
+listen($('try-again'), 'click', tryAgain);
+listen($('defeated'), 'cancel', (event) => event.preventDefault());
+listen($('defeated'), 'close', () => { if (counterState.defeated) tryAgain(); });
 // Selector de presets (paso 6): las opciones y la tabla de Info salen de presets.js, una sola fuente.
 $('preset').replaceChildren(...PRESETS.map(({ key, label }) => new Option(label, key, key === DEFAULT_PRESET, key === DEFAULT_PRESET)));
 $('preset-table').replaceChildren(...PRESETS.map(({ label, drives, perception }) => {
@@ -339,7 +369,7 @@ listen(document, 'keydown', (event) => {
 // Ctrl/Cmd/Alt; al perder el foco la ventana se sueltan todas (si no, la nave seguiría sola).
 function flightKey(event, down) {
   const name = FLIGHT_KEYS[event.key.toLowerCase()];
-  if (!name || !ship?.active) return;
+  if (!name || !ship?.active || $('defeated').open) return;
   if (down && (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, select, textarea'))) return;
   flightKeys[name] = down;
 }
@@ -360,6 +390,7 @@ listen(canvas, 'pointerup', stopLooking);
 listen(canvas, 'pointercancel', stopLooking);
 listen(document, 'keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+  if ($('defeated').open) return; // en "Defeated" solo cuenta Try again (Enter o Space sobre el botón)
   const element = event.target;
   if (element.closest('input, select, textarea, [contenteditable="true"]')) return;
   if ((event.code === 'Space' || event.key === ' ') && element.closest('button, summary, a')) return;
@@ -420,6 +451,7 @@ function updateCounter(onset, delta, shipAt) {
     homes: planets.map((p) => homeWorld(p, homeScratch).toArray()),
   });
   if (counterState.hit) planetHits++;
+  if (counterState.defeated && !$('defeated').open) showDefeat();
   for (const state of counterState.planets) {
     const planet = planets[state.index];
     if (state.state === 'home') { if (planet.mesh.parent !== planet.bone) dockPlanet(planet); continue; }
@@ -472,10 +504,12 @@ function animate(now) {
       }),
     };
   }
-  visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
+  // Derrota (decisión 62): la escena se queda congelada (se sigue dibujando, pero nada se mueve) y la música sigue.
+  const frozen = $('defeated').open;
+  if (!frozen) visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
   // Modo nave: el vuelo coloca la nave apuntando a la criatura, el ratón gira la cabeza (la cámara) y la
   // palanca sigue la velocidad (decisiones 40, 45 y 46).
-  if (ship?.active && flight && head) {
+  if (ship?.active && flight && head && !frozen) {
     // Apunta al torso real (aimPoint), no al centro de la caja: desde la espalda caería fuera del cuerpo.
     const aim = visualizer?.aimPoint(aimPoint)?.toArray();
     // Aturdido (A3): mandos más lentos mientras dura (counterState es el del frame anterior).
@@ -492,7 +526,7 @@ function animate(now) {
   const fired = firing.update({
     onsetPulse: features.beatPulse, energy: clamp(raw.rms * INPUT_GAIN.rms), time, delta,
     // Furia = momento de defensa (decisión 67): la nave no dispara, solo se mueve para esquivar.
-    active: Boolean(ship?.active && transport.playing && !(combatState.fury > 0)), reducedMotion: $('motion').checked,
+    active: Boolean(ship?.active && transport.playing && !(combatState.fury > 0) && !frozen), reducedMotion: $('motion').checked,
   });
   if (fired.lasers.length || fired.tracers) {
     ship.muzzles(guns);
@@ -508,17 +542,19 @@ function animate(now) {
     const aim = visualizer?.aimPoint(hitPoint);
     if (aim && fired.tracers) { weapons.spawnTracers(fired.tracers, guns, aim); shots.tracers += fired.tracers; }
   }
-  weapons?.update(delta, $('motion').checked);
-  if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
-  updateCounter(fired.onset, delta, shipAt);
+  if (!frozen) {
+    weapons?.update(delta, $('motion').checked);
+    if (combat) combatState = combat.update({ delta, active: Boolean(ship?.active && transport.playing) });
+    updateCounter(fired.onset, delta, shipAt);
+  }
   $('stun-edge').style.setProperty('--stun', ship?.active ? counterState.stunned.toFixed(3) : '0');
-  ship?.setDisplay({ health: combatState.health, bpm: features.bpm, fury: combatState.fury }); // pantallas de la cabina
+  ship?.setDisplay({ health: combatState.health, bpm: features.bpm, fury: combatState.fury, hearts: counterState.hearts }); // pantallas de la cabina
   // Mega explosión al perder toda la vida (decisión 57), desde el torso; justo después, la furia.
   if (combatState.exploded) {
     const at = visualizer?.aimPoint(hitPoint);
     if (at) { explosion.trigger(at, $('motion').checked); explosions++; }
   }
-  explosion?.update(delta, $('motion').checked);
+  if (!frozen) explosion?.update(delta, $('motion').checked);
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
@@ -542,6 +578,7 @@ function animate(now) {
     $('health-meter').value = combatState.health;
     $('health-output').textContent = `${Math.round(combatState.health * 100)}%`;
     $('fury-label').hidden = !(combatState.fury > 0);
+    renderHearts(counterState.hearts);
     const clocks = transport.clocks(now, delta);
     const clockEl = $('clock-readout');
     if (clockEl) {
@@ -569,11 +606,14 @@ function dispose() {
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
+  delete window.eternalDefeat;
 }
 listen(window, 'pagehide', (event) => { if (!event.persisted) dispose(); });
 if (import.meta.hot) import.meta.hot.dispose(dispose);
 // Opt-in read-only diagnostics. No file contents or recording, inspired by First Light.
 if (new URLSearchParams(location.search).has('test')) {
+  // Atajo del e2e de la derrota: pierde los 3 corazones al instante (solo con ?test=1).
+  window.eternalDefeat = () => counter?.defeat();
   window.eternalTest = () => ({
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
