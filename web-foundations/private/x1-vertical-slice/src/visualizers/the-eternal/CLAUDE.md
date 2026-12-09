@@ -209,6 +209,10 @@ Antes de dar algo por terminado: `npm test` y `npm run build` desde `web-foundat
 41. **Balas:** trazadoras de neón desde los dos cañones (más con la energía, máx. ~10/s, una geometría instanciada), además del láser instantáneo en los onsets.
 42. **Seguridad:** máximo **3 destellos por segundo** y nunca destellos a pantalla completa. Con movimiento reducido: sin sacudidas de cámara ni destellos, láser fino sin parpadeo y balas lentas. Se documenta en el README.
 43. **HUD en modo nave: ambos.** El HUD 2D (Fighter/Holographic/None) sigue por encima de la cabina 3D, con la **barra de vida** arriba en el centro (accesible). Además, las **pantallas de la cabina** muestran un resumen (vida y BPM) con una textura de canvas.
+44. **Mira (2026-12-09):** más pequeña. En modo nave va **proyectada en el cristal de la cabina** (objeto 3D sobre el vidrio, del color del estilo de HUD) en lugar del dibujo plano; fuera de la nave sigue la 2D, más pequeña.
+45. **Mirar dentro de la cabina:** con el ratón, **arrastrar gira la cabeza** (±70° a los lados, ±40° arriba/abajo) y **al soltar vuelve sola al frente** con el muelle de Rust. La nave sigue apuntando a la criatura: el ratón solo mueve la cabeza. Para esto, la cabina va pegada a **la nave** y no a la cámara: la cámara es la cabeza dentro de la nave.
+46. **Palanca:** se inclina según la velocidad real de la nave (A/D a los lados, W/S adelante/atrás, con la inercia del vuelo).
+47. **Luz de la cabina:** el interior se veía muy oscuro. Se añade una luz interior suave, de corto alcance, que no ilumina a la criatura.
 
 ## Decisiones pendientes (no asumir, preguntarme)
 
