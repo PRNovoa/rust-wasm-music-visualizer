@@ -1361,7 +1361,10 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
   const house = (x, z, w, h, d, { lime = next() < 0.4, brick = false, faceWindows = true } = {}) => {
     const wall = brick ? pick(BRICK) : lime ? pick(LIME) : pick(ADOBE);
     box(wall, x, 0, z, w, h, d);
-    gable(pick(ROOF), x, h, z + 0.05, w, d, 0.42);
+    box(DARK, x, h - 0.04, z + d / 2 + 0.04, w + 0.08, 0.05, 0.08); // the shadow under the eaves
+    if (next() < 0.35) place(parts, pick(ROOF), new THREE.ConeGeometry(0.72, 0.4, 4), x, h + 0.2, z, { rotateY: Math.PI / 4, scale: [w * 1.0, 1, d * 1.0] }); // a hipped roof
+    else gable(pick(ROOF), x, h, z + 0.05, w, d, 0.42);
+    if (h > 0.95 && next() < 0.45) box(DARK, x + w * 0.15, h * 0.62, z + d / 2 + 0.06, 0.32, 0.03, 0.1); // a balcony
     box(DARK, x - w * 0.2, 0, z + d / 2 + 0.008, 0.2, 0.34, 0.01); // the door
     if (next() < 0.35) box(brick ? DARK : pick(BRICK), x + w * 0.3 * (next() < 0.5 ? -1 : 1), h + 0.05, z - d * 0.1, 0.12, 0.38, 0.12); // a chimney
     if (faceWindows) windowsOn(x, z + d / 2, w, h, h > 0.8 ? 2 : 1);
@@ -1417,6 +1420,16 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
       place(parts, '#c9ab68', new THREE.ConeGeometry(0.55, 0.4, 10), x, 0.9, z);
     }
   }
+  // Kitchen gardens on the edge of town: green and dug-over strips with a row of fruit trees.
+  for (let k = 0; k < (villalpando ? 10 : 4); k++) {
+    const side = next() < 0.5 ? -1 : 1;
+    const x = side * (core * 0.6 + next() * core * 0.9);
+    const z = 1.2 + next() * 1.6;
+    if (Math.abs(x) < street + 1.5) continue;
+    const w = 1.4 + next() * 1.6;
+    box(next() < 0.6 ? '#6f8a4c' : '#8a6a48', x, 0, z, w, 0.04, 1.1);
+    for (let t = 0; t < 3; t++) place(parts, pick(TREE), new THREE.SphereGeometry(0.22, 6, 4), x - w / 2 + 0.3 + t * (w - 0.6) / 2, 0.4, z - 0.6, { scale: [1, 1.2, 1] });
+  }
   // Low adobe walls between the front houses.
   for (const [x, w] of [[-10, 3], [-4.5, 2.4], [4.2, 2.6], [10.5, 3.2]]) box(pick(ADOBE), x, 0, -0.35, w, 0.35, 0.18);
 
@@ -1426,7 +1439,11 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
   box(STONE, -6.2, 0, -3.3, 4.4, 1.7, 1.7, church);
   gable(pick(ROOF), -6.2, 1.7, -3.3, 4.4, 1.7, 0.7, church);
   place(church, STONE, new THREE.CylinderGeometry(0.85, 0.85, 1.5, 12, 1, false, 0, Math.PI), -4, 0.75, -3.3, { rotateY: Math.PI / 2 });
-  box(STONE, tower[0], 0, tower[1], 1.1, 4.3, 1.1, church);
+  // Tierra de Campos builds its towers in brick (mudéjar), in stages with blind arches.
+  const BRICK_TOWER = '#b06a48';
+  box(BRICK_TOWER, tower[0], 0, tower[1], 1.1, 4.3, 1.1, church);
+  for (const y of [1.3, 2.3]) box('#8e5238', tower[0], y, tower[1], 1.16, 0.06, 1.16, church); // the cornices between stages
+  for (const dx of [-0.25, 0.25]) box(DARK, tower[0] + dx, 1.6, tower[1] + 0.56, 0.16, 0.45, 0.01, church); // blind arches
   for (const [dx, dz] of [[0, 0.56], [0, -0.56], [0.56, 0], [-0.56, 0]]) box(DARK, tower[0] + dx, 3.4, tower[1] + dz, dz ? 0.36 : 0.02, 0.55, dz ? 0.02 : 0.36, church);
   box(STONE, tower[0], 4.3, tower[1], 1.25, 0.12, 1.25, church);
   place(church, '#5b4636', new THREE.CylinderGeometry(0.38, 0.32, 0.22, 10), tower[0], 4.53, tower[1]); // the nest
@@ -1435,7 +1452,14 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
     // Santa María la Antigua: a smaller nave and a tower with a spire.
     box(STONE, 7.6, 0, -4.2, 3.2, 1.4, 1.5, church);
     gable(pick(ROOF), 7.6, 1.4, -4.2, 3.2, 1.5, 0.6, church);
-    box(STONE, 9.6, 0, -4.2, 0.85, 3.1, 0.85, church);
+    box(BRICK_TOWER, 9.6, 0, -4.2, 0.85, 3.1, 0.85, church);
+    // A third brick tower further back in the town.
+    box(BRICK_TOWER, 2.6, 0, -9.5, 0.95, 3.6, 0.95, church);
+    box('#8e5238', 2.6, 2.2, -9.5, 1.0, 0.06, 1.0, church);
+    for (const [dx, dz] of [[0, 0.48], [0.48, 0]]) box(DARK, 2.6 + dx, 2.8, -9.5 + dz, dz ? 0.3 : 0.02, 0.45, dz ? 0.02 : 0.3, church);
+    gable(pick(ROOF), 2.6, 3.6, -9.5, 0.95, 0.95, 0.4, church);
+    box(STONE, 4.8, 0, -9.5, 3.2, 1.3, 1.4, church);
+    gable(pick(ROOF), 4.8, 1.3, -9.5, 3.2, 1.4, 0.55, church);
     place(church, pick(ROOF), new THREE.ConeGeometry(0.62, 1.0, 4), 9.6, 3.6, -4.2, { rotateY: Math.PI / 4 });
     // Puerta de la Villa: two round towers with merlons and the arch, beside the street.
     const gx = -street - 1.6;
@@ -1451,6 +1475,10 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
     box(DARK, gx, 0, 0.41, 0.95, 1.35, 0.02, church); // the shade under the arch
     // A grain silo and a water tower, the tallest shapes of Tierra de Campos.
     box('#e9e2d2', 12.4, 0, -2.6, 1.6, 3.4, 1.6);
+    for (const [dx, r, h] of [[1.6, 0.42, 2.6], [2.5, 0.42, 2.6], [3.4, 0.38, 2.2]]) {
+      place(parts, '#d9d6cf', new THREE.CylinderGeometry(r, r, h, 12), 12.4 + dx, h / 2, -2.4);
+      place(parts, '#bcb8ae', new THREE.ConeGeometry(r, 0.3, 12), 12.4 + dx, h + 0.15, -2.4); // the cooperative's silos
+    }
     box('#ddd5c4', 12.4, 3.4, -2.6, 0.8, 0.9, 0.8);
     box(STONE, -14, 0, -1.5, 0.24, 1.9, 0.24);
     place(parts, STONE, new THREE.CylinderGeometry(0.55, 0.38, 0.65, 16), -14, 2.2, -1.5);
@@ -1469,7 +1497,8 @@ function farTown(THREE, root, seed, { name, x: townX, z: townZ, scale, turn = 0,
       const colours = new Float32Array(position.count * 3);
       const base = new THREE.Color(hex);
       for (let k = 0; k < position.count; k++) {
-        const shade = 0.74 + 0.22 * Math.max(0, normal.getZ(k)) + 0.18 * Math.max(0, normal.getY(k)) - 0.06 * Math.abs(normal.getX(k));
+        const ground = 0.86 + 0.14 * Math.min(1, position.getY(k) / 1.2); // walls darker at the foot, with damp and dust
+        const shade = (0.74 + 0.22 * Math.max(0, normal.getZ(k)) + 0.18 * Math.max(0, normal.getY(k)) - 0.06 * Math.abs(normal.getX(k))) * ground;
         const amount = Math.min(0.93, 0.36 + extra + Math.max(0, -position.getZ(k)) * depthHaze);
         tmp.copy(base).multiplyScalar(shade).lerp(haze, amount).toArray(colours, k * 3);
       }
@@ -1605,7 +1634,22 @@ function infoTargets(THREE, root) {
 // beat sends one more. Each vehicle is a handful of merged meshes (paint, glass,
 // tyres, lights) so a full road stays cheap. Spain drives on the right: towards
 // Villalpando (-z) in the +x lane, back to Villamayor in the -x lane.
-export const TRAFFIC = { pool: 8, gap: [3.5, 9], beatGap: 1.6, spacing: 14, fade: 18 };
+export const TRAFFIC = { pool: 10, gap: [3.5, 9], beatGap: 1.6, spacing: 12, fade: 18 };
+// How busy the road is through the day (1 = an ordinary weekday morning). Rush hours
+// when people go to work, come home to eat and go back, and leave work; almost nobody
+// in the small hours. Designed from how a national road near a town behaves, not measured.
+const TRAFFIC_DAY = [[0, 0.06], [5, 0.06], [6.5, 0.5], [7.5, 2.4], [9, 2.4], [9.8, 1.0], [13.3, 1.0], [14, 2.0], [15.3, 2.0], [16, 0.9], [17.8, 0.9], [18.5, 2.2], [19.8, 2.2], [20.6, 0.7], [22.5, 0.3], [24, 0.06]];
+export function trafficRate(hour) {
+  const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12;
+  for (let k = 1; k < TRAFFIC_DAY.length; k++) {
+    const [h1, r1] = TRAFFIC_DAY[k];
+    if (h <= h1) {
+      const [h0, r0] = TRAFFIC_DAY[k - 1];
+      return r0 + (r1 - r0) * ((h - h0) / (h1 - h0));
+    }
+  }
+  return TRAFFIC_DAY[0][1];
+}
 const VEHICLES = [
   { kind: 'car', paint: '#b3262a', speed: 17 },
   { kind: 'car', paint: '#d9d6cf', speed: 19 },
@@ -1614,6 +1658,8 @@ const VEHICLES = [
   { kind: 'van', paint: '#eceae4', speed: 15 },
   { kind: 'car', paint: '#6f7a3a', speed: 16 },
   { kind: 'tractor', paint: '#2f7d3a', speed: 7 },
+  { kind: 'car', paint: '#8c8f93', speed: 20 },
+  { kind: 'car', paint: '#f0f0ec', speed: 18 },
   { kind: 'reblan', paint: '#2a62b8', speed: 15 }, // the van of Reblán, the shop in Villalpando
 ];
 // The livery of the Reblán van, from a photo of the real one (a Trafic-type van):
@@ -1831,7 +1877,7 @@ function passingTraffic(THREE, root, seed = 7) {
   }
   // Nobody enters a lane on top of the last vehicle that entered it.
   const laneFree = (towardsTown) => vehicles.every((v) => !v.mesh.visible || v.towardsTown !== towardsTown || Math.abs(v.z - enter(towardsTown)) > TRAFFIC.spacing);
-  let nextTrickle = 1.5, sinceBeat = TRAFFIC.beatGap, pixelRatio = 1;
+  let nextTrickle = 1.5, sinceBeat = Infinity, pixelRatio = 1;
   let launched = 0;
   // The first frames draw every vehicle once, invisible, so the GPU has them all from
   // the start: later arrivals never add geometry in the middle of a song.
@@ -1857,7 +1903,8 @@ function passingTraffic(THREE, root, seed = 7) {
     vehicles,
     get moving() { return vehicles.filter((v) => v.mesh.visible).length; },
     resize(ratio) { pixelRatio = ratio; },
-    update(beat, delta, still, light = 1) {
+    update(beat, delta, still, light = 1, hour = 12) {
+      const rate = trafficRate(hour);
       const dt = Math.min(Math.max(Number.isFinite(delta) ? delta : 0, 0), 0.1);
       if (warm > 0) {
         warm -= 1;
@@ -1870,8 +1917,10 @@ function passingTraffic(THREE, root, seed = 7) {
       }
       if (still) { for (const v of vehicles) v.mesh.visible = false; return; }
       nextTrickle -= dt; sinceBeat += dt;
-      if (nextTrickle <= 0) { launch(); nextTrickle = TRAFFIC.gap[0] + random() * (TRAFFIC.gap[1] - TRAFFIC.gap[0]); }
-      if (beat > 0.85 && sinceBeat >= TRAFFIC.beatGap && launch()) sinceBeat = 0;
+      if (nextTrickle <= 0) { launch(); nextTrickle = (TRAFFIC.gap[0] + random() * (TRAFFIC.gap[1] - TRAFFIC.gap[0])) / rate; }
+      nextTrickle = Math.min(nextTrickle, TRAFFIC.gap[1] / rate); // a rush hour starting brings cars soon
+      // The music adds cars too, but at night the road stays quiet.
+      if (beat > 0.85 && sinceBeat >= TRAFFIC.beatGap / Math.min(1, rate) && launch()) sinceBeat = 0;
       // Headlights matter more at dusk and at night.
       const night = 1 - (Number.isFinite(light) ? light : 1);
       for (const v of vehicles) {
@@ -2042,7 +2091,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       plate.rotation.z = rattle * 0.25 * Math.sin(time * 9.7 + 0.4);
       sun.intensity = light.sunBase * (0.85 + values.glow * 0.2);
       // A trickle of traffic all the time, and a strong beat sends one more car (none with reduced motion).
-      traffic.update(values.beat ?? 0, delta ?? 1 / 60, still, light.daylight);
+      traffic.update(values.beat ?? 0, delta ?? 1 / 60, still, light.daylight, hour);
       for (const town of towns) town.update({ night: light.night, tint: light.tint, time: motionTime ?? time ?? 0, still });
       root.userData.features = { bass: features.bass, rms: features.rms, high: features.high };
     },

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVisualizer, TRAFFIC } from '../src/visualizers/campo-de-trigo.js';
+import { createVisualizer, TRAFFIC, trafficRate } from '../src/visualizers/campo-de-trigo.js';
 
 const quiet = { lean: 0, ripple: 0, glow: 0.25 };
 const loud = { lean: 0.6, ripple: 0.15, glow: 1.4 };
@@ -218,4 +218,27 @@ test('traffic flows in both lanes, a strong beat adds a car, and reduced motion 
   assert.ok(paint.opacity < 0.2, 'it arrives faded');
   for (let i = 0; i < 60 * 3; i++) step(0);
   assert.ok(!arriving.visible || paint.opacity > 0.9, 'solid once it is on the road');
+});
+test('the road is busy at rush hours and almost empty at night', () => {
+  for (const rush of [8, 14.5, 19]) assert.ok(trafficRate(rush) >= 1.9, `rush hour at ${rush}`);
+  assert.ok(trafficRate(11) > 0.8 && trafficRate(11) < 1.2, 'an ordinary morning');
+  for (const night of [1, 3, 23.7]) assert.ok(trafficRate(night) < 0.2, `quiet at ${night}`);
+  for (const bad of [NaN, Infinity, -5, 30]) assert.ok(Number.isFinite(trafficRate(bad)) && trafficRate(bad) > 0);
+  // Count the cars over ten minutes at 08:00 and at 03:00.
+  const count = (hour) => {
+    const { visualizer, root } = build();
+    const cars = [];
+    root.traverse((o) => { if (o.name === 'Coche') cars.push(o); });
+    let arrivals = 0, before = 0;
+    for (let i = 0; i < 60 * 600; i += 6) {
+      visualizer.update({ values: { ...quiet, beat: 0 }, time: i / 60, delta: 0.1, reducedMotion: false, hour });
+      const now = cars.filter((c) => c.visible).length;
+      if (now > before) arrivals += now - before;
+      before = now;
+    }
+    visualizer.dispose();
+    return arrivals;
+  };
+  const morning = count(8), night = count(3);
+  assert.ok(morning > night * 4, `morning ${morning} cars, night ${night}`);
 });
