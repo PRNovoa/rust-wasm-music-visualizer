@@ -1556,7 +1556,9 @@ function vehicleMesh(THREE, spec, shared) {
     // The shop's lettering on both sides of the van, drawn on a canvas.
     const side = (x, flip) => new THREE.PlaneGeometry(3.1, 0.78).rotateY(flip ? -Math.PI / 2 : Math.PI / 2).translate(x, 1.45, 0.8);
     const decal = new THREE.MeshStandardMaterial({ map: reblanTexture(THREE), color: '#ffffff', roughness: 0.5 });
-    sets.push([[side(0.96, false), side(-0.96, true)], decal]);
+    // Just outside the cargo box (half-width 0.975), on both sides and on the back doors.
+    const back = new THREE.PlaneGeometry(1.7, 0.43).translate(0, 1.55, 2.415);
+    sets.push([[side(0.99, false), side(-0.99, true), back], decal]);
     own.decal = decal;
   }
   group.userData.materials = [paintMaterial, ...Object.values(own)];
@@ -1601,6 +1603,7 @@ function passingTraffic(THREE, root, seed = 7) {
   // Nobody enters a lane on top of the last vehicle that entered it.
   const laneFree = (towardsTown) => vehicles.every((v) => !v.mesh.visible || v.towardsTown !== towardsTown || Math.abs(v.z - enter(towardsTown)) > TRAFFIC.spacing);
   let nextTrickle = 1.5, sinceBeat = TRAFFIC.beatGap;
+  let launched = 0;
   // The first frames draw every vehicle once, invisible, so the GPU has them all from
   // the start: later arrivals never add geometry in the middle of a song.
   let warm = 2;
@@ -1609,7 +1612,10 @@ function passingTraffic(THREE, root, seed = 7) {
     if (!idle.length) return false;
     const towardsTown = random() < 0.5;
     if (!laneFree(towardsTown)) return false;
-    const v = idle[Math.floor(random() * idle.length)];
+    // The Reblán van is the first on the road and comes back often (one trip in three).
+    const van = idle.find((o) => o.spec.kind === 'reblan');
+    const v = van && (!launched || random() < 0.33) ? van : idle[Math.floor(random() * idle.length)];
+    launched += 1;
     v.towardsTown = towardsTown;
     v.z = enter(towardsTown);
     v.mesh.position.set(ROAD_X + (towardsTown ? LANE / 2 : -LANE / 2), GROUND, v.z);
