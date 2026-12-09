@@ -1634,7 +1634,7 @@ function infoTargets(THREE, root) {
 // beat sends one more. Each vehicle is a handful of merged meshes (paint, glass,
 // tyres, lights) so a full road stays cheap. Spain drives on the right: towards
 // Villalpando (-z) in the +x lane, back to Villamayor in the -x lane.
-export const TRAFFIC = { pool: 10, gap: [3.5, 9], beatGap: 1.6, spacing: 12, fade: 18 };
+export const TRAFFIC = { pool: 10, gap: [3.5, 9], beatGap: 1.6, spacing: 12, fade: 4 };
 // How busy the road is through the day (1 = an ordinary weekday morning). Rush hours
 // when people go to work, come home to eat and go back, and leave work; almost nobody
 // in the small hours. Designed from how a national road near a town behaves, not measured.
@@ -1860,10 +1860,13 @@ function passingTraffic(THREE, root, seed = 7) {
     root.add(mesh);
     return { spec, mesh, towardsTown: true, z: 0 };
   });
-  // From Villamayor de Campos all the way into Villalpando, and back. Vehicles fade in
-  // and out over the first and last metres, so nothing pops in or vanishes on the road.
-  const enter = (towardsTown) => (towardsTown ? ROAD_START : TOWN_Z + 4);
-  const leave = (towardsTown) => (towardsTown ? TOWN_Z + 4 : ROAD_START);
+  // From inside Villamayor de Campos all the way into the streets of Villalpando, and
+  // back. A vehicle is born and ends between the houses, where the town itself hides
+  // it: on the road you see it get smaller and lose itself in the haze, as a real car
+  // does, and the short fade only happens behind the walls.
+  const INTO_TOWN = 6; // metres past the edge of each town
+  const enter = (towardsTown) => (towardsTown ? VILLAMAYOR_Z + INTO_TOWN : TOWN_Z - INTO_TOWN);
+  const leave = (towardsTown) => (towardsTown ? TOWN_Z - INTO_TOWN : VILLAMAYOR_Z + INTO_TOWN);
   function fade(v) {
     const along = Math.min(Math.abs(v.z - enter(v.towardsTown)), Math.abs(v.z - leave(v.towardsTown)));
     const alpha = Math.min(1, Math.max(0, along / TRAFFIC.fade));

@@ -62,7 +62,7 @@ Las pruebas de Rust van compiladas a WASI (`scripts/wasi-runner.mjs`) porque el 
 | `rust/src/lib.rs` | Mi núcleo, con 15 pruebas |
 | `scripts/make-field-track.py` | Sintetiza la pista «Tierra de Campos» |
 | `docs/CONCEPTO.md` | Concepto, tabla característica → propiedad → percepción, flujo de datos y predicciones comprobadas |
-| `docs/DECISIONES.md` | Las 24 decisiones del proyecto, con su porqué |
+| `docs/DECISIONES.md` | Las 26 decisiones del proyecto, con su porqué |
 | `AI-USE.md` · `CREDITS.md` | Uso de IA y créditos |
 
 ## Mi núcleo Rust en lenguaje llano

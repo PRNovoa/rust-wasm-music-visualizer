@@ -1,4 +1,3 @@
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // El cielo de Tierra de Campos a lo largo de un día de julio, con la siega cerca.
 // The sun follows its real path over Villalpando (latitude 41.87° N) in early July:
 // it rises in the east behind the camera, crosses the south and sets behind the town.
@@ -290,63 +289,6 @@ export function createSky(THREE, root, { scene, sun, hemi, clouds, towns, roadX,
   root.add(sky, stars, moon, moonLight, moonLight.target);
 
   const lit = townLights(THREE, towns, seed + 41);
-  // Streetlights on both sides of the road where it enters Villalpando, drawn like the
-  // ones on any Castilian road: a concrete footing, a tapered grey post, an arm that
-  // curves out over the road and a flat lamp head with its glass underneath, lit at night.
-  const LAMP_TOP = 1.9; // top of the straight post (the ground is at -1.2)
-  const BEND = 0.45, REACH = 0.95; // radius of the curve and length of the arm over the road
-  const postParts = [], lensParts = [], heads = [];
-  for (let z = townZ + 4; z < townZ + 22; z += 3.2) {
-    for (const side of [-1, 1]) {
-      const px = roadX + side * 4.4, toRoad = -side;
-      const headX = px + toRoad * (BEND + REACH), headY = LAMP_TOP + BEND;
-      heads.push(headX, z);
-      postParts.push(new THREE.CylinderGeometry(0.16, 0.19, 0.3, 8).translate(px, -1.05, z)); // footing
-      postParts.push(new THREE.CylinderGeometry(0.05, 0.085, LAMP_TOP + 1.2, 8).translate(px, (LAMP_TOP - 1.2) / 2, z));
-      const curve = new THREE.TorusGeometry(BEND, 0.04, 6, 10, Math.PI / 2);
-      if (side < 0) curve.rotateY(Math.PI); // mirror it towards the road
-      postParts.push(curve.translate(px + toRoad * BEND, LAMP_TOP, z));
-      postParts.push(new THREE.CylinderGeometry(0.04, 0.04, REACH, 6).rotateZ(Math.PI / 2).translate(px + toRoad * (BEND + REACH / 2), headY, z));
-      // The lamp head: a flat, slightly tapered body tilted a touch up from the road.
-      postParts.push(new THREE.BoxGeometry(0.62, 0.11, 0.3).translate(headX + toRoad * 0.12, headY + 0.01, z));
-      postParts.push(new THREE.BoxGeometry(0.4, 0.06, 0.24).translate(headX + toRoad * 0.08, headY + 0.08, z));
-      lensParts.push(new THREE.BoxGeometry(0.5, 0.025, 0.22).translate(headX + toRoad * 0.12, headY - 0.055, z));
-      lit.positions.push(headX + toRoad * 0.12, headY - 0.09, z);
-      lit.colours.push(1, 0.66, 0.3);
-      lit.sizes.push(2.2);
-    }
-  }
-  // Under each entrance lamp, a warm pool of light on the road and the verge.
-  const poolTexture = typeof document === 'undefined' ? null : (() => {
-    const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext('2d');
-    const radial = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    radial.addColorStop(0, 'rgb(255 255 255 / 0.9)'); radial.addColorStop(0.45, 'rgb(255 255 255 / 0.35)'); radial.addColorStop(1, 'rgb(255 255 255 / 0)');
-    g.fillStyle = radial; g.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(canvas);
-  })();
-  const poolParts = [];
-  for (let k = 0; k < heads.length; k += 2) poolParts.push(new THREE.PlaneGeometry(7, 7).rotateX(-Math.PI / 2).translate(heads[k], -1.17, heads[k + 1]));
-  const poolMaterial = new THREE.MeshBasicMaterial({ map: poolTexture, color: '#ff9d45', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  poolMaterial.userData.noTint = true;
-  const pools = new THREE.Mesh(mergeGeometries(poolParts), poolMaterial);
-  poolParts.forEach((g) => g.dispose());
-  pools.name = 'Luz de las farolas';
-  pools.visible = false;
-  root.add(pools);
-  const posts = new THREE.Mesh(mergeGeometries(postParts), new THREE.MeshStandardMaterial({ color: '#4b4f54', roughness: 0.7, metalness: 0.4 }));
-  postParts.forEach((g) => g.dispose());
-  posts.name = 'Farolas';
-  posts.castShadow = true;
-  // The glass of each lamp: grey by day, glowing sodium orange at night.
-  const lensMaterial = new THREE.MeshBasicMaterial({ color: '#6d6a63', fog: false });
-  lensMaterial.userData.noTint = true;
-  const lenses = new THREE.Mesh(mergeGeometries(lensParts), lensMaterial);
-  lensParts.forEach((g) => g.dispose());
-  lenses.name = 'Farolas · cristal';
-  const lensDay = new THREE.Color('#6d6a63'), lensNight = new THREE.Color('#ffc277');
-  root.add(posts, lenses);
   const lightsGeometry = new THREE.BufferGeometry();
   lightsGeometry.setAttribute('position', new THREE.Float32BufferAttribute(lit.positions, 3));
   lightsGeometry.setAttribute('aColor', new THREE.Float32BufferAttribute(lit.colours, 3));
@@ -461,9 +403,6 @@ void main() {
       lights.visible = lightsMaterial.uniforms.uOn.value > 0.01;
       state.tint.copy(light.tint);
       for (const [material, base] of flat) material.color.copy(base).multiply(light.tint);
-      poolMaterial.opacity = lightsMaterial.uniforms.uOn.value * 0.55;
-      pools.visible = poolMaterial.opacity > 0.01;
-      lensMaterial.color.copy(lensDay).multiply(light.tint).lerp(lensNight, lightsMaterial.uniforms.uOn.value);
       for (const [material, base] of glowing) material.emissiveIntensity = base * (0.04 + 0.96 * smoothstep(-6, 4, e));
       for (const material of cloudSprites) { material.color.copy(light.cloud); material.opacity = light.cloudOpacity; }
       return state;
