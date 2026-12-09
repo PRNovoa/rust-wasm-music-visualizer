@@ -389,7 +389,7 @@ void main() {
       sun.position.copy(sun.target.position).addScaledVector(sunVector, 20);
       sun.castShadow = e > -1;
       const moonUp = smoothstep(-2, 6, Math.asin(moonVector.y) / DEG);
-      moonLight.intensity = 0.55 * night * moonUp;
+      moonLight.intensity = 0.9 * night * moonUp; // a full moon: enough to make out the road
       moonLight.position.copy(sun.target.position).addScaledVector(moonVector, 20);
       moonLight.target.position.copy(sun.target.position);
       moon.position.copy(moonVector).multiplyScalar(96);

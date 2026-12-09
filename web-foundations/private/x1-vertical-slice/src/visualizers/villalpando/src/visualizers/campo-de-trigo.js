@@ -367,7 +367,11 @@ function road(THREE, root) {
   strip(ROAD_EDGE * 2, 0, 0.003, gravel);
   const asphaltMap = surfaceTexture(THREE, 'asphalt', length / 3);
   strip(ROAD_HALF * 2, 0, 0.006, new THREE.MeshStandardMaterial({ color: asphaltMap ? '#ffffff' : '#3c3b39', map: asphaltMap, roughness: 0.92, fog: false }));
+  // Road paint carries glass beads that send light back: at night it still reads in the
+  // moonlight, so it is tinted by hand and never goes darker than a soft grey.
   const paint = new THREE.MeshBasicMaterial({ color: '#e6e2d6', fog: false });
+  paint.userData.noTint = true;
+  paint.userData.base = paint.color.clone();
   for (const side of [-(ROAD_HALF - 0.15), ROAD_HALF - 0.15]) strip(0.12, side, 0.011, paint);
   const dashes = Math.floor(length / 7); // 2.5 m of paint, 4.5 m of gap
   const dash = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.12, 2.5), paint, dashes);
@@ -405,6 +409,7 @@ function road(THREE, root) {
   posts.name = 'Hitos de la carretera';
   group.add(posts);
   root.add(group);
+  return paint;
 }
 
 // The face of a Spanish town sign: white, black border and black capitals.
@@ -1732,8 +1737,9 @@ function reblanBack(THREE) {
 function beamTexture(THREE) {
   return canvasTexture(THREE, 128, 512, (g, W, H) => {
     const fade = g.createLinearGradient(0, H, 0, 0);
-    fade.addColorStop(0, 'rgb(255 255 255 / 0.95)');
-    fade.addColorStop(0.35, 'rgb(255 255 255 / 0.45)');
+    fade.addColorStop(0, 'rgb(255 255 255 / 0.55)'); // softer right in front of the car
+    fade.addColorStop(0.12, 'rgb(255 255 255 / 0.9)');
+    fade.addColorStop(0.5, 'rgb(255 255 255 / 0.35)');
     fade.addColorStop(1, 'rgb(255 255 255 / 0)');
     g.fillStyle = fade;
     g.beginPath(); g.moveTo(W * 0.32, H); g.lineTo(W * 0.68, H); g.lineTo(W, 0); g.lineTo(0, 0); g.closePath(); g.fill();
@@ -1828,8 +1834,14 @@ function vehicleMesh(THREE, spec, shared) {
     group.add(mesh);
     for (const g of parts) g.dispose();
   }
-  const beamMaterial = new THREE.MeshBasicMaterial({ map: beamTexture(THREE), color: '#ffe2b0', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
-  const beam = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 16).rotateX(-Math.PI / 2).translate(0, 0.04, frontZ - 8.2), beamMaterial);
+  const beamMaterial = new THREE.MeshBasicMaterial({ map: beamTexture(THREE), color: '#ffe3b3', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  // Dipped headlights reach about 30 m: a bright cone on the lane and a wide, faint spill
+  // over the verges, so at night you can see the road ahead of every car.
+  beamMaterial.userData.noTint = true; // its own light: the night must not darken it
+  const beam = new THREE.Mesh(mergeGeometries([
+    new THREE.PlaneGeometry(4.8, 30).rotateX(-Math.PI / 2).translate(0, 0.04, frontZ - 15.2),
+    new THREE.PlaneGeometry(9, 14).rotateX(-Math.PI / 2).translate(0, 0.035, frontZ - 7.2),
+  ]), beamMaterial);
   beam.name = 'Faros';
   beam.renderOrder = 2;
   const glareGeometry = new THREE.BufferGeometry();
@@ -1933,7 +1945,7 @@ function passingTraffic(THREE, root, seed = 7) {
         tail.emissiveIntensity = 0.8 + night * 1.6;
         // Lights on from dusk: the beam on the road and the glare on the lamps.
         const lit = Math.min(1, night * 1.4) * (v.alpha ?? 1);
-        v.mesh.userData.night.beam.opacity = lit * 0.5;
+        v.mesh.userData.night.beam.opacity = lit * 0.42;
         v.mesh.userData.night.glare.uniforms.uAlpha.value = lit;
         v.mesh.userData.night.glare.uniforms.uPixelRatio.value = pixelRatio;
         // Keep a safe distance from the vehicle ahead in the same lane (the tractor holds people up).
@@ -1963,7 +1975,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   };
   root.userData.wind = uniforms; // read-only view for tests and diagnostics
   skyAndGround(THREE, root);
-  road(THREE, root);
+  const roadPaint = road(THREE, root);
+  const paintNight = new THREE.Color('#6f6c66');
   const { field, farField, horizonField, earMaterial } = plantField(THREE, uniforms, options.seed ?? 1979);
   root.add(field, farField, horizonField);
   const { plate, pickables } = townSign(THREE, root);
@@ -2095,6 +2108,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       sun.intensity = light.sunBase * (0.85 + values.glow * 0.2);
       // A trickle of traffic all the time, and a strong beat sends one more car (none with reduced motion).
       traffic.update(values.beat ?? 0, delta ?? 1 / 60, still, light.daylight, hour);
+      roadPaint.color.copy(roadPaint.userData.base).multiply(light.tint);
+      if (roadPaint.color.r < paintNight.r) roadPaint.color.lerp(paintNight, light.night);
       for (const town of towns) town.update({ night: light.night, tint: light.tint, time: motionTime ?? time ?? 0, still });
       root.userData.features = { bass: features.bass, rms: features.rms, high: features.high };
     },
