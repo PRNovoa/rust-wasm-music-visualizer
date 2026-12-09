@@ -132,9 +132,9 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     // Brazos: palmada (hacia dentro) y estiramiento (hacia fuera) se suman sobre el mismo eje Z de arriba.
     const { upperL, upperR, lowerL, lowerR } = rig.arms;
     const upper = CLAP_ANGLE * c.clap - STRETCH_ANGLE * c.stretch;
-    if (upperL) rig.rotate(upperL, 'z', upper);
-    if (upperR) rig.rotate(upperR, 'z', -upper);
-    for (const lower of [lowerL, lowerR]) if (lower) rig.rotate(lower, 'x', STRETCH_ANGLE * c.stretch);
+    if (upperL) rig.rotateArm(upperL, 'z', upper);
+    if (upperR) rig.rotateArm(upperR, 'z', -upper);
+    for (const lower of [lowerL, lowerR]) if (lower) rig.rotateArm(lower, 'x', STRETCH_ANGLE * c.stretch);
     if (c.wave > 0) {
       rig.chains.forEach((chain, k) => {
         const phase = t * WAVE_SPEED + k * WAVE_CHAIN_PHASE;
@@ -194,14 +194,22 @@ function buildRig(THREE, model) {
     chains.push(chain);
   }
   // Brazos del rig Rigify: los DEF deforman la malla. Arriba = DEF-upper_arm.L/.R; abajo = .L.002/.R.002.
+  // Los PULGARES cuelgan de la cadena ORG (ORG-upper_arm > ORG-forearm > ORG-hand), no de la DEF: cada
+  // brazo DEF lleva su ORG gemelo (mismo padre y misma articulación, otros ejes) para girarlos juntos.
+  const arm = (def, org) => (find(def) ? { def: find(def), org: find(org) } : null);
   const arms = {
-    upperL: find(/^DEF-upper_arm\.?L_\d/), upperR: find(/^DEF-upper_arm\.?R_\d/),
-    lowerL: find(/^DEF-upper_arm\.?L\.?002_/), lowerR: find(/^DEF-upper_arm\.?R\.?002_/),
+    upperL: arm(/^DEF-upper_arm\.?L_\d/, /^ORG-upper_arm\.?L_\d/),
+    upperR: arm(/^DEF-upper_arm\.?R_\d/, /^ORG-upper_arm\.?R_\d/),
+    lowerL: arm(/^DEF-upper_arm\.?L\.?002_/, /^ORG-upper_arm\.?L\.?001_/),
+    lowerR: arm(/^DEF-upper_arm\.?R\.?002_/, /^ORG-upper_arm\.?R\.?001_/),
   };
-  const touched = [body, head, sun, ...rings, ...chains.flat(), ...Object.values(arms)].filter(Boolean);
+  const armBones = Object.values(arms).filter(Boolean).flatMap((a) => [a.def, a.org]);
+  const touched = [body, head, sun, ...rings, ...chains.flat(), ...armBones].filter(Boolean);
   const rest = new Map(touched.map((b) => [b, { quaternion: b.quaternion.clone(), scale: b.scale.clone() }]));
   const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
   const turn = new THREE.Quaternion();
+  const inParent = new THREE.Quaternion();
+  const inverse = new THREE.Quaternion(); // reutilizado: sin asignaciones de memoria por frame
   return {
     body, head, sun, rings, chains, arms,
     /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
@@ -211,6 +219,18 @@ function buildRig(THREE, model) {
     /** Gira un hueso sobre su eje local, encima de su pose actual. */
     rotate(bone, axis, angle) {
       if (angle !== 0 && Number.isFinite(angle)) bone.quaternion.multiply(turn.setFromAxisAngle(axes[axis], angle));
+    },
+    /**
+     * Gira un brazo DEF sobre su eje local y aplica EL MISMO giro, visto desde el padre común, a su ORG
+     * gemelo: P = q_def · giro · q_def⁻¹ ; q_org ← P · q_org. Como comparten articulación, ambas cadenas
+     * rotan como una sola pieza y el pulgar no se queda atrás.
+     */
+    rotateArm({ def, org }, axis, angle) {
+      if (angle === 0 || !Number.isFinite(angle)) return;
+      turn.setFromAxisAngle(axes[axis], angle);
+      inParent.copy(def.quaternion).multiply(turn).multiply(inverse.copy(def.quaternion).invert());
+      def.quaternion.multiply(turn);
+      if (org) org.quaternion.premultiply(inParent);
     },
   };
 }

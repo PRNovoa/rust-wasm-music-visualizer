@@ -215,6 +215,16 @@ function riggedGltf() {
   bone('Ring_1_0521', rootBone);
   // Brazos: nombres de los DEF del rig Rigify tras GLTFLoader (sin puntos).
   for (const name of ['DEF-upper_armL_070', 'DEF-upper_armR_0188', 'DEF-upper_armL002_0307', 'DEF-upper_armR002_0430']) bone(name, rootBone);
+  // Como en el GLB: el pulgar cuelga de la cadena ORG, con otros ejes locales que la DEF, pero empieza
+  // en el mismo sitio que la mano DEF. Marcadores: "hand-tip" (en la cadena DEF) y "thumb-tip" (en la ORG).
+  const def = gltf.scene.getObjectByName('DEF-upper_armL_070');
+  const org = bone('ORG-upper_armL_034', rootBone);
+  org.quaternion.setFromAxisAngle(new THREE.Vector3(0.3, 1, 0.2).normalize(), 1.1);
+  const handTip = bone('hand-tip', def);
+  handTip.position.set(0, 2, 0);
+  const thumbTip = bone('thumb-tip', org);
+  gltf.scene.updateMatrixWorld(true);
+  thumbTip.position.copy(org.worldToLocal(def.localToWorld(new THREE.Vector3(0, 2, 0))));
   return gltf;
 }
 
@@ -334,5 +344,22 @@ test('Arms: al estirarse los de arriba se abren y los de abajo se levantan, los 
   drive(visualizer, { stretch: 1 });
   assert.ok(get('DEF-upper_armL_070').rotation.z < -0.3 && get('DEF-upper_armR_0188').rotation.z > 0.3, 'arriba: se abren');
   assert.ok(get('DEF-upper_armL002_0307').rotation.x > 0.3 && get('DEF-upper_armR002_0430').rotation.x > 0.3, 'abajo: se levantan');
+  visualizer.dispose();
+});
+
+test('Arms: el pulgar (cadena ORG) sigue pegado a la mano (cadena DEF) al dar la palmada y al estirarse', async () => {
+  const { scene, visualizer, get } = await rigged();
+  const gap = () => {
+    scene.updateMatrixWorld(true);
+    return get('hand-tip').getWorldPosition(new THREE.Vector3()).distanceTo(get('thumb-tip').getWorldPosition(new THREE.Vector3()));
+  };
+  drive(visualizer, still);
+  const restHand = get('hand-tip').getWorldPosition(new THREE.Vector3());
+  assert.ok(gap() < 1e-6, 'en reposo están juntos');
+  for (const channels of [{ clap: 1 }, { stretch: 1 }, { clap: 0.6, stretch: 0.8 }]) {
+    drive(visualizer, channels);
+    assert.ok(get('hand-tip').getWorldPosition(new THREE.Vector3()).distanceTo(restHand) > 0.1, 'la mano se ha movido');
+    assert.ok(gap() < 1e-5, `pulgar separado de la mano ${gap()} con ${JSON.stringify(channels)}`);
+  }
   visualizer.dispose();
 });
