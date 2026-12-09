@@ -530,7 +530,6 @@ impl Swarm {
         }
     }
 
- at POLLEN_RATE x unfurl (none without perches).
     /// Pollen from the perch heads at POLLEN_RATE x unfurl (none without perches).
     fn emit(&mut self) {
         if self.perch_count == 0 {
