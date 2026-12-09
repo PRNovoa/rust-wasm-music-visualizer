@@ -11,7 +11,9 @@ export const OUTPUT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies
   'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase', 'flare'];
+  'clothPhase', 'flutterPhase', 'flare',
+  // Seconds the shown song position moved forward this step (the swarm's clock).
+  'forward'];
 const WAVEFORM_LEN = 2048;
 const SONG_LEN = 14; // SONG in rust/src/prescan.rs
 const SPECTRUM_LEN = 1024;

@@ -9,12 +9,13 @@ import { createSignal, SIGNAL_EXPORTS } from './signal.js';
 import { METADATA_MS, PRESCAN_EXPORTS, scanSong, songObject } from './prescan.js';
 import { createQuality, createRenderer, isSoftwareRenderer, QUALITY_EXPORTS } from './render.js';
 import { createVisualizer } from './visualizers/night-sanctuary.js';
+import { SWARM_EXPORTS } from './visualizers/night/swarm.js';
 import { CAMERA_EXPORTS, createCameraRig } from './camera.js';
 import { $, renderReadings, renderTransport, settings, THAIS_URL, wireControls } from './controls.js';
 import './style.css';
 
 const BASE = import.meta.env.BASE_URL;
-const KERNEL_EXPORTS = [...SIGNAL_EXPORTS, ...PRESCAN_EXPORTS, ...QUALITY_EXPORTS, ...CAMERA_EXPORTS, 'swarm_new', 'swarm_step', 'swarm_free'];
+const KERNEL_EXPORTS = [...SIGNAL_EXPORTS, ...PRESCAN_EXPORTS, ...QUALITY_EXPORTS, ...CAMERA_EXPORTS, ...SWARM_EXPORTS, 'foliage_bend'];
 const FLASH_LOG = 32;
 // The scan hears the song at the default volume; the live analyser hears the recording before
 // the volume control (full scale), and Rust rescales it to the scan's level.
@@ -61,6 +62,7 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 120);
 // resets itself when media time jumps (loop wrap) and reports it as values.jumped.
 function clearHistory() {
   signal?.reset();
+  visualizer?.clearTransients(); // a seek: the fireflies stay, what a gesture started ends
   values = null;
   flashTimes.length = 0;
   lightningTimes.length = 0;
@@ -73,7 +75,7 @@ async function beforePlay() {
 }
 const transport = new AudioTransport({
   fixtureUrl: `${BASE}audio/fixture-tone.wav`, onChange: showTransport, onDiscontinuity: clearHistory,
-  onSource: () => startScan(), beforePlay,
+  onSource: () => { startScan(); visualizer?.reseed(); }, beforePlay,
 });
 
 // Scan each new song once, before Play: Rust finds its levels, lightning rule and beat grid.
@@ -174,6 +176,7 @@ const stepQuality = (interval) => {
 function reset() {
   transport.reset();
   clearHistory();
+  visualizer?.reseed();
 }
 const hud = wireControls({
   listen, transport, onReset: reset, onTrack: (next) => { if (next) track = next; showTransport(); },
@@ -240,7 +243,9 @@ function animate(now) {
   const storm = Number.isFinite(testStorm) ? testStorm : defaultStorm;
   hud.update();
   // Paused means frozen: the signal only advances while audio plays (or once after a reset).
-  if (transport.playing || !values) {
+  // `stepped` is taken before `values` changes: the swarm moves only on a stepped frame.
+  const stepped = transport.playing || !values;
+  if (stepped) {
     signal.useSong(scan?.values ?? null, scan?.cues ?? null, ANALYSER_GAIN);
     transport.read(signal.waveform, signal.spectrum);
     values = signal.step({
@@ -268,7 +273,7 @@ function animate(now) {
     rig?.step({ time, delta, reducedMotion, aspect: renderer?.aspect ?? 1, tension: values?.tension ?? 0 });
     cameraPlaced = Boolean(rig);
   }
-  visualizer?.update({ values, time, delta, reducedMotion, fogScale: tier?.fogScale ?? 1 });
+  visualizer?.update({ values, time, delta, reducedMotion, stepped, fogScale: tier?.fogScale ?? 1 });
   const key = JSON.stringify([steps, restores, modelState, tier, reducedMotion, canvas.width, canvas.height, camera.matrixWorld.elements]);
   if (transport.playing || key !== drawnKey) { renderer?.render(); drawnKey = key; }
   frameCount++;
@@ -301,12 +306,16 @@ function dispose() {
 listen(window, 'pagehide', (event) => { if (!event.persisted) dispose(); });
 if (import.meta.hot) import.meta.hot.dispose(dispose);
 
-// Rounded fingerprint of what moves: Titania, the cloth uniforms, the first 8 fireflies.
+// Rounded fingerprint of what moves: Titania, the cloth and foliage clocks and levels, the
+// first 8 fireflies and motes.
 function sceneHash() {
   const titania = scene.getObjectByName('Titania');
   const cloth = titania?.material?.userData?.cloth ?? {};
-  const flies = scene.getObjectByName('Fireflies')?.instanceMatrix.array.slice(0, 8 * 16) ?? [];
-  const numbers = [...(titania?.position.toArray() ?? []), ...Object.values(cloth).map((u) => u.value), ...flies];
+  let foliage = {};
+  scene.traverse((o) => { if (o.material?.userData?.foliage) foliage = o.material.userData.foliage; });
+  const instances = (name) => scene.getObjectByName(name)?.instanceMatrix.array.slice(0, 8 * 16) ?? [];
+  const scalars = (uniforms) => Object.values(uniforms).map((u) => u.value).filter((v) => typeof v === 'number');
+  const numbers = [...(titania?.position.toArray() ?? []), ...scalars(cloth), ...scalars(foliage), ...instances('Fireflies'), ...instances('Motes')];
   let hash = 2166136261; // FNV-1a over the rounded numbers
   for (const char of numbers.map((n) => Math.round(n * 1e4)).join(',')) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   return hash;

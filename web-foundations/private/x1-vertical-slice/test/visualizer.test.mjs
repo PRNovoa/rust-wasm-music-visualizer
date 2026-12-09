@@ -77,17 +77,31 @@ function transforms(scene) {
 const fireflies = (scene) => scene.getObjectByName('Fireflies');
 const titania = (scene) => scene.getObjectByName('Titania');
 
-test('identical time and values replay identical transforms; changed time moves fireflies', async () => {
-  const { scene, visualizer } = await setup();
-  const at = (time) => visualizer.update({ values: values(), time, delta: 1 / 60, reducedMotion: false });
-  at(10);
-  const first = transforms(scene);
-  const flies = [...fireflies(scene).instanceMatrix.array];
-  at(20);
-  assert.notDeepEqual([...fireflies(scene).instanceMatrix.array], flies);
-  at(10);
-  assert.deepEqual(transforms(scene), first);
-  visualizer.dispose();
+test('the same inputs replay the same scene; only stepped frames move the swarm; reseed restarts it', async () => {
+  const play = async () => {
+    const { scene, visualizer } = await setup();
+    for (let i = 0; i < 120; i++) visualizer.update({ values: values({ forward: 1 / 60 }), time: i / 60, delta: 1 / 60, reducedMotion: false, stepped: true });
+    return { scene, visualizer };
+  };
+  const [a, b] = [await play(), await play()];
+  assert.deepEqual(transforms(a.scene), transforms(b.scene));
+  const flies = [...fireflies(a.scene).instanceMatrix.array];
+  // Paused: the host keeps calling update with the last values (forward still set): nothing moves.
+  for (let i = 0; i < 30; i++) a.visualizer.update({ values: values({ forward: 1 / 60 }), time: 2, delta: 1 / 60, reducedMotion: false, stepped: false });
+  assert.deepEqual([...fireflies(a.scene).instanceMatrix.array], flies);
+  a.visualizer.update({ values: values({ forward: 1 / 60 }), time: 2, delta: 1 / 60, reducedMotion: false, stepped: true });
+  assert.notDeepEqual([...fireflies(a.scene).instanceMatrix.array], flies, 'a stepped frame moves them');
+  // A seek keeps the fireflies where they are; Reset (reseed) starts them over.
+  const moved = [...fireflies(a.scene).instanceMatrix.array];
+  a.visualizer.clearTransients();
+  a.visualizer.update({ values: values({ forward: 0 }), time: 2, delta: 1 / 60, reducedMotion: false, stepped: true });
+  assert.deepEqual([...fireflies(a.scene).instanceMatrix.array], moved);
+  a.visualizer.reseed();
+  a.visualizer.update({ values: values({ forward: 0 }), time: 0, delta: 1 / 60, reducedMotion: false, stepped: true });
+  const fresh = await setup();
+  fresh.visualizer.update({ values: values({ forward: 0 }), time: 0, delta: 1 / 60, reducedMotion: false, stepped: true });
+  assert.deepEqual([...fireflies(a.scene).instanceMatrix.array], [...fireflies(fresh.scene).instanceMatrix.array]);
+  for (const v of [a, b, fresh]) v.visualizer.dispose();
 });
 
 test('pause freezes: same time different delta gives same transforms', async () => {
@@ -518,4 +532,32 @@ test('creating and disposing visualizers does not grow Wasm memory (swarm is fre
   const size = own.memory.buffer.byteLength;
   for (let i = 0; i < 200; i++) cycle();
   assert.equal(own.memory.buffer.byteLength, size);
+});
+
+test('the scene hands Rust one perch per glowing plant and Titania\'s pose, once each', async () => {
+  const calls = { commit: [], pose: [] };
+  const spy = { ...kernel, // the exports object is frozen: copy it and wrap two calls
+    swarm_perch_commit: (p, n) => (calls.commit.push(n), kernel.swarm_perch_commit(p, n)),
+    swarm_set_pose: (...a) => (calls.pose.push(a.slice(1)), kernel.swarm_set_pose(...a)) };
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features: {}, options: { kernel: spy, loadModel: stubModels().loadModel, quality: 'high', modelBase: '/models/' } });
+  await visualizer.ready;
+  assert.deepEqual(calls.commit, [2], 'the stub forest has two flora_glow instances');
+  assert.equal(calls.pose.length, 1);
+  assert.ok(calls.pose[0].every(Number.isFinite) && calls.pose[0][1] > 1, `Titania floats: ${calls.pose[0]}`);
+  visualizer.dispose();
+});
+
+test('the firefly and mote meshes are disposed exactly once, their shared material too', async () => {
+  const { scene, visualizer } = await setup();
+  const counts = new Map();
+  const meshes = ['Fireflies', 'Motes'].map((name) => scene.getObjectByName(name));
+  for (const item of new Set(meshes.flatMap((m) => [m.geometry, m.material]))) {
+    counts.set(item, 0);
+    item.addEventListener('dispose', () => counts.set(item, counts.get(item) + 1));
+  }
+  assert.equal(counts.size, 3, 'two geometries, one material');
+  visualizer.dispose();
+  visualizer.dispose();
+  assert.deepEqual([...counts.values()], [1, 1, 1]);
 });

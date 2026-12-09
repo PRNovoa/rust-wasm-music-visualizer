@@ -1,24 +1,115 @@
-//! Firefly swarm: positions, size, colour and four of them as fog lights, from the
-//! seed, media time and the Rust values. Three.js copies the output into an InstancedMesh.
-//! Homes come from the same LCG as the JS layout code, so seed 427 gives the same swarm.
+//! Firefly swarm (Task 12f): a stateful simulation on song time. Fireflies roam a smooth
+//! divergence-free flow, keep clear of every lens, fade out when they leave the clearing and
+//! fade back in elsewhere (never lost), land on the glowing plants in calm passages and take
+//! off when the music rises. A small pool of motes (pollen and wisps) shares the update.
+//!
+//! JS copies Signal's output into `values` (by OUTPUT order) and calls `step` once a frame
+//! with `stepped` (the host stepped Signal this frame). Flight runs in fixed DT substeps, so
+//! the refresh rate does not change it; a long stall advances flight by at most MAX_DEBT while
+//! lifetimes age by the whole stall. Three.js copies the output into InstancedMeshes.
 
+use crate::foliage::{bend, harmonic};
+use crate::signal::{OUTPUT_LEN, slot};
 use crate::util::unit;
 use std::f64::consts::TAU;
 
 pub const SWARM_MAX: usize = 300;
 pub const SWARM_LIGHTS: usize = 4;
-/// Output: SWARM_MAX matrices (16 floats, column-major), SWARM_MAX RGB colours, then
-/// SWARM_LIGHTS lights as x, y, z, level.
-pub const SWARM_LEN: usize = SWARM_MAX * 16 + SWARM_MAX * 3 + SWARM_LIGHTS * 4;
-/// A firefly at the lens fills the screen: homes keep this far (metres, horizontally) from
-/// every camera position rust/src/camera.rs can reach; 1.5 m plus the largest drift (0.85 m).
-const CAMERA_CLEAR: f64 = 2.35;
+/// Motes: pollen, then WISPS trails of WISP_POINTS each (emitted by Tasks 4 and 5).
+pub const POLLEN_MAX: usize = 160;
+pub const WISPS: usize = 3;
+pub const WISP_POINTS: usize = 12;
+pub const MOTE_MAX: usize = POLLEN_MAX + WISPS * WISP_POINTS;
+/// Output: SWARM_MAX matrices (16 floats, column-major), SWARM_MAX RGB colours, SWARM_LIGHTS
+/// lights as x, y, z, level, then MOTE_MAX matrices, MOTE_MAX colours and the live mote count.
+pub const MOTES_AT: usize = SWARM_MAX * 19 + SWARM_LIGHTS * 4;
+pub const SWARM_LEN: usize = MOTES_AT + MOTE_MAX * 19 + 1;
+/// Glowing plants the fireflies may land on, at most; each candidate row has PERCH_ROW floats:
+/// rest x, y, z (the luminous tip, world), root x, z, height m, tip's relative height, yaw.
+pub const PERCH_MAX: usize = 64;
+pub const PERCH_ROW: usize = 8;
+/// Candidate rows accepted per commit (one per flora instance; the shipped forest has far
+/// fewer).
+pub const PERCH_CANDIDATES: usize = 4096;
+/// A firefly at the lens fills the screen: fireflies keep this far (metres, horizontally)
+/// from every camera position rust/src/camera.rs can reach; 1.5 m plus the largest drift.
+pub const CAMERA_CLEAR: f64 = 2.35;
 /// Share of a firefly's brightness its own slow blink may take away.
 const BLINK: f64 = 0.2;
+/// Flight substep and the most flight one frame may catch up (seconds).
+pub const DT: f32 = 1.0 / 120.0;
+pub const MAX_DEBT: f32 = 0.2;
+/// The clearing: radius from its centre and height above the ground (metres).
+pub const AREA_R: [f32; 2] = [1.2, 10.0];
+pub const AREA_Y: [f32; 2] = [0.3, 3.5];
+/// Soft walls: within WALL m of the clearing's edge, floor or ceiling a firefly is pushed back
+/// in with WALL_GAIN m/s^2 per metre, so leaving (and respawning) is an occasional event,
+/// not a constant churn (Designed: 37 of 300 leave in a calm minute; without walls 213 did).
+const WALL: f32 = 1.5;
+const WALL_GAIN: f32 = 2.5;
+/// Seconds to fade out (leaving) and in (respawned).
+pub const FADE: f32 = 0.5;
+/// Velocity relaxes toward the flow with this time constant (s); the tether pulls home.
+const RELAX: f32 = 0.6;
+const TETHER: f32 = 0.15;
+/// Flow speed at rest and the most the song's intensity adds (m/s); its two octaves.
+pub const FLOW_REST: f32 = 0.35;
+pub const FLOW_LOUD: f32 = 0.5;
+const FLOW_F: [f32; 2] = [0.35, 0.7];
+const FLOW_A: [f32; 2] = [1.0, 0.5];
+const FLOW_W: f32 = 0.15;
+/// Vertical share of the flow: fireflies drift more across than up and down (Designed).
+const FLOW_UP: f32 = 0.35;
+/// Camera repulsion starts this far outside CAMERA_CLEAR (m) with this gain (m/s^2 per m);
+/// a firefly that still gets this far inside fades out.
+const REPEL_MARGIN: f64 = 0.5;
+const REPEL_GAIN: f32 = 4.0;
+const REPEL_LIMIT: f64 = 0.2;
+/// Fading fireflies coast to a stop with this time constant (s).
+const COAST: f32 = 0.15;
+/// Landing: a calm passage (intensity, wind), the chance a second, the share cap, the reach.
+pub const CALM_INTENSITY: f32 = 0.25;
+pub const CALM_WIND: f32 = 0.5;
+pub const LAND_RATE: f32 = 0.02;
+pub const LAND_SHARE: f32 = 0.3;
+pub const LAND_REACH: f32 = 4.0;
+/// Arrive steering: the flow fades out over LAND_TAPER s; at most ARRIVE m/s, slowing inside
+/// ARRIVE_SLOW m; velocity relaxes with ARRIVE_TAU; it lands within SNAP m.
+const LAND_TAPER: f32 = 1.0;
+const ARRIVE: f32 = 0.6;
+const ARRIVE_SLOW: f32 = 0.5;
+const ARRIVE_TAU: f32 = 0.25;
+const SNAP: f32 = 0.05;
+/// Take-off: above this intensity, straight up at TAKEOFF m/s; for TAKEOFF_GRACE s the floor
+/// of the clearing does not apply (the plants are below it).
+pub const TAKEOFF_INTENSITY: f32 = 0.35;
+const TAKEOFF: f32 = 0.6;
+const TAKEOFF_GRACE: f32 = 1.0;
+/// A perched firefly sits this far above the plant's luminous tip (m).
+pub const PERCH_LIFT: f32 = 0.03;
+/// Pollen rises this fast (m/s), carried by this share of the flow.
+const POLLEN_RISE: f32 = 0.15;
+const POLLEN_FLOW: f32 = 0.3;
+/// Mote colours (linear RGB): pollen #fff1d6 x 0.6, wisps gold #ffb347.
+const POLLEN_RGB: [f32; 3] = [0.6, 0.567, 0.503];
+const WISP_RGB: [f32; 3] = [1.0, 0.702, 0.278];
+const NO_PERCH: u8 = u8::MAX;
+
+/// The Signal outputs the swarm reads.
+const FORWARD: usize = slot("forward");
+const JUMPED: usize = slot("jumped");
+const FIREFLIES: usize = slot("fireflies");
+const INTENSITY: usize = slot("intensity");
+const WIND_PHASE: usize = slot("windPhase");
+const WIND_STRENGTH: usize = slot("windStrength");
+const FLUTTER_PHASE: usize = slot("flutterPhase");
+const HOVER: usize = slot("hover");
+const TILT: usize = slot("tilt");
+const SWAY: usize = slot("sway");
 
 /// Horizontal distance from (x, z) to the sector the camera can reach around Titania: the
 /// composed azimuth +- (arc + nudge), from the closest nudged lens to the portrait pull-back.
-fn from_cameras(x: f64, z: f64) -> f64 {
+pub fn from_cameras(x: f64, z: f64) -> f64 {
     use crate::camera::{
         ARC, DISTANCE_MAX, DISTANCE_MIN, NUDGE_AZIMUTH, NUDGE_POLAR_UP, PULL_BACK, SHOT,
         STORM_LIFT, TARGET,
@@ -46,19 +137,97 @@ fn from_cameras(x: f64, z: f64) -> f64 {
         .sqrt()
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub enum Mode {
+    #[default]
+    Flying,
+    Landing,
+    Perched,
+    Fading,
+    Spawning,
+}
+
+#[derive(Clone, Copy)]
+struct Fly {
+    pos: [f32; 3],
+    vel: [f32; 3],
+    home: [f32; 3],
+    mode: Mode,
+    /// Fading or Spawning: seconds left; Landing: seconds since it chose its perch.
+    timer: f32,
+    /// Seconds left in which the clearing's floor does not apply (after a take-off).
+    grace: f32,
+    perch: u8,
+    /// Set by a crossing front (Task 4); cleared with the transients.
+    crossed: u8,
+    phase: f32,
+    blink: f32,
+}
+
+impl Default for Fly {
+    fn default() -> Self {
+        Fly {
+            pos: [0.0; 3],
+            vel: [0.0; 3],
+            home: [0.0; 3],
+            mode: Mode::Flying,
+            timer: 0.0,
+            grace: 0.0,
+            perch: NO_PERCH,
+            crossed: 0,
+            phase: 0.0,
+            blink: 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
-struct Home {
-    x: f64,
-    y: f64,
-    z: f64,
-    phase: f64,
-    speed: f64,
-    blink: f64,
+struct Perch {
+    rest: [f32; 3],
+    root: [f32; 2],
+    tall: f32,
+    h: f32,
+    /// Kept for the unfurl splay (Task 5).
+    #[allow(dead_code)]
+    yaw: f32,
+    k: u8,
+    taken: bool,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Pollen {
+    pos: [f32; 3],
+    vel: [f32; 3],
+    life: f32,
+    span: f32,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Wisp {
+    points: [[f32; 3]; WISP_POINTS],
+    life: f32,
 }
 
 pub struct Swarm {
-    homes: [Home; SWARM_MAX],
-    brightness: [f32; SWARM_MAX],
+    flies: [Fly; SWARM_MAX],
+    rng: u32,
+    /// Song time owed to flight (s).
+    debt: f64,
+    /// Song time the flow has advanced (s).
+    time: f32,
+    values: [f32; OUTPUT_LEN],
+    perch_input: Vec<f32>,
+    perches: [Perch; PERCH_MAX],
+    perch_count: usize,
+    anchor_input: [f32; 12],
+    local: [[f32; 3]; 3],
+    base: [f32; 3],
+    pose: [f32; 3],
+    posed: bool,
+    fallback: [f32; 3],
+    anchors: [[f32; 3]; 3],
+    pollen: [Pollen; POLLEN_MAX],
+    wisps: [Wisp; WISPS],
     output: [f32; SWARM_LEN],
 }
 
@@ -68,93 +237,580 @@ fn next(state: &mut u32) -> f64 {
     f64::from(*state) / 4_294_967_296.0
 }
 
+fn add(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
+    [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
+}
+
+fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn length(a: [f32; 3]) -> f32 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn clear(p: [f32; 3]) -> f64 {
+    from_cameras(f64::from(p[0]), f64::from(p[2]))
+}
+
+/// The flow at `p` and song time `t`: the curl of A = sum a (sin(f y + w t), sin(f z + w t +
+/// 1.3), sin(f x + w t + 2.6)), analytic, so it neither gathers nor scatters fireflies. Each
+/// component depends only on the other axes, so scaling the vertical one keeps it so. Its
+/// RMS speed over space and time is `speed` (FLOW_UP of each horizontal axis vertically).
+pub fn flow(p: [f32; 3], t: f32, speed: f32) -> [f32; 3] {
+    let mut v = [0.0f32; 3];
+    // Each axis is a sum of cosines: its mean square is half the sum of the squared amplitudes.
+    let axis: f32 = FLOW_A
+        .iter()
+        .zip(FLOW_F)
+        .map(|(a, f)| (a * f).powi(2) / 2.0)
+        .sum();
+    let norm = (axis * (2.0 + FLOW_UP * FLOW_UP)).sqrt();
+    for (a, f) in FLOW_A.iter().zip(FLOW_F) {
+        let c = a * f;
+        let w = FLOW_W * t;
+        v[0] -= c * (f * p[2] + w + 1.3).cos();
+        v[1] -= c * (f * p[0] + w + 2.6).cos();
+        v[2] -= c * (f * p[1] + w).cos();
+    }
+    let k = speed / norm;
+    [v[0] * k, v[1] * k * FLOW_UP, v[2] * k]
+}
+
+fn inside_area(p: [f32; 3], floor: bool) -> bool {
+    let r = p[0].hypot(p[2]);
+    (AREA_R[0]..=AREA_R[1]).contains(&r) && p[1] <= AREA_Y[1] && (!floor || p[1] >= AREA_Y[0])
+}
+
+/// Rotate `v` by three.js Euler XYZ angles (the matrix Rx Ry Rz).
+fn rotate(v: [f32; 3], e: [f32; 3]) -> [f32; 3] {
+    let (sz, cz) = e[2].sin_cos();
+    let v = [v[0] * cz - v[1] * sz, v[0] * sz + v[1] * cz, v[2]];
+    let (sy, cy) = e[1].sin_cos();
+    let v = [v[0] * cy + v[2] * sy, v[1], -v[0] * sy + v[2] * cy];
+    let (sx, cx) = e[0].sin_cos();
+    [v[0], v[1] * cx - v[2] * sx, v[1] * sx + v[2] * cx]
+}
+
 impl Swarm {
-    pub fn new(seed: u32) -> Self {
-        let mut state = seed;
-        let mut homes = [Home::default(); SWARM_MAX];
-        let mut count = 0;
-        while count < SWARM_MAX {
-            let (angle, radius) = (next(&mut state) * TAU, 1.2 + next(&mut state) * 9.0);
-            let home = Home {
-                x: angle.cos() * radius,
-                y: 0.3 + next(&mut state) * 2.6,
-                z: angle.sin() * radius,
-                phase: next(&mut state) * TAU,
-                speed: 0.3 + next(&mut state) * 0.7,
-                blink: 0.6 + next(&mut state) * 1.4,
-            };
-            if from_cameras(home.x, home.z) > CAMERA_CLEAR {
-                homes[count] = home;
-                count += 1;
-            }
-        }
-        Swarm {
-            homes,
-            brightness: [0.0; SWARM_MAX],
+    /// A swarm from `seed`; until `set_pose`, the anchors sit at `fallback` (the clearing
+    /// centre above the rock).
+    pub fn new(seed: u32, fallback: [f32; 3]) -> Self {
+        let fallback = if fallback.iter().all(|x| x.is_finite()) {
+            fallback
+        } else {
+            [0.0, 1.55, 0.0]
+        };
+        let mut swarm = Swarm {
+            flies: [Fly::default(); SWARM_MAX],
+            rng: seed,
+            debt: 0.0,
+            time: 0.0,
+            values: [0.0; OUTPUT_LEN],
+            perch_input: Vec::new(),
+            perches: [Perch::default(); PERCH_MAX],
+            perch_count: 0,
+            anchor_input: [0.0; 12],
+            local: [[0.0; 3]; 3],
+            base: [0.0; 3],
+            pose: [0.0; 3],
+            posed: false,
+            fallback,
+            anchors: [fallback; 3],
+            pollen: [Pollen::default(); POLLEN_MAX],
+            wisps: [Wisp::default(); WISPS],
             output: [0.0; SWARM_LEN],
+        };
+        swarm.reseed(seed);
+        swarm
+    }
+
+    /// A seeded point in the clearing, clear of the lenses.
+    fn spawn_point(&mut self) -> [f32; 3] {
+        loop {
+            let (angle, radius) = (
+                next(&mut self.rng) * TAU,
+                f64::from(AREA_R[0])
+                    + 0.3
+                    + next(&mut self.rng) * f64::from(AREA_R[1] - AREA_R[0] - 0.3 - WALL),
+            );
+            let p = [
+                (angle.cos() * radius) as f32,
+                (0.6 + next(&mut self.rng) * 2.3) as f32,
+                (angle.sin() * radius) as f32,
+            ];
+            if clear(p) > CAMERA_CLEAR + 0.25 {
+                return p;
+            }
         }
     }
 
-    /// Place the first `count` fireflies at media time `time`. Reduced motion freezes the
-    /// drift and the blink at t = 0; brightness still follows `fireflies`.
-    pub fn step(
-        &mut self,
-        time: f64,
-        fireflies: f32,
-        tension: f32,
-        reduced: bool,
-        count: usize,
-    ) -> &[f32; SWARM_LEN] {
-        let count = count.min(SWARM_MAX);
-        let t = if reduced || !time.is_finite() {
-            0.0
-        } else {
-            time
+    /// Reset positions, modes and motes from `seed` (Reset or a new song); perches and the
+    /// pose stay.
+    pub fn reseed(&mut self, seed: u32) {
+        self.rng = seed;
+        self.debt = 0.0;
+        self.time = 0.0;
+        for i in 0..SWARM_MAX {
+            let home = self.spawn_point();
+            self.flies[i] = Fly {
+                pos: home,
+                home,
+                phase: (next(&mut self.rng) * TAU) as f32,
+                blink: (0.6 + next(&mut self.rng) * 1.4) as f32,
+                ..Fly::default()
+            };
+        }
+        for p in self.perches.iter_mut() {
+            p.taken = false;
+        }
+        self.pollen = [Pollen::default(); POLLEN_MAX];
+        self.wisps = [Wisp::default(); WISPS];
+    }
+
+    /// A seek or loop: forget what a gesture started (crossings, wisps; the current in Task
+    /// 7). Positions stay.
+    pub fn clear_transients(&mut self) {
+        for f in self.flies.iter_mut() {
+            f.crossed = 0;
+        }
+        self.wisps = [Wisp::default(); WISPS];
+    }
+
+    fn value(&self, at: usize) -> f32 {
+        let v = self.values[at];
+        if v.is_finite() { v } else { 0.0 }
+    }
+
+    /// The luminous tip of perch `i` as the wind bends it now, plus PERCH_LIFT.
+    fn perch_head(&self, i: usize) -> [f32; 3] {
+        let p = &self.perches[i];
+        let b = bend(
+            p.root,
+            p.tall,
+            p.h,
+            p.k,
+            self.value(WIND_PHASE),
+            unit(self.value(WIND_STRENGTH)),
+            self.value(FLUTTER_PHASE),
+        );
+        [
+            p.rest[0] + b[0],
+            p.rest[1] + b[1] + PERCH_LIFT,
+            p.rest[2] + b[2],
+        ]
+    }
+
+    fn release(&mut self, fly: usize) {
+        let p = self.flies[fly].perch;
+        if (p as usize) < self.perch_count {
+            self.perches[p as usize].taken = false;
+        }
+        self.flies[fly].perch = NO_PERCH;
+    }
+
+    fn take_off(&mut self, fly: usize) {
+        self.release(fly);
+        let f = &mut self.flies[fly];
+        f.mode = Mode::Flying;
+        f.vel = [0.0, TAKEOFF, 0.0];
+        f.grace = TAKEOFF_GRACE;
+    }
+
+    fn fade_out(&mut self, fly: usize) {
+        self.release(fly);
+        let f = &mut self.flies[fly];
+        f.mode = Mode::Fading;
+        f.timer = FADE;
+    }
+
+    fn respawn(&mut self, fly: usize) {
+        let home = self.spawn_point();
+        let f = &mut self.flies[fly];
+        *f = Fly {
+            pos: home,
+            home,
+            mode: Mode::Spawning,
+            timer: FADE,
+            phase: f.phase,
+            blink: f.blink,
+            ..Fly::default()
         };
-        let level = f64::from(unit(fireflies));
-        // The music sets the brightness; each firefly's own blink only shades it by BLINK, so
-        // a steady input reads steady (Designed, Task 12c: it swung 0.21..0.60 at input 0.6).
-        let reach = 0.25 + 0.6 * f64::from(unit(tension));
+    }
+
+    /// The nearest free perch within LAND_REACH of `p`.
+    fn nearest_perch(&self, p: [f32; 3]) -> Option<usize> {
+        (0..self.perch_count)
+            .filter(|&i| !self.perches[i].taken)
+            .map(|i| (i, length(sub(self.perches[i].rest, p))))
+            .filter(|&(_, d)| d <= LAND_REACH)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+
+    /// One DT of flight for every firefly and mote.
+    fn substep(&mut self, calm: bool, rise: bool, speed: f32, share: usize) {
+        let mut landed = self
+            .flies
+            .iter()
+            .filter(|f| matches!(f.mode, Mode::Landing | Mode::Perched))
+            .count();
+        for i in 0..SWARM_MAX {
+            let f = self.flies[i];
+            match f.mode {
+                Mode::Flying | Mode::Spawning => {
+                    let want = flow(f.pos, self.time, speed);
+                    let mut acc = [
+                        (want[0] - f.vel[0]) / RELAX + TETHER * (f.home[0] - f.pos[0]),
+                        (want[1] - f.vel[1]) / RELAX + TETHER * (f.home[1] - f.pos[1]),
+                        (want[2] - f.vel[2]) / RELAX + TETHER * (f.home[2] - f.pos[2]),
+                    ];
+                    let r = f.pos[0].hypot(f.pos[2]).max(1e-3);
+                    let out = (r - (AREA_R[1] - WALL)).max(0.0) - (AREA_R[0] + 0.5 - r).max(0.0);
+                    acc[0] -= WALL_GAIN * out * f.pos[0] / r;
+                    acc[2] -= WALL_GAIN * out * f.pos[2] / r;
+                    acc[1] += WALL_GAIN
+                        * ((AREA_Y[0] + 0.4 - f.pos[1]).max(0.0)
+                            - (f.pos[1] - (AREA_Y[1] - 0.5)).max(0.0));
+                    let d = clear(f.pos);
+                    if d < CAMERA_CLEAR + REPEL_MARGIN {
+                        let h = 0.05;
+                        let (x, z) = (f64::from(f.pos[0]), f64::from(f.pos[2]));
+                        let g = [
+                            from_cameras(x + h, z) - from_cameras(x - h, z),
+                            from_cameras(x, z + h) - from_cameras(x, z - h),
+                        ];
+                        let n = g[0].hypot(g[1]);
+                        if n > 1e-9 {
+                            let push = REPEL_GAIN * (CAMERA_CLEAR + REPEL_MARGIN - d) as f32;
+                            acc[0] += push * (g[0] / n) as f32;
+                            acc[2] += push * (g[1] / n) as f32;
+                        }
+                    }
+                    let fly = &mut self.flies[i];
+                    fly.vel = add(fly.vel, acc, DT);
+                    fly.pos = add(fly.pos, fly.vel, DT);
+                    fly.grace = (fly.grace - DT).max(0.0);
+                    if fly.mode == Mode::Spawning {
+                        fly.timer -= DT;
+                        if fly.timer <= 0.0 {
+                            fly.mode = Mode::Flying;
+                            fly.timer = 0.0;
+                        }
+                    }
+                    let (pos, grace) = (fly.pos, fly.grace);
+                    if !inside_area(pos, grace <= 0.0) || clear(pos) < CAMERA_CLEAR - REPEL_LIMIT {
+                        self.fade_out(i);
+                    } else if f.mode == Mode::Flying
+                        && calm
+                        && landed < share
+                        && (next(&mut self.rng) as f32) < LAND_RATE * DT
+                        && let Some(p) = self.nearest_perch(pos)
+                    {
+                        self.perches[p].taken = true;
+                        let fly = &mut self.flies[i];
+                        fly.mode = Mode::Landing;
+                        fly.perch = p as u8;
+                        fly.timer = 0.0;
+                        landed += 1;
+                    }
+                }
+                Mode::Landing => {
+                    if rise {
+                        self.take_off(i);
+                        continue;
+                    }
+                    let target = self.perch_head(f.perch as usize);
+                    let to = sub(target, f.pos);
+                    let dist = length(to);
+                    let taper = (1.0 - f.timer / LAND_TAPER).max(0.0);
+                    let drift = flow(f.pos, self.time, speed);
+                    let pace = ARRIVE.min(dist / ARRIVE_SLOW) / dist.max(1e-6);
+                    let fly = &mut self.flies[i];
+                    for k in 0..3 {
+                        let want = to[k] * pace + taper * drift[k];
+                        fly.vel[k] += (want - fly.vel[k]) * DT / ARRIVE_TAU;
+                    }
+                    fly.pos = add(fly.pos, fly.vel, DT);
+                    fly.timer += DT;
+                    if clear(fly.pos) < CAMERA_CLEAR {
+                        // Its path crossed the clearance: fly on (the repulsion takes it out).
+                        fly.mode = Mode::Flying;
+                        self.release(i);
+                    } else if length(sub(target, fly.pos)) <= SNAP {
+                        fly.mode = Mode::Perched;
+                        fly.pos = target;
+                        fly.vel = [0.0; 3];
+                    }
+                }
+                Mode::Perched => {
+                    if rise {
+                        self.take_off(i);
+                    } else {
+                        self.flies[i].pos = self.perch_head(f.perch as usize);
+                    }
+                }
+                Mode::Fading => {
+                    let fly = &mut self.flies[i];
+                    let coast = (-DT / COAST).exp();
+                    fly.vel = fly.vel.map(|v| v * coast);
+                    fly.pos = add(fly.pos, fly.vel, DT);
+                    fly.timer -= DT;
+                    if fly.timer <= 0.0 {
+                        self.respawn(i);
+                    }
+                }
+            }
+        }
+        for m in self.pollen.iter_mut().filter(|m| m.life > 0.0) {
+            let drift = flow(m.pos, self.time, speed);
+            for (k, d) in drift.iter().enumerate() {
+                let want = POLLEN_FLOW * d + if k == 1 { POLLEN_RISE } else { 0.0 };
+                m.vel[k] += (want - m.vel[k]) * DT / RELAX;
+            }
+            m.pos = add(m.pos, m.vel, DT);
+            m.life -= DT;
+        }
+        for w in self.wisps.iter_mut() {
+            w.life = (w.life - DT).max(0.0);
+        }
+        self.time += DT;
+    }
+
+    /// Lifetimes age by the part of a stall flight skipped: anything that would have ended in
+    /// it is gone, nothing new starts in it.
+    fn age(&mut self, seconds: f32) {
+        for i in 0..SWARM_MAX {
+            let f = &mut self.flies[i];
+            match f.mode {
+                Mode::Fading | Mode::Spawning => {
+                    f.timer -= seconds;
+                    // What is left of the stall carries on into the fade in.
+                    if f.mode == Mode::Fading && f.timer <= 0.0 {
+                        let over = -f.timer;
+                        self.respawn(i);
+                        self.flies[i].timer -= over;
+                    }
+                    let f = &mut self.flies[i];
+                    if f.mode == Mode::Spawning && f.timer <= 0.0 {
+                        f.mode = Mode::Flying;
+                        f.timer = 0.0;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for m in self.pollen.iter_mut() {
+            m.life = (m.life - seconds).max(0.0);
+        }
+        for w in self.wisps.iter_mut() {
+            w.life = (w.life - seconds).max(0.0);
+        }
+    }
+
+    fn update_anchors(&mut self) {
+        if !self.posed {
+            self.anchors = [self.fallback; 3];
+            return;
+        }
+        let lift = [0.0, self.value(HOVER), 0.0];
+        let e = [
+            self.pose[0] + self.value(TILT),
+            self.pose[1],
+            self.pose[2] + self.value(SWAY),
+        ];
+        for i in 0..3 {
+            self.anchors[i] = add(add(self.base, lift, 1.0), rotate(self.local[i], e), 1.0);
+        }
+    }
+
+    /// One frame. `stepped`: the host stepped Signal this frame (else nothing moves, whatever
+    /// `forward` the copied values hold); `reduced` holds every firefly, mote and timer.
+    pub fn step(&mut self, stepped: bool, reduced: bool, count: usize) -> &[f32; SWARM_LEN] {
+        let count = count.min(SWARM_MAX);
+        if stepped && self.value(JUMPED) > 0.5 {
+            self.clear_transients();
+        }
+        self.update_anchors();
+        let forward = if stepped && !reduced {
+            self.value(FORWARD).max(0.0)
+        } else {
+            0.0
+        };
+        if forward > 0.0 {
+            let intensity = unit(self.value(INTENSITY));
+            let calm = intensity < CALM_INTENSITY
+                && unit(self.value(WIND_STRENGTH)) < CALM_WIND
+                && self.perch_count > 0;
+            let rise = intensity > TAKEOFF_INTENSITY;
+            let speed = FLOW_REST + FLOW_LOUD * intensity;
+            let share = (LAND_SHARE * count as f32) as usize;
+            self.debt += f64::from(forward);
+            let skipped = (self.debt - f64::from(MAX_DEBT)).max(0.0);
+            self.debt -= skipped;
+            let dt = f64::from(DT);
+            // DT and forward are f32: 600 substeps carry ~3e-7 s of rounding.
+            while self.debt >= dt - 1e-6 {
+                self.substep(calm, rise, speed, share);
+                self.debt -= dt;
+            }
+            self.debt = self.debt.max(0.0);
+            if skipped > 0.0 {
+                self.age(skipped as f32);
+            }
+        }
+        self.write(count);
+        &self.output
+    }
+
+    fn write(&mut self, count: usize) {
+        let level = f64::from(unit(self.value(FIREFLIES)));
         let colours = SWARM_MAX * 16;
-        for (i, h) in self.homes.iter().enumerate().take(count) {
-            let s = t * h.speed;
-            let blink = 0.5 + 0.5 * (t * h.blink + h.phase).sin();
-            let b = (level * (1.0 - BLINK + BLINK * blink)) as f32;
-            self.brightness[i] = b;
+        for i in 0..SWARM_MAX {
+            let f = &self.flies[i];
+            let blink = 0.5 + 0.5 * f64::from(self.time * f.blink + f.phase).sin();
+            let fade = match f.mode {
+                Mode::Fading => (f.timer / FADE).clamp(0.0, 1.0),
+                Mode::Spawning => (1.0 - f.timer / FADE).clamp(0.0, 1.0),
+                _ => 1.0,
+            };
+            let b = if i < count {
+                (level * (1.0 - BLINK + BLINK * blink)) as f32 * fade
+            } else {
+                0.0
+            };
             let size = 0.5 + b;
             let m = &mut self.output[i * 16..i * 16 + 16];
             m.fill(0.0);
             (m[0], m[5], m[10], m[15]) = (size, size, size, 1.0);
-            m[12] = (h.x + (s + h.phase).sin() * reach) as f32;
-            m[13] = (h.y + (s * 1.3 + h.phase * 2.0).sin() * reach * 0.5) as f32;
-            m[14] = (h.z + (s * 0.8 + h.phase).cos() * reach) as f32;
+            m[12..15].copy_from_slice(&f.pos);
             // Above 1 so bloom catches it; a warm yellow-green.
             self.output[colours + i * 3..colours + i * 3 + 3].copy_from_slice(&[
                 2.0 * b,
                 2.0 * b,
-                (1.4 * f64::from(b)) as f32,
+                1.4 * b,
             ]);
         }
-        // The first four fireflies light the fog cards: always the same ones, so the fog's
-        // light drifts with them instead of jumping between fireflies every frame.
+        // The first four fireflies light the fog cards: always the same ones.
         let lights = SWARM_MAX * 19;
         for i in 0..SWARM_LIGHTS {
             let at = lights + i * 4;
-            if i < count {
-                self.output.copy_within(i * 16 + 12..i * 16 + 15, at); // its position
-                self.output[at + 3] = self.brightness[i];
+            self.output.copy_within(i * 16 + 12..i * 16 + 15, at);
+            self.output[at + 3] = self.output[colours + i * 3] / 2.0;
+        }
+        let mut alive = 0;
+        let colours = MOTES_AT + MOTE_MAX * 16;
+        let mut put =
+            |output: &mut [f32; SWARM_LEN], i: usize, pos: [f32; 3], rgb: [f32; 3], k: f32| {
+                let m = &mut output[MOTES_AT + i * 16..MOTES_AT + i * 16 + 16];
+                m.fill(0.0);
+                if k > 0.0 {
+                    (m[0], m[5], m[10], m[15]) = (1.0, 1.0, 1.0, 1.0);
+                    m[12..15].copy_from_slice(&pos);
+                    alive += 1;
+                }
+                output[colours + i * 3..colours + i * 3 + 3].copy_from_slice(&rgb.map(|c| c * k));
+            };
+        for (i, m) in self.pollen.iter().enumerate() {
+            let k = if m.life > 0.0 {
+                (m.life / m.span.max(1e-6)).clamp(0.0, 1.0).sqrt()
             } else {
-                self.output[at + 3] = 0.0;
+                0.0
+            };
+            put(&mut self.output, i, m.pos, POLLEN_RGB, k);
+        }
+        for (w, wisp) in self.wisps.iter().enumerate() {
+            for (j, p) in wisp.points.iter().enumerate() {
+                let k = (wisp.life / 1.5).clamp(0.0, 1.0) * (1.0 - j as f32 / WISP_POINTS as f32);
+                put(
+                    &mut self.output,
+                    POLLEN_MAX + w * WISP_POINTS + j,
+                    *p,
+                    WISP_RGB,
+                    k,
+                );
             }
         }
-        &self.output
+        self.output[SWARM_LEN - 1] = alive as f32;
+    }
+
+    /// Choose at most PERCH_MAX of the first `n` candidate rows (seeded, inside the clearing,
+    /// clear of the lenses). Flies on or landing on old perches take off. Returns the count.
+    pub fn commit_perches(&mut self, n: usize) -> usize {
+        for i in 0..SWARM_MAX {
+            if matches!(self.flies[i].mode, Mode::Landing | Mode::Perched) {
+                self.take_off(i);
+            }
+        }
+        let n = n.min(self.perch_input.len() / PERCH_ROW);
+        let mut state = 0x9e37_79b9u32 ^ n as u32;
+        self.perch_count = 0;
+        let mut seen = 0usize;
+        for row in 0..n {
+            let r = &self.perch_input[row * PERCH_ROW..row * PERCH_ROW + PERCH_ROW];
+            if !r.iter().all(|x| x.is_finite()) || r[5] <= 0.0 || !(0.0..=1.0).contains(&r[6]) {
+                continue;
+            }
+            let rest = [r[0], r[1], r[2]];
+            let radius = rest[0].hypot(rest[2]);
+            // Inside AREA and outside the repulsion band, so a perched firefly is never pushed.
+            if !(AREA_R[0]..=AREA_R[1]).contains(&radius)
+                || !(AREA_Y[0]..=AREA_Y[1]).contains(&rest[1])
+                || clear(rest) <= CAMERA_CLEAR + REPEL_MARGIN
+            {
+                continue;
+            }
+            let perch = Perch {
+                rest,
+                root: [r[3], r[4]],
+                tall: r[5],
+                h: r[6],
+                yaw: r[7],
+                k: harmonic([r[3], r[4]]),
+                taken: false,
+            };
+            // Reservoir sampling: every valid row is equally likely to be kept.
+            if self.perch_count < PERCH_MAX {
+                self.perches[self.perch_count] = perch;
+                self.perch_count += 1;
+            } else {
+                let j = (next(&mut state) * (seen + 1) as f64) as usize;
+                if j < PERCH_MAX {
+                    self.perches[j] = perch;
+                }
+            }
+            seen += 1;
+        }
+        self.perch_count
+    }
+
+    /// Titania's base position and rotation, read with the anchors in `anchor_input` (local
+    /// x, y, z, r for each). Anything non-finite keeps the fallback anchors.
+    pub fn set_pose(&mut self, base: [f32; 3], pose: [f32; 3]) {
+        let a = self.anchor_input;
+        if !base
+            .iter()
+            .chain(pose.iter())
+            .chain(a.iter())
+            .all(|x| x.is_finite())
+        {
+            return;
+        }
+        self.local = [[a[0], a[1], a[2]], [a[4], a[5], a[6]], [a[8], a[9], a[10]]];
+        (self.base, self.pose, self.posed) = (base, pose, true);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn mode(&self, i: usize) -> Mode {
+        self.flies[i].mode
     }
 }
 
-/// Create a swarm from `seed`; free it with `swarm_free`.
+/// Create a swarm from `seed`, its anchors at (x, y, z) until `swarm_set_pose`; free it with
+/// `swarm_free`.
 #[unsafe(no_mangle)]
-pub extern "C" fn swarm_new(seed: u32) -> *mut Swarm {
-    Box::into_raw(Box::new(Swarm::new(seed)))
+pub extern "C" fn swarm_new(seed: u32, x: f32, y: f32, z: f32) -> *mut Swarm {
+    Box::into_raw(Box::new(Swarm::new(seed, [x, y, z])))
 }
 
 /// Release a swarm from `swarm_new`. Null is ignored.
@@ -168,133 +824,110 @@ pub unsafe extern "C" fn swarm_free(swarm: *mut Swarm) {
     }
 }
 
+/// The swarm's copy of Signal's output (OUTPUT_LEN floats), which JS fills each frame.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_values(swarm: *mut Swarm) -> *mut f32 {
+    unsafe { swarm.as_mut() }.map_or(core::ptr::null_mut(), |s| s.values.as_mut_ptr())
+}
+
 /// Advance the swarm; returns the output array (SWARM_LEN floats), null for a null swarm.
-/// `reduced >= 0.5` means reduced motion; `count` is clamped to SWARM_MAX.
+/// `stepped >= 0.5`: the host stepped Signal this frame; `reduced >= 0.5`: reduced motion;
+/// `count` is clamped to SWARM_MAX.
 ///
 /// # Safety
 /// `swarm` is null or a live pointer from `swarm_new`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn swarm_step(
     swarm: *mut Swarm,
-    time: f64,
-    fireflies: f32,
-    tension: f32,
+    stepped: f32,
     reduced: f32,
     count: u32,
 ) -> *const f32 {
     unsafe { swarm.as_mut() }.map_or(core::ptr::null(), |s| {
-        s.step(time, fireflies, tension, reduced >= 0.5, count as usize)
+        s.step(stepped >= 0.5, reduced >= 0.5, count as usize)
             .as_ptr()
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn light(s: &Swarm, n: usize) -> [f32; 4] {
-        let at = SWARM_MAX * 19 + n * 4;
-        s.output[at..at + 4].try_into().unwrap()
-    }
-    fn position(s: &Swarm, i: usize) -> [f32; 3] {
-        s.output[i * 16 + 12..i * 16 + 15].try_into().unwrap()
-    }
-
-    #[test]
-    fn same_seed_and_time_give_the_same_swarm() {
-        let (mut a, mut b) = (Box::new(Swarm::new(427)), Box::new(Swarm::new(427)));
-        a.step(12.3, 0.7, 0.4, false, SWARM_MAX);
-        b.step(40.0, 0.2, 0.9, false, SWARM_MAX);
-        b.step(12.3, 0.7, 0.4, false, SWARM_MAX);
-        assert_eq!(a.output[..], b.output[..]);
-        a.step(13.3, 0.7, 0.4, false, SWARM_MAX);
-        assert_ne!(position(&a, 0), position(&b, 0), "time moves fireflies");
-    }
-
-    #[test]
-    fn reduced_motion_holds_the_swarm_still() {
-        let mut s = Box::new(Swarm::new(427));
-        s.step(1.0, 0.7, 0.4, true, SWARM_MAX);
-        let first = s.output;
-        s.step(9.0, 0.7, 0.4, true, SWARM_MAX);
-        assert_eq!(first[..], s.output[..]);
-    }
-
-    #[test]
-    fn homes_keep_clear_of_the_camera() {
-        let s = Swarm::new(427);
-        for h in &s.homes {
-            assert!(from_cameras(h.x, h.z) > CAMERA_CLEAR);
-        }
-        // The sector itself: the composed lens, a nudged one and the portrait pull-back.
-        assert!(from_cameras(-2.6, 7.2) < 1e-6);
-        assert!(from_cameras(-2.6 * 1.5, 7.2 * 1.5) < 1e-6);
-        assert!(from_cameras(2.6, -7.2) > 10.0, "behind Titania");
-    }
-
-    #[test]
-    fn brightness_and_size_follow_the_fireflies_value() {
-        let mut s = Box::new(Swarm::new(427));
-        s.step(3.0, 0.6, 0.5, false, SWARM_MAX);
-        for i in 0..SWARM_MAX {
-            let scale = s.output[i * 16];
-            let red = s.output[SWARM_MAX * 16 + i * 3];
-            assert!((0.5..=1.1).contains(&scale), "{i}: {scale}");
-            assert!(
-                (red / 2.0 - (scale - 0.5)).abs() < 1e-5,
-                "colour is 2x brightness"
-            );
-        }
-        s.step(3.0, 0.0, 0.5, false, SWARM_MAX);
-        assert!(
-            (0..SWARM_MAX).all(|i| s.output[i * 16] == 0.5),
-            "dark swarm at fireflies 0"
-        );
-    }
-
-    #[test]
-    fn steady_music_gives_steady_fireflies_and_fixed_fog_lights() {
-        let mut s = Box::new(Swarm::new(427));
-        let (mut low, mut high) = ([f32::MAX; SWARM_LIGHTS], [0.0f32; SWARM_LIGHTS]);
-        let mut last: Option<[[f32; 4]; SWARM_LIGHTS]> = None;
-        for frame in 0..600 {
-            s.step(frame as f64 / 60.0, 0.6, 0.3, false, SWARM_MAX);
-            let now: [[f32; 4]; SWARM_LIGHTS] = core::array::from_fn(|n| light(&s, n));
-            for n in 0..SWARM_LIGHTS {
-                assert_eq!(
-                    &now[n][..3],
-                    &position(&s, n)[..],
-                    "light {n} is firefly {n}"
-                );
-                low[n] = low[n].min(now[n][3]);
-                high[n] = high[n].max(now[n][3]);
-                if let Some(prev) = last {
-                    let moved: f32 = (0..3).map(|k| (now[n][k] - prev[n][k]).powi(2)).sum();
-                    assert!(moved.sqrt() < 0.05, "light {n} jumped at frame {frame}");
-                }
-            }
-            last = Some(now);
-        }
-        for n in 0..SWARM_LIGHTS {
-            assert!(
-                low[n] >= 0.6 * (1.0 - BLINK as f32) - 1e-6 && high[n] <= 0.6,
-                "{low:?} {high:?}"
-            );
-        }
-        s.step(1.0, 0.6, 0.3, false, 2);
-        assert_eq!(
-            (light(&s, 2)[3], light(&s, 3)[3]),
-            (0.0, 0.0),
-            "only drawn fireflies light"
-        );
-    }
-
-    #[test]
-    fn hostile_input_stays_finite() {
-        let mut s = Box::new(Swarm::new(0));
-        for v in [f32::NAN, f32::INFINITY, -1.0, 100.0] {
-            s.step(f64::from(v), v, v, false, 100_000);
-            assert!(s.output.iter().all(|x| x.is_finite()), "{v}");
-        }
+/// Reset or a new song: fireflies start over from `seed`; perches and pose stay.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_reseed(swarm: *mut Swarm, seed: u32) {
+    if let Some(s) = unsafe { swarm.as_mut() } {
+        s.reseed(seed);
     }
 }
+
+/// A transport seek: clear what a gesture started; positions stay.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_clear_transients(swarm: *mut Swarm) {
+    if let Some(s) = unsafe { swarm.as_mut() } {
+        s.clear_transients();
+    }
+}
+
+/// Room for `n` perch candidate rows (PERCH_ROW floats each); null for a null swarm, n = 0 or
+/// more than PERCH_CANDIDATES. Allocates once per call (on load, never per frame).
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_perch_input(swarm: *mut Swarm, n: u32) -> *mut f32 {
+    let n = n as usize;
+    match unsafe { swarm.as_mut() } {
+        Some(s) if (1..=PERCH_CANDIDATES).contains(&n) => {
+            s.perch_input.clear();
+            s.perch_input.resize(n * PERCH_ROW, 0.0);
+            s.perch_input.as_mut_ptr()
+        }
+        _ => core::ptr::null_mut(),
+    }
+}
+
+/// Use the first `n` rows of the perch input; returns how many perches were kept.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_perch_commit(swarm: *mut Swarm, n: u32) -> u32 {
+    unsafe { swarm.as_mut() }.map_or(0, |s| s.commit_perches(n as usize) as u32)
+}
+
+/// Twelve floats JS fills with the three anchors (local x, y, z, r) before `swarm_set_pose`.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_anchor_input(swarm: *mut Swarm) -> *mut f32 {
+    unsafe { swarm.as_mut() }.map_or(core::ptr::null_mut(), |s| s.anchor_input.as_mut_ptr())
+}
+
+/// Titania's base position (x, y, z) and rotation (three.js Euler XYZ), once she loads.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_set_pose(
+    swarm: *mut Swarm,
+    base_x: f32,
+    base_y: f32,
+    base_z: f32,
+    pose_x: f32,
+    pose_y: f32,
+    pose_z: f32,
+) {
+    if let Some(s) = unsafe { swarm.as_mut() } {
+        s.set_pose([base_x, base_y, base_z], [pose_x, pose_y, pose_z]);
+    }
+}
+
+#[cfg(test)]
+mod tests;

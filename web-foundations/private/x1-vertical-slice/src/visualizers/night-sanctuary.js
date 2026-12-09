@@ -2,7 +2,7 @@
 // from Rust: the host passes the Signal's values, and the firefly swarm runs in the kernel
 // (options.kernel). This module only applies them to Three.js objects. No audio or DOM here.
 import { createAura } from './night/aura.js';
-import { patchCloth, clothUniforms } from './night/cloth.js';
+import { AURA_ANCHORS, patchCloth, clothUniforms } from './night/cloth.js';
 import { createFireflies } from './night/fireflies.js';
 import { createFoliage } from './night/foliage.js';
 import { createFogCards, createMoonbeam } from './night/atmosphere.js';
@@ -61,7 +61,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   root.add(glow);
 
   // ---------- procedural layers: these render even if the models never arrive
-  const fireflies = createFireflies(THREE, { kernel, seed: SEED });
+  // Until Titania loads, the swarm's anchors sit above the rock at the clearing centre.
+  const fireflies = createFireflies(THREE, { kernel, seed: SEED, fallback: [0, 0.55 + 1.0, 0] });
   const lightning = createLightning(THREE);
   const lights = [{ position: glow.position, color: glow.color, intensity: () => glow.intensity * 0.12 }, ...fireflies.lights, lightning.fogLight];
   const fog = createFogCards(THREE, { lights, seed: SEED });
@@ -69,7 +70,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   const mist = createMist(THREE, { from: [LIGHTNING_FROM[0], LIGHTNING_FROM[2]], strike: STRIKE, ripples: aura.ripples });
   const beam = createMoonbeam(THREE, { target: new THREE.Vector3(0, 1.6, 0), from: new THREE.Vector3(...MOON_FROM) });
   const foliage = createFoliage(THREE, { ripples: aura.ripples }); // patches the forest on arrival
-  root.add(fireflies.mesh, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects, ...aura.objects);
+  root.add(fireflies.mesh, fireflies.motes, fog.mesh, mist.mesh, beam.mesh, ...lightning.objects, ...aura.objects);
 
   // ---------- models
   const cloth = clothUniforms(THREE);
@@ -114,6 +115,8 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       foliage.apply(forest.value.scene);
       glow.position.y = rockTop + 0.3;
       root.add(forest.value.scene);
+      root.updateMatrixWorld(true);
+      fireflies.setPerches(perchRows(THREE, forest.value.scene));
     }
     if (figure.value?.scene) {
       titania = figure.value.scene.getObjectByName('Titania') ?? figure.value.scene;
@@ -132,6 +135,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       titaniaMaterials = [...new Set(titaniaMaterials)];
       titaniaMaterials.forEach((m) => patchCloth(m, cloth));
       root.add(titania === figure.value.scene ? titania : figure.value.scene);
+      fireflies.setPose(titania.position.toArray(), [pose.x, pose.y, pose.z], AURA_ANCHORS);
     }
     const failed = [[forest, 'The forest'], [figure, 'Titania']].filter(([r]) => r.status === 'rejected');
     if (failed.length) {
@@ -155,7 +159,9 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     ready,
     lights,
     // fogScale: Rust's loading reveal (rust/src/quality.rs), 1 once the scene is revealed.
-    update({ values, time, reducedMotion, fogScale = 1 }) {
+    // stepped: the host stepped Signal this frame (playing, or the one frame after a reset);
+    // the swarm moves only then.
+    update({ values, time, reducedMotion, stepped = false, fogScale = 1 }) {
       if (disposed) return;
       const t = Number.isFinite(time) ? time : 0;
       if (titania) {
@@ -178,9 +184,13 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       skyLight.intensity = SKY_LIGHT + SKY_LIGHT_FLASH * values.lightning;
       mist.update({ values });
       beam.update({ values });
-      fireflies.update({ time: t, fireflies: values.fireflies, tension: values.atmosphere, reducedMotion });
+      fireflies.update({ values, stepped, reducedMotion });
       fog.update({ time: t, values, reducedMotion });
     },
+    /** Reset or a new song: the fireflies start over (perches and pose stay). */
+    reseed: () => fireflies.reseed(),
+    /** A transport seek: what a gesture started ends; the fireflies stay where they are. */
+    clearTransients: () => fireflies.clearTransients(),
     resize({ width, height, pixelRatio }) {
       root.userData.viewport = { width, height, pixelRatio }; // layout belongs to the host camera
     },
@@ -199,6 +209,31 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
       scene.background = previous.background;
     },
   };
+}
+
+/** One perch candidate per glowing plant instance (rust/src/swarm.rs PERCH_ROW): its luminous
+ *  tip (the highest vertex) in world space, root x, z, height in metres, the tip's relative
+ *  height and the instance's yaw. Call after the forest's world matrices are current. */
+function perchRows(THREE, forest) {
+  const rows = [];
+  const m = new THREE.Matrix4(), placed = new THREE.Matrix4(), tip = new THREE.Vector3(), at = new THREE.Vector3();
+  forest.traverse((o) => {
+    if (!o.isInstancedMesh || o.material?.name !== 'flora_glow') return;
+    const position = o.geometry.attributes.position;
+    let top = 0;
+    for (let i = 1; i < position.count; i++) if (position.getY(i) > position.getY(top)) top = i;
+    const height = o.material.userData.foliageHeight ?? position.getY(top);
+    for (let i = 0; i < o.count; i++) {
+      o.getMatrixAt(i, m);
+      placed.multiplyMatrices(o.matrixWorld, m);
+      const e = placed.elements;
+      const size = Math.hypot(e[4], e[5], e[6]);
+      tip.fromBufferAttribute(position, top).applyMatrix4(placed);
+      at.setFromMatrixPosition(placed);
+      rows.push(tip.x, tip.y, tip.z, at.x, at.z, height * size, Math.min(Math.max(position.getY(top) / height, 0), 1), Math.atan2(-e[2], e[0]));
+    }
+  });
+  return new Float32Array(rows);
 }
 
 /** Dispose every geometry, material and texture under `root` exactly once. */

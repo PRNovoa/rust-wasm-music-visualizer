@@ -679,6 +679,25 @@ test('pause freezes the scene', async ({ page }) => {
   await expect.poll(async () => (await diagnostic(page)).renderedFrames).toBeGreaterThan(settled);
 });
 
+test('pausing freezes the fireflies and motes, even on frames redrawn to look around', async ({ page }) => {
+  await ready(page);
+  await page.locator('#file').setInputFiles(waveFile());
+  await page.locator('#play').click();
+  const playing = (await diagnostic(page)).sceneHash;
+  await expect.poll(async () => (await diagnostic(page)).sceneHash).not.toBe(playing); // they fly while it plays
+  await page.locator('#play').click();
+  await page.waitForTimeout(500);
+  const held = (await diagnostic(page)).sceneHash;
+  // Each look redraws (the visualizer updates with the last values, forward still set): nothing flies.
+  for (const turn of ['Shift+ArrowLeft', 'Shift+ArrowRight', 'Shift+ArrowUp']) {
+    const frames = (await diagnostic(page)).renderedFrames;
+    await key(page, turn);
+    await expect.poll(async () => (await diagnostic(page)).renderedFrames).toBeGreaterThan(frames);
+  }
+  await page.waitForTimeout(1000);
+  expect((await diagnostic(page)).sceneHash).toBe(held);
+});
+
 test('seek resets the history and reads the song at the new position', async ({ page }) => {
   await ready(page);
   await page.locator('#file').setInputFiles(waveFile());

@@ -8,8 +8,9 @@ const k = instance.exports;
 const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'flash_allowed', 'tension',
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
-const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend'];
-const OUTPUT_LEN = 46; // 32 scene values + 14 light/pulse/wind/clocks/flare (rust/src/scene_effects.rs)
+const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend',
+  'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
+const OUTPUT_LEN = 47; // 32 scene values + 14 light/pulse/wind/clocks/flare (rust/src/scene_effects.rs) + forward
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
 assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'fogDensity', 'strike',
@@ -19,7 +20,7 @@ assert.deepEqual(OUTPUT, ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'firefl
   'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase', 'flare']);
+  'clothPhase', 'flutterPhase', 'flare', 'forward']);
 for (const name of [...names, ...signalNames]) assert.equal(typeof k[name], 'function', `missing export ${name}`);
 assert.ok(k.memory instanceof WebAssembly.Memory, 'kernel must export its memory');
 
@@ -132,14 +133,40 @@ const pages = k.memory.buffer.byteLength;
 for (let i = 0; i < 10000; i++) k.signal_step(fresh, 48000, 2048, (i % 600) / 60, 1 / 60, 1, 0.22, 0, 0.03);
 assert.equal(k.memory.buffer.byteLength, pages, 'signal steps with a timeline do not grow Wasm memory');
 k.signal_free(fresh);
-// Swarm ABI: null ignored, hostile time and values stay finite, count is clamped.
-assert.equal(k.swarm_step(0, 1, 0.5, 0.5, 0, 300), 0, 'null swarm returns null');
-k.swarm_free(0);
-const swarm = k.swarm_new(427);
+// Swarm ABI: null ignored everywhere, hostile values, perches and pose stay finite, count is
+// clamped, bad perch input lengths are refused, and 10,000 steps do not grow memory.
+const SWARM_LEN = 300 * 19 + 16 + 196 * 19 + 1;
+assert.equal(k.swarm_step(0, 1, 0, 300), 0, 'null swarm returns null');
+for (const name of ['swarm_values', 'swarm_anchor_input']) assert.equal(k[name](0), 0, name);
+assert.equal(k.swarm_perch_input(0, 4), 0);
+assert.equal(k.swarm_perch_commit(0, 4), 0);
+k.swarm_reseed(0, 1); k.swarm_clear_transients(0); k.swarm_set_pose(0, 0, 0, 0, 0, 0, 0); k.swarm_free(0);
+const swarm = k.swarm_new(427, NaN, Infinity, 0);
+assert.equal(k.swarm_perch_input(swarm, 0), 0, 'no rows');
+assert.equal(k.swarm_perch_input(swarm, 4097), 0, 'over the candidate limit');
+const rows = k.swarm_perch_input(swarm, 3);
+new Float32Array(k.memory.buffer, rows, 24).set([-3, 1, -3, -3, -3, 1.05, 1, 0, NaN, 1, 0, 0, 0, 1, 1, 0, -5, 1, -5, -5, -5, 1.05, 1, 0]);
+assert.equal(k.swarm_perch_commit(swarm, 3), 2, 'the non-finite row is refused');
+new Float32Array(k.memory.buffer, k.swarm_anchor_input(swarm), 12).fill(NaN);
+k.swarm_set_pose(swarm, 0, 2, 0, 0, 0, 0);
 for (const a of hostile) {
-  const out = new Float32Array(k.memory.buffer, k.swarm_step(swarm, a, a, a, 0, 1e6), 300 * 19 + 16);
-  assert.ok(out.every(Number.isFinite), `swarm_step(${a})`);
+  new Float32Array(k.memory.buffer, k.swarm_values(swarm), OUTPUT_LEN).fill(a);
+  for (const stepped of [0, 1]) {
+    const out = new Float32Array(k.memory.buffer, k.swarm_step(swarm, stepped, a, 1e6), SWARM_LEN);
+    assert.ok(out.every(Number.isFinite), `swarm_step(${a})`);
+  }
 }
+const swarmPages = k.memory.buffer.byteLength;
+const values = () => new Float32Array(k.memory.buffer, k.swarm_values(swarm), OUTPUT_LEN);
+for (let i = 0; i < 10000; i++) {
+  const v = values();
+  v.fill(0);
+  v[OUTPUT.indexOf('forward')] = 1 / 60;
+  v[OUTPUT.indexOf('intensity')] = (i % 1200) / 1200;
+  v[OUTPUT.indexOf('fireflies')] = 0.6;
+  k.swarm_step(swarm, 1, 0, 300);
+}
+assert.equal(k.memory.buffer.byteLength, swarmPages, 'swarm_step allocates nothing per frame');
 k.swarm_free(swarm);
 // Quality ABI: null ignored, hostile arguments stay finite; 12 values (the authored scene and
 // the view), pixel ratio in 0.5..1.5, letterbox 0..0.5, reveal 0..1.

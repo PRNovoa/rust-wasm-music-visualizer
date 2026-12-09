@@ -16,7 +16,7 @@ const CONTRACT = ['rms', 'bass', 'mid', 'high', 'cloth', 'glow', 'fireflies', 'f
   'auraOpacity', 'windPhase', 'windStrength',
   'pulseRadius0', 'pulseRadius1', 'pulseRadius2', 'pulseRadius3',
   'pulseOpacity0', 'pulseOpacity1', 'pulseOpacity2', 'pulseOpacity3',
-  'clothPhase', 'flutterPhase', 'flare'];
+  'clothPhase', 'flutterPhase', 'flare', 'forward'];
 test('the JS mirror is the exact output contract, and each clock reads its own slot', () => {
   assert.deepEqual(OUTPUT, CONTRACT);
   // Half a second of song: the flutter clock (2 pi x 1.2 rad/s) is at 3.77 rad, the cloth clock

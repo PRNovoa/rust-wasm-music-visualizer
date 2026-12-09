@@ -36,8 +36,9 @@ pub const SPECTRUM_LEN: usize = 1024;
 /// accent light 0..1 (the slow swell with reduced motion); `intensity` is the song's overall
 /// level here 0..1 and `atmosphere` the slower storm the fog, mist and wind follow. The last
 /// 14 are Titania's body light, the pulses, the wind, the cloth and flutter clocks and the
-/// flare (scene_effects.rs, which documents ranges).
-pub const OUTPUT: [&str; 46] = [
+/// flare (scene_effects.rs, which documents ranges); `forward` (last) is the seconds the shown
+/// song position moved forward this step (0 while it holds or across a jump).
+pub const OUTPUT: [&str; 47] = [
     "rms",
     "bass",
     "mid",
@@ -84,8 +85,29 @@ pub const OUTPUT: [&str; 46] = [
     "clothPhase",
     "flutterPhase",
     "flare",
+    "forward",
 ];
 pub const OUTPUT_LEN: usize = OUTPUT.len();
+
+/// The index of output `name` (a compile error if it is not in OUTPUT): consumers that read
+/// a copy of the output (swarm.rs) address it by name.
+pub const fn slot(name: &str) -> usize {
+    let mut i = 0;
+    while i < OUTPUT.len() {
+        let (a, b) = (OUTPUT[i].as_bytes(), name.as_bytes());
+        if a.len() == b.len() {
+            let mut k = 0;
+            while k < a.len() && a[k] == b[k] {
+                k += 1;
+            }
+            if k == a.len() {
+                return i;
+            }
+        }
+        i += 1;
+    }
+    panic!("no such output")
+}
 /// Bass envelope attack in seconds (the release is the smoothing control).
 const ATTACK: f32 = 0.05;
 /// The high envelope attacks this fast: the fireflies may jump with the music.
@@ -554,7 +576,7 @@ impl Signal {
             reduced,
         );
         let reduced = if reduced { 1.0 } else { 0.0 };
-        let scene: [f32; OUTPUT_LEN - EFFECTS_LEN] = [
+        let scene: [f32; OUTPUT_LEN - EFFECTS_LEN - 1] = [
             raw[0],
             raw[1],
             raw[2],
@@ -589,7 +611,8 @@ impl Signal {
             self.atmosphere,
         ];
         self.output[..scene.len()].copy_from_slice(&scene);
-        self.output[scene.len()..].copy_from_slice(&effects);
+        self.output[scene.len()..scene.len() + EFFECTS_LEN].copy_from_slice(&effects);
+        self.output[OUTPUT_LEN - 1] = forward as f32;
         &self.output
     }
 }
