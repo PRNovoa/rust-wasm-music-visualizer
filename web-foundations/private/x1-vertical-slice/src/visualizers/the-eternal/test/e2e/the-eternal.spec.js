@@ -124,3 +124,38 @@ test('si el GLB no carga, el error es legible y la música sigue funcionando', a
   await page.locator('#play').click();
   await expect.poll(async () => (await state(page)).playing).toBe(true);
 });
+
+test('modo nave (A2): N entra y sale; dentro, Space no pausa y P sí; la cabina carga', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('#ship')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('n');
+  await expect(page.locator('#ship')).toHaveAttribute('aria-pressed', 'true');
+  expect((await state(page)).shipMode).toBe(true);
+  await expect(page.locator('#ship-status')).toBeHidden({ timeout: 30000 }); // "Ship ready." se oculta al cargar
+
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  expect((await state(page)).playing).toBe(false); // en la nave Space es "subir", no Play
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).playing).toBe(false);
+
+  await page.locator('#ship').click(); // también con el botón
+  expect((await state(page)).shipMode).toBe(false);
+  // El foco se queda en el botón Ship y, como en el host, Space activaría ese botón (accesible).
+  // Se mueve el foco al lienzo para comprobar el atajo global.
+  await page.locator('#scene').focus();
+  await page.keyboard.press('Space'); // fuera de la nave, Space vuelve a ser Play como en el host
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test('modo nave: si la cabina no carga, el error es legible y la música sigue', async ({ page }) => {
+  await page.route('**/spacefighter_cockpit_*.glb', (route) => route.fulfill({ status: 404, body: 'not found' }));
+  await open(page);
+  await page.keyboard.press('n');
+  await expect(page.locator('#ship-status')).toContainText(/cockpit could not load/i);
+  await page.keyboard.press('p');
+  await expect.poll(async () => (await state(page)).playing).toBe(true);
+});

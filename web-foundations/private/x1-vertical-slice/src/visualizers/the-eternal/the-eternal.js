@@ -215,7 +215,8 @@ function buildRig(THREE, model) {
   };
 }
 
-async function loadGltf(url) {
+/** Carga un GLB con GLTFLoader (import dinámico: los tests en Node no lo necesitan). También lo usa ship.js. */
+export async function loadGltf(url) {
   if (!url) throw new Error('no model URL');
   const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
   return new GLTFLoader().loadAsync(url);
@@ -285,8 +286,8 @@ function buildLights(THREE) {
   return [sky, rim, fill];
 }
 
-/** Libera geometrías, materiales y texturas de un subárbol, cada uno una sola vez. */
-function disposeTree(object) {
+/** Libera geometrías, materiales y texturas de un subárbol, cada uno una sola vez. También lo usa ship.js. */
+export function disposeTree(object) {
   const geometries = new Set();
   const materials = new Set();
   object.traverse((o) => {

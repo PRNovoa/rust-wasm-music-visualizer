@@ -12,6 +12,8 @@ import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
 import { DEFAULT_PRESET, PRESETS, createPresetDriver } from './presets.js';
+import { createShip } from './ship.js';
+import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
 import fixtureUrl from '../../../public/audio/fixture-tone.wav?url';
@@ -42,7 +44,7 @@ const events = new AbortController();
 const listen = (target, type, callback) => target.addEventListener(type, callback, { signal: events.signal });
 const motionPreference = matchMedia('(prefers-reduced-motion: reduce)');
 $('motion').checked = motionPreference.matches;
-let kernel, renderer, orbit, visualizer, fatalError;
+let kernel, renderer, orbit, visualizer, ship, fatalError;
 let disposed = false;
 let contextLost = false;
 let smoothed = silence();
@@ -60,12 +62,29 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#05030d');
 scene.fog = new THREE.Fog('#05030d', 12, 30);
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 40);
+// La cámara entra en la escena para que se dibuje lo que cuelga de ella (la cabina del modo nave, A2).
+scene.add(camera);
 
 /** Valores en silencio: lo que verá el visualizador antes de cargar el kernel o tras un seek. */
 function restValues() {
   return { glow: 0.2, onsetPulse: 0, starGlow: 0, twinkle: 0, channels: {} };
 }
 /** Estado de carga del GLB, visible en el escenario. Un error no bloquea la música. */
+/** Estado de carga de la cabina (modo nave). Un error no bloquea ni la música ni el modo. */
+function showShipStatus(state, message) {
+  const element = $('ship-status');
+  element.textContent = message;
+  element.classList.toggle('error', state === 'error');
+  element.hidden = state === 'ready';
+}
+/** Modo nave (decisiones 20 y 37): botón Ship o N. En la nave, el ratón no orbita, Space/Shift suben y
+ * bajan (vuelo en el paso 3) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
+function setShipMode(on) {
+  ship?.setActive(on);
+  $('ship').setAttribute('aria-pressed', String(Boolean(on)));
+  if (orbit) orbit.enabled = !on;
+  $('motion-note').textContent = on ? 'Ship mode: P plays or pauses.' : $('motion').checked ? 'Almost still. Sound changes the light.' : 'Drag to orbit. Scroll to explore.';
+}
 function showModelStatus(state, message) {
   const element = $('model-status');
   element.textContent = message;
@@ -142,6 +161,7 @@ try {
   orbit.minPolarAngle = 0.35;
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
+  ship = createShip({ THREE, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus, tentacleWave: (...args) => kernel?.tentacle_wave(...args) ?? 0 } });
   centerCamera();
 } catch {
@@ -207,6 +227,7 @@ function setUniverse(on) {
   $('universe').setAttribute('aria-pressed', String(on));
   $('universe').title = on ? 'Stars move with the music (U)' : 'Stars are still (U)';
 }
+listen($('ship'), 'click', () => setShipMode(!ship?.active));
 listen($('universe'), 'click', () => setUniverse($('universe').getAttribute('aria-pressed') !== 'true'));
 // Selector de presets (paso 6): las opciones y la tabla de Info salen de presets.js, una sola fuente.
 $('preset').replaceChildren(...PRESETS.map(({ key, label }) => new Option(label, key, key === DEFAULT_PRESET, key === DEFAULT_PRESET)));
@@ -262,7 +283,10 @@ listen(document, 'keydown', (event) => {
   if ((event.code === 'Space' || event.key === ' ') && element.closest('button, summary, a')) return;
   const key = event.key.toLowerCase();
   const actions = {
-    ' ': () => { if (!$('play').disabled) void transport.toggle(); },
+    // En modo nave Space es "subir" (decisión 20), así que Play/Pausa va con P; fuera, Space es Play como en el host.
+    ' ': () => { if (!ship?.active && !$('play').disabled) void transport.toggle(); },
+    p: () => { if (!$('play').disabled) void transport.toggle(); },
+    n: () => setShipMode(!ship?.active),
     l: () => transport.setLoop(!transport.audio.loop),
     m: () => transport.setMuted(!transport.muted),
     arrowleft: () => transport.seek(transport.audio.currentTime - 5),
@@ -338,7 +362,7 @@ function animate(now) {
     };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
-  if ($('drift').checked && !$('motion').checked) {
+  if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
     orbit?.update();
   }
@@ -377,6 +401,7 @@ function dispose() {
   observer.disconnect();
   orbit?.dispose();
   visualizer?.dispose();
+  ship?.dispose();
   renderer?.dispose();
   transport.dispose();
   delete window.eternalTest;
@@ -389,7 +414,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(),
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active),
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

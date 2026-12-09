@@ -89,17 +89,23 @@ meter::-moz-meter-bar { background: var(--hud); }
 
 .model-status { position: absolute; inset: 62% 15% auto; text-align: center; color: var(--muted); }
 .model-status.error { color: var(--error); }
+.ship-status { inset: 70% 15% auto; }
 #render-error { position: absolute; inset: 35% 12% auto; padding: 24px; background: #120814; color: var(--error); pointer-events: auto; }
 
 /* Pestañas y Play, encima de la barra de posición. */
-.hud-tabs { position: absolute; left: 50%; bottom: 74px; translate: -50% 0; display: flex; gap: 10px; align-items: center; }
+/* Bloque inferior apilado (flex en columna): las pestañas quedan siempre justo encima de la barra de posición,
+   ocupe lo que ocupe el texto de estado y de créditos (antes se fijaban a 74/90 px y se pisaban). */
+.hud-bottom { position: absolute; left: var(--edge); right: var(--edge); bottom: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.hud-tabs { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
 .hud button { font-family: var(--hud-font); color: var(--hud); background: var(--hud-fill); border: 1px solid var(--hud-dim); border-radius: 0; text-transform: uppercase; letter-spacing: 0.1em; }
 .hud button:hover, .hud button:focus-visible, .hud-tab[aria-expanded=true] { border-color: var(--hud); box-shadow: var(--hud-glow); background: var(--hud-fill); }
 .hud button.primary.hud-play { min-width: 120px; min-height: 48px; background: var(--hud); color: #021018; border-color: var(--hud); font-weight: 700; box-shadow: var(--hud-glow); }
 body.hud-fighter .hud button.primary.hud-play { background: transparent; color: var(--hud); border-width: 2px; }
 .hud button:disabled { opacity: 0.5; }
 /* Universe apagado: el botón se ve tachado y atenuado (además de aria-pressed=false para lectores). */
-.hud-tab[aria-pressed=false] { opacity: 0.6; text-decoration: line-through; }
+#universe[aria-pressed=false] { opacity: 0.6; text-decoration: line-through; }
+/* Modo nave activo: el botón Ship se ve encendido. */
+#ship[aria-pressed=true] { border-color: var(--hud); box-shadow: var(--hud-glow); color: var(--hud); }
 kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-size: 0.75em; }
 :focus-visible { outline: 2px solid var(--hud); outline-offset: 3px; }
 
@@ -118,7 +124,7 @@ kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-
 .correspondence code { color: var(--hud); }
 
 /* Barra inferior: estado, posición y créditos. */
-.seekbar { position: absolute; left: var(--edge); right: var(--edge); bottom: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status status" "seek time" "credit credit"; gap: 2px 12px; align-items: center; text-transform: none; letter-spacing: 0; }
+.seekbar { align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status status" "seek time" "credit credit"; gap: 2px 12px; align-items: center; text-transform: none; letter-spacing: 0; }
 .seekbar .status { grid-area: status; min-height: 0; margin: 0; font-size: 0.76rem; color: var(--muted); }
 .seekbar .status.error { color: var(--error); }
 #seek { grid-area: seek; height: 16px; margin: 0; accent-color: var(--hud); }
@@ -130,18 +136,19 @@ kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-
 /* Móvil: medidores en fila arriba, telemetría reducida. */
 @media (max-width: 720px) {
   .masthead p, .hud-telemetry .clock-readout { display: none; }
-  .hud-telemetry { top: auto; bottom: 148px; right: var(--edge); width: auto; padding: 6px 10px; }
+  /* Arriba, bajo los medidores: abajo dependería del alto del bloque inferior y lo pisaría. */
+  .hud-telemetry { top: calc(var(--edge) + 150px); bottom: auto; right: var(--edge); width: auto; padding: 6px 10px; }
   .hud-gauges { top: calc(var(--edge) + 62px); left: var(--edge); right: var(--edge); translate: none; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; }
   .gauge { grid-template-columns: 1fr; justify-items: center; }
   .gauge::before { grid-row: 1; width: 48px; height: 48px; mask: radial-gradient(circle, transparent 17px, #000 18px); -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px); }
   .gauge output { width: 100%; top: 24px; }
   .gauge meter { display: none; }
-  .hud-tabs { bottom: 90px; width: calc(100vw - 2 * var(--edge)); justify-content: space-between; gap: 4px; }
+  .hud-tabs { align-self: stretch; justify-content: space-between; gap: 4px; }
   .hud-tab { flex: 1 1 auto; min-width: 0; padding: 6px 3px; font-size: 0.6rem; letter-spacing: 0; }
   .hud-tab kbd { display: none; } /* sin teclado en móvil: las pistas de atajo solo ocupan sitio */
   .hud button.primary.hud-play { flex: 0 0 auto; min-width: 56px; padding: 6px 8px; }
   .seekbar .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una línea: no pisa los botones */
-  .panel { bottom: 148px; max-height: calc(100dvh - 350px); }
+  .panel { bottom: 210px; max-height: calc(100dvh - 400px); } /* por encima de la fila de botones */
   .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .model-credit { text-align: left; }
 }
