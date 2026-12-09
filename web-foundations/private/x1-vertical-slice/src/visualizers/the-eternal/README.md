@@ -1,4 +1,4 @@
-# The Eternal — instrumento cinético (fases A1 y A2)
+# The Eternal — instrumento cinético (fases A1, A2 y A3)
 
 Una criatura estilizada y articulada ("The Eternal") flota en un cosmos oscuro y **reacciona a la música
 local**: late, da palmadas en los golpes de graves, estira los brazos con la energía y aletea los tentáculos
@@ -7,6 +7,10 @@ como si volara. La página entera es el espacio de la criatura; la interfaz es e
 **A2 — modo nave (tecla N):** te sientas en la cabina de una nave que vuela alrededor de la criatura (WASD,
 Space/Shift) y **le dispara sola en cada golpe de graves**. Cada impacto la sacude, la enrojece y la hace crecer;
 al perder toda la vida estalla en una **mega explosión** y entra en **furia** unos segundos, y después vuelve.
+
+**A3 — contraataque:** durante la furia la nave deja de disparar y **la criatura te lanza sus propios planetas**,
+uno en cada golpe de graves. Los esquivas volando; cada impacto quita medio corazón (tienes 3) y aturde la nave.
+Sin corazones, **"Defeated"** (la música sigue) y "Try again". Además, la **calidad baja sola** si el equipo va lento.
 
 Reto "Hacer Visible el Sonido" (UDIT). Cadena obligatoria:
 
@@ -33,8 +37,8 @@ Sin el `.wasm`, Vite para con un mensaje que dice qué comando ejecutar. Diagnó
 cargo test --manifest-path src/visualizers/the-eternal/rust/Cargo.toml   # 25 tests del kernel
 cargo clippy --manifest-path src/visualizers/the-eternal/rust/Cargo.toml --all-targets -- -D warnings
 node src/visualizers/the-eternal/test/wasm-boundary.mjs                  # frontera Wasm (el binario real)
-node --test 'src/visualizers/the-eternal/test/*.test.mjs'                # 119 tests: criatura, presets, nave, vuelo, disparos, combate, explosión
-npx playwright test --config src/visualizers/the-eternal/playwright.config.js  # 13 e2e en Chromium (puerto 4174)
+node --test 'src/visualizers/the-eternal/test/*.test.mjs'                # 162 tests: criatura, presets, nave, vuelo, disparos, combate, explosión, planetas, contraataque, calidad
+npx playwright test --config src/visualizers/the-eternal/playwright.config.js  # 15 e2e en Chromium (puerto 4174)
 npm test && npm run build                                                # suite y build del host (sin cambios)
 ```
 
@@ -46,6 +50,7 @@ npm test && npm run build                                                # suite
 | Transporte (play, pausa, seek, reinicio) | `test/e2e/the-eternal.spec.js`: play (la criatura reacciona), pausa (vuelve al reposo), seek, R, atajos, presets, movimiento reducido |
 | `dispose` doble y recursos liberados | `the-eternal.test.mjs`, `ship.test.mjs`, `weapons.test.mjs`, `explosion.test.mjs` (doble `dispose`, cargas tardías, recursos creados una sola vez) |
 | Modo nave (A2) | `ship`, `flight`, `firing`, `weapons`, `combat`, `explosion` (`*.test.mjs`) y 6 e2e: entrar/salir, vuelo, mirar, disparos, combate, barra de vida |
+| Contraataque y rendimiento (A3) | `planets`, `counterattack`, `quality` (`*.test.mjs`) y 2 e2e: derrota (foco, música sigue, reintentar) y calidad forzada |
 
 ## Qué copié del host, qué importo y por qué
 
@@ -75,11 +80,14 @@ npm test && npm run build                                                # suite
 | `weapons.js` *(A2)* | Rayos, trazadoras instanciadas y destello de impacto |
 | `combat.js` *(A2)* | Vida (`health` de Rust), retroceso (`spring`), golpe de rojo, crecimiento ×2, furia y momento de la explosión |
 | `explosion.js` *(A2)* | Mega explosión: chispas, onda, núcleo y sacudida, con límites de seguridad |
+| `planets.js` *(A3)* | Separa los 7 planetas de la malla del cuerpo (sin moverlos) y los suelta o devuelve a su hueso |
+| `counterattack.js` *(A3)* | Lanzamientos, choques, corazones, aturdimiento (tambaleo) y tiempo aguantado |
+| `quality.js` *(A3)* | Respaldo de rendimiento: p95 del frame, niveles High/Medium/Low, Auto o forzado |
 | `test/*.test.mjs`, `test/wasm-boundary.mjs` | Tests en Node (criatura, rig, presets) y frontera Wasm |
 | `playwright.config.js`, `test/e2e/the-eternal.spec.js` | e2e de mi página (copia adaptada de la config del host; el spec sigue el patrón de `instrument.spec.js`) |
 | `assets/modelo3d.glb` | El modelo (1k, 8,9 MB), ver `CREDITS.md` |
 | `assets/spacefighter_cockpit_wasp_interdictor.glb` *(A2)* | La cabina (4,5 MB), ver `CREDITS.md` |
-| `CLAUDE.md` | Reglas de trabajo y **decisiones tomadas** (1–59) |
+| `CLAUDE.md` | Reglas de trabajo y **decisiones tomadas** (1–69) |
 | `AI-USE.md` | Declaración de uso de IA |
 
 ## Mi kernel Rust en lenguaje llano
@@ -149,6 +157,20 @@ repetible tras pausa, seek o reinicio (que además reinician envolventes y fase)
 - Como mucho **3 destellos por segundo**: por encima, el láser dispara sin destello. Nunca un destello a pantalla completa: el núcleo de la explosión y su onda tienen radio máximo y la cámara nunca queda dentro.
 - **Movimiento reducido**: sin destellos ni sacudida de cámara, láser fino, balas lentas, el 25 % de las chispas, retroceso al 15 %.
 
+## Contraataque de la furia (A3)
+
+| Qué | Cómo (Designed) |
+| --- | --- |
+| Lanzamiento | En la furia, un planeta por **onset de graves**, hacia donde está la nave **en ese momento** (no persigue). Llega en 1,4 s (2,5 s con movimiento reducido) y crece ×3 para verlo venir |
+| Defensa | Durante la furia la nave **no dispara**: solo te mueves para esquivar |
+| Impacto | −½ corazón (3 en total). El planeta se deshace y reaparece en su órbita. 1,5 s sin más daño: el segundo de dos seguidos no afecta |
+| Aturdimiento | 1,5 s: mandos al 40 %, la vista se tambalea (±0,12 rad, sin destello) y el borde de la pantalla se pone rojo. Con movimiento reducido, solo el borde |
+| Derrota | `<dialog>` "Defeated" con el tiempo aguantado y las furias; la escena se congela y la **música sigue**. "Try again": 3 corazones y la criatura llena, sin mover la canción |
+
+Los planetas son **del propio modelo**: 7 islas de triángulos dentro de la malla con skin `Object_168`, pegadas a
+los huesos `Ring_1..5` y `Sun`. `planets.js` las convierte en mallas propias en el mismo sitio exacto (test con la
+cabeza girada; en el navegador, desvío de 0,0016 y capturas antes/después idénticas).
+
 ## Accesibilidad, estados y modos
 
 - Atajos del host intactos (Espacio, L, M, flechas, R, ?), más **Esc** (cierra panel), **U** (universo) y, en A2, **N**, **P**, **WASD**, **Space/Shift**. La única excepción es Space dentro de la nave (decisión 20).
@@ -156,14 +178,30 @@ repetible tras pausa, seek o reinicio (que además reinician envolventes y fase)
 - **Movimiento reducido**: canales al 15 %, clip casi parado y universo sin pulso ni titileo; la luz sigue al sonido.
 - **Universe** (botón o U): estrellas quietas para fijarse solo en la criatura.
 - HUD **Fighter** (por defecto), **Holographic** o **None**.
+- **Corazones** accesibles (`role="img"`: "Hearts 2.5 of 3"). **Defeated** es un diálogo modal nativo: el foco va a Try again, Escape no lo cierra y las teclas del juego no actúan detrás. El borde rojo del aturdimiento es decorativo (`aria-hidden`).
 
 ## Rendimiento
 
-Medido con Chromium headless **sin GPU** (rasterizado por software): 25–28 FPS a 1280×720 sin nave, 77–82 draw
-calls; **dentro de la nave y disparando baja a ~6–13 FPS** en ese entorno sin GPU.
-**No he medido con GPU real** ni el p95 del intervalo de frame. El **respaldo automático y forzable** (menos
-estrellas, sin sombras, menor pixel ratio) **está pendiente** para la fase A3 (decisión 23); ya existe la opción
-`starCount` en `createVisualizer`.
+**Respaldo automático y forzable (A3, `quality.js`):** se mide el **p95 del intervalo de frame** en ventanas de 3 s
+(la primera es de calentamiento). En **Auto**, si pasa de 33,3 ms baja un nivel; nunca sube solo, para no oscilar.
+**Settings → Quality** fuerza un nivel. El p95 se ve junto a los FPS. La escena no usa sombras.
+
+| Nivel | Pixel ratio máx. | Estrellas y chispas | Trazadoras |
+| --- | --- | --- | --- |
+| High | 1,5 (como el host) | todas (1400 / 420) | sí |
+| Medium | 1 | la mitad | sí |
+| Low | 0,75 | un cuarto | no |
+
+Las estrellas y las chispas se reducen con `InstancedMesh.count`: no se crea geometría nueva.
+
+**Medido en Chromium headless sin GPU** (rasterizado por software, 1280×720): dentro de la nave, ~6 FPS y p95 de
+50–67 ms; Auto baja de High a Low en ~10 s y allí sigue (p95 33–50 ms). Los e2e fijan High por eso.
+
+**Medición con GPU real** (Quality en High, modo nave, 1 minuto con Thais, 1280×720):
+
+| Equipo / navegador | GPU | FPS | p95 (ms) | ¿Auto bajó de nivel? |
+| --- | --- | --- | --- | --- |
+| *(pendiente de medir)* | | | | |
 
 ## Lo que encontré y corregí en A2 (para la defensa)
 
@@ -172,8 +210,17 @@ estrellas, sin sombras, menor pixel ratio) **está pendiente** para la fase A3 (
 - **Punto de mira:** el centro de la caja del modelo cae fuera del cuerpo visto desde la espalda; la nave apunta al torso (huesos).
 - **Cabina:** mira a +Z (girada 180°), el metal sin mapa de entorno reflejaba negro, y la textura de los monitores está invertida en vertical.
 
+## Lo que encontré y corregí en A3 (para la defensa)
+
+- **Dónde están los planetas:** no son las 64 `Sphere.*` (polvo lejano) ni objetos sueltos, sino islas dentro de una malla con skin. Se separan con la misma cuenta del skin que usa three.js (`getVertexPosition`).
+- **Planetas desplazados ~0,4:** se separaban con las matrices de la criatura sin recalcular (escalada pero sin actualizar). Un test lo reproduce; ahora se recalculan padres e hijos antes de medir.
+- **El planeta tapaba la pantalla:** al acertar, atravesaba la cámara. Ahora se deshace al chocar.
+- **Choques a 30 Hz:** se mira el tramo recorrido en el frame, no solo el punto; mismo resultado a 30 y a 144 Hz.
+
 ## Próximas fases
 
-- **A3**: contraataque de la furia (lanza sus planetas, 3 corazones, aturdimiento, pantalla "Defeated"; decisión 59), respaldo de rendimiento y medición con GPU; si da tiempo, apuntar a partes del cuerpo.
+- **A3 hecha:** contraataque, corazones, aturdimiento, derrota y respaldo de rendimiento. **Falta:** la medición con GPU real (tabla de arriba).
+- **No hecho (opcional de A3):** apuntar a partes del cuerpo.
+- **Futuro, fuera de las fases:** traducción al español (decisión 16).
 
 Créditos completos en `CREDITS.md`; uso de IA en `AI-USE.md`.

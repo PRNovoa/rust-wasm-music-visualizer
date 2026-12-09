@@ -1,7 +1,7 @@
-# Declaración de uso de IA — The Eternal (fases A1 y A2)
+# Declaración de uso de IA — The Eternal (fases A1, A2 y A3)
 
 **Herramienta:** Claude Code (modelo Claude Opus 5.5, Anthropic), en terminal, del 4 al 9 de diciembre de 2026
-(A1) y el 9 de diciembre de 2026 (A2).
+(A1) y el 9 de diciembre de 2026 (A2 y A3).
 
 **Cómo la usé:** la IA investigó el código del host y el GLB en solo lectura, me propuso opciones con su
 coste y riesgo, y yo decidí. Después escribió el código paso a paso: primero el test (lo veía fallar), luego el
@@ -110,3 +110,33 @@ con un test antes de arreglarlo.
   imposible y dos lecturas separadas que se comparaban como si fueran del mismo instante.
 - Algunos tests se escribieron junto con el código y no se vieron fallar antes; está anotado en los commits.
 - Rendimiento: dentro de la nave, en Chromium sin GPU, baja a ~6–13 FPS. No se ha medido con GPU real (A3).
+
+# Fase A3: contraataque de la furia y rendimiento
+
+Mismo método. La IA investigó el GLB en solo lectura para encontrar "sus propios planetas" y me preguntó en dos
+grupos (lanzamiento, música en la derrota, reintentar, corazones, dificultad, rendimiento, estadísticas).
+
+| # | Propuesta de la IA | Mi decisión | Cómo lo verifiqué |
+| --- | --- | --- | --- |
+| 40 | Los planetas son las `Sphere.*` (mi decisión 59) | **Corregida por la investigación**: son 7 islas dentro de la malla `Object_168` (Ring_1..5 y Sun); las `Sphere.*` son polvo lejano | Script de islas sobre el GLB; capturas antes/después |
+| 41 | Un planeta por onset, hacia donde estás, sin perseguir | Aceptada | Tests: quieto te da, apartarte lo esquiva, 30 = 144 Hz |
+| 42 | Dificultad: 1,2 s recomendado | **Elegí 0,8 s (difícil)**; después de probarlo **pedí más despacio** → 1,4 s | Test del tiempo de llegada |
+| 43 | Crecer ×3 en vuelo para verlos venir | Aceptada | Test de escala; capturas del planeta llegando |
+| 44 | — | **Pedido mío**: que dos seguidos no quiten dos veces (ya era así: 1,5 s sin daño) | Test nuevo con dos lanzamientos a 0,3 s |
+| 45 | La nave seguía disparando en la furia | **Cambio mío**: la furia es un momento de defensa, no se dispara | Navegador: 0 láseres y 0 trazadoras durante la furia |
+| 46 | Aturdimiento: mandos al 40 %, tambaleo ±0,12 rad, borde rojo; con movimiento reducido solo el borde | Aceptada | Tests de `slow` y del tambaleo acotado; captura |
+| 47 | Derrota con la música sonando, "Try again" sin mover la canción, tiempo + furias, corazones en HUD y cabina | Aceptadas (recomendadas) | e2e de la derrota (foco, Escape, música, reintentar) |
+| 48 | Rendimiento: Auto por p95 + selector | Aceptada | 8 tests de `quality.js`; e2e forzando Low; Auto bajando a Low en headless |
+
+## Errores de la IA en A3 que se corrigieron
+
+- **Planetas desplazados ~0,4** en el navegador aunque los tests pasaban: el test usaba matrices al día y la
+  página no. Se midió el desvío con un diagnóstico (`planetDrift`), se reprodujo con un test y se corrigió.
+- **El planeta que acertaba atravesaba la cámara** y tapaba toda la pantalla (visto en una captura).
+- Un script de inspección del GLB fallaba con `byteOffset` ausente (vale 0 por defecto en glTF).
+- Tests con tiempos de 0,8 s fijos que hubo que reescribir al pedir planetas más lentos; un `-0` en el tambaleo;
+  coma flotante en la ventana de 3 s (60 × 0,05 = 2,9999…).
+- En el e2e de la derrota, la vida tras reintentar no es exactamente 1: la nave vuelve a disparar enseguida.
+- `quality.js` y `counterattack.js` se escribieron justo después de sus tests, sin ejecutarlos antes para verlos
+  fallar por la aserción (solo fallaban por no existir el módulo); el resto de cambios sí se vieron fallar.
+- **Rendimiento con GPU real: sin medir** todavía; la tabla del README está pendiente.
