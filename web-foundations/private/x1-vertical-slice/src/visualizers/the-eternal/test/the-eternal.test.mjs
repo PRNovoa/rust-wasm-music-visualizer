@@ -194,3 +194,99 @@ test('tras titilar, si los agudos callan las estrellas recuperan su color', () =
   assert.deepEqual(Array.from(starsOf(scene).instanceColor.array), base);
   visualizer.dispose();
 });
+
+// ---------- Presets: canales → huesos (paso 6) ----------
+// Esqueleto falso con los nombres que deja GLTFLoader en el GLB real (sin puntos): cuerpo, cabeza, Sun,
+// una cadena de tentáculo de 3 huesos y un anillo. La ola la calcula MI kernel real (tentacle_wave).
+import { readFile } from 'node:fs/promises';
+const wasm = await WebAssembly.instantiate(await readFile(new URL('../wasm/the_eternal_kernel.wasm', import.meta.url)));
+const tentacleWave = wasm.instance.exports.tentacle_wave;
+
+function riggedGltf() {
+  const gltf = fakeGltf();
+  const bone = (name, parent) => { const b = new THREE.Bone(); b.name = name; parent.add(b); return b; };
+  const rootBone = bone('root001_030', gltf.scene);
+  const body = bone('Tentacle049_0522', rootBone);
+  const head = bone('Head_1_0523', body);
+  bone('Sun_0506', head);
+  let link = body;
+  for (const name of ['Tentacle_0532', 'Tentacle001_0533', 'Tentacle002_0534']) { link = bone(name, link); link.position.y = 0.5; }
+  bone('Tentacle002_end_0810', link);
+  bone('Ring_1_0521', rootBone);
+  return gltf;
+}
+
+async function rigged() {
+  const loader = deferredLoader();
+  const scene = new THREE.Scene();
+  const visualizer = createVisualizer({ scene, THREE, features: silence(), options: { loadModel: loader.load, starCount: 10, tentacleWave } });
+  loader.resolve(riggedGltf());
+  await tick();
+  const get = (name) => scene.getObjectByName(name);
+  return { scene, visualizer, get };
+}
+
+const still = { breathe: 0, wave: 0, pulse: 0, sway: 0, turn: 0 };
+const drive = (visualizer, channels, motionTime = 1.1) => visualizer.update(frame({ values: { glow: 0.5, channels: { ...still, ...channels } }, motionTime }));
+const angleFromRest = (bone, rest) => bone.quaternion.angleTo(rest);
+
+test('silencio: los huesos quedan en su pose de reposo, también después de haberse movido (no se acumula)', async () => {
+  const { visualizer, get } = await rigged();
+  const names = ['Tentacle049_0522', 'Head_1_0523', 'Sun_0506', 'Tentacle_0532', 'Tentacle002_0534', 'Ring_1_0521'];
+  drive(visualizer, still);
+  const rest = names.map((n) => get(n).quaternion.clone());
+  for (let i = 0; i < 30; i++) drive(visualizer, { breathe: 1, wave: 1, pulse: 1, sway: 1, turn: 1 }, 1 + i / 30);
+  drive(visualizer, still);
+  names.forEach((n, i) => assert.ok(angleFromRest(get(n), rest[i]) < 1e-6, `${n} volvió al reposo`));
+  assert.equal(get('Sun_0506').scale.x, 1);
+  visualizer.dispose();
+});
+
+test('ondulación: la punta del tentáculo se mueve más que la base, y el mismo instante da la misma pose', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, still);
+  const base = get('Tentacle_0532').quaternion.clone();
+  const tip = get('Tentacle002_0534').quaternion.clone();
+  drive(visualizer, { wave: 1 }, 1.1);
+  const baseAngle = angleFromRest(get('Tentacle_0532'), base);
+  const tipAngle = angleFromRest(get('Tentacle002_0534'), tip);
+  assert.ok(tipAngle > baseAngle && tipAngle > 0.05, `punta ${tipAngle} > base ${baseAngle}`);
+  const pose = get('Tentacle002_0534').quaternion.toArray();
+  drive(visualizer, { wave: 1 }, 1.1);
+  // Componentes exactos: angleTo() usa acos y cerca de 0 da ~1e-8 aunque los cuaternios sean idénticos.
+  assert.deepEqual(get('Tentacle002_0534').quaternion.toArray(), pose, 'determinista');
+  visualizer.dispose();
+});
+
+test('respiración: la criatura se hincha y la cabeza se inclina', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, still);
+  const scale = get('creature').scale.x;
+  const head = get('Head_1_0523').quaternion.clone();
+  drive(visualizer, { breathe: 1 });
+  assert.ok(get('creature').scale.x > scale * 1.04, 'hasta +6 %');
+  assert.ok(angleFromRest(get('Head_1_0523'), head) > 0.05);
+  visualizer.dispose();
+});
+
+test('balanceo y giro: el cuerpo se mece, los anillos van a contracorriente y la cabeza gira', async () => {
+  const { visualizer, get } = await rigged();
+  drive(visualizer, still);
+  const body = get('Tentacle049_0522');
+  const ring = get('Ring_1_0521');
+  const head = get('Head_1_0523').quaternion.clone();
+  drive(visualizer, { sway: 1 }, 1.1);
+  assert.ok(Math.abs(body.rotation.z) > 0.05, `cuerpo ${body.rotation.z}`);
+  assert.ok(Math.sign(ring.rotation.y) === -Math.sign(body.rotation.z), 'anillo a contracorriente');
+  drive(visualizer, { turn: 1 }, 1.1);
+  assert.ok(angleFromRest(get('Head_1_0523'), head) > 0.05, 'la cabeza gira con los medios');
+  visualizer.dispose();
+});
+
+test('pulso: el Sun crece y los ojos brillan más que con el glow solo', async () => {
+  const { scene, visualizer, get } = await rigged();
+  drive(visualizer, { pulse: 1 });
+  assert.ok(get('Sun_0506').scale.x > 1.3);
+  assert.ok(scene.getObjectByName('body').material.emissiveIntensity > 0.5);
+  visualizer.dispose();
+});

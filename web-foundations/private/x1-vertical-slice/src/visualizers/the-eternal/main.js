@@ -11,6 +11,7 @@ import { AudioTransport } from '../../audio.js';
 import { clamp, formatTime, silence } from '../../features.js';
 import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
+import { PRESETS, createPresetDriver } from './presets.js';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
 import fixtureUrl from '../../../public/audio/fixture-tone.wav?url';
@@ -29,8 +30,8 @@ const REDUCED_MOTION_RELEASE_S = 1.2;
  * la música real llega baja (energía máx. ≈0,17, media ≈0,09; agudos máx. ≈0,05) y sin esto los umbrales
  * de shape() no se superaban. El analizador del host lee DESPUÉS del volumen, así que el volumen también cuenta.
  */
-const INPUT_GAIN = { rms: 4, high: 12 };
-const boosted = (name) => clamp(features[name] * INPUT_GAIN[name]);
+const INPUT_GAIN = { rms: 4, bass: 12, mid: 25, high: 12 };
+const boosted = (name, source = features) => clamp(source[name] * INPUT_GAIN[name]);
 /** Pulso del universo en cada onset (Designed): llega en 0,02 s y se relaja en 0,3 s. */
 const ONSET_ATTACK_S = 0.02;
 const ONSET_RELEASE_S = 0.3;
@@ -62,7 +63,7 @@ const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 40);
 
 /** Valores en silencio: lo que verá el visualizador antes de cargar el kernel o tras un seek. */
 function restValues() {
-  return { glow: 0.2, onsetPulse: 0, starGlow: 0, twinkle: 0 };
+  return { glow: 0.2, onsetPulse: 0, starGlow: 0, twinkle: 0, channels: {} };
 }
 /** Estado de carga del GLB, visible en el escenario. Un error no bloquea la música. */
 function showModelStatus(state, message) {
@@ -72,7 +73,8 @@ function showModelStatus(state, message) {
   element.hidden = state === 'ready';
 }
 let onsetEnvelope = 0;
-function clearHistory() { smoothed = silence(); onsetEnvelope = 0; values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
+let presetDriver;
+function clearHistory() { smoothed = silence(); onsetEnvelope = 0; presetDriver?.reset(); values = restValues(); rhythm.reset(); Object.assign(features, silence(), { bpm: 0, beatPulse: 0 }); }
 const transport = new AudioTransport({
   fixtureUrl,
   onChange: renderTransport,
@@ -140,7 +142,7 @@ try {
   orbit.minPolarAngle = 0.35;
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
-  visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus } });
+  visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus, tentacleWave: (...args) => kernel?.tentacle_wave(...args) ?? 0 } });
   centerCamera();
 } catch {
   fatalError = 'WebGL2 is unavailable. Try a browser with hardware acceleration, then reload.';
@@ -199,6 +201,14 @@ function reset() {
   centerCamera();
 }
 listen($('reset'), 'click', reset);
+// Selector de presets (paso 6): las opciones y la tabla de Info salen de presets.js, una sola fuente.
+$('preset').replaceChildren(...PRESETS.map(({ key, label }) => new Option(label, key)));
+$('preset-table').replaceChildren(...PRESETS.map(({ label, drives, perception }) => {
+  const row = document.createElement('tr');
+  const cells = [label, drives.map((d) => d.feature).join(' + '), drives.map((d) => d.channel).join(' + '), perception];
+  row.replaceChildren(...cells.map((text) => Object.assign(document.createElement('td'), { textContent: text })));
+  return row;
+}));
 // Estilos de HUD (decisión 25): caza (por defecto), holográfico o sin HUD; se cambian en directo.
 const HUD_STYLES = ['fighter', 'holo', 'none'];
 function applyHudStyle() {
@@ -273,6 +283,7 @@ async function loadKernel() {
       if (typeof instance.exports[name] !== 'function') throw Error(`Missing kernel export: ${name}`);
     }
     kernel = instance.exports;
+    presetDriver = createPresetDriver(kernel, $('preset').value);
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run node src/visualizers/the-eternal/scripts/build-wasm.mjs, serve over HTTP, and reload.`;
   }
@@ -307,6 +318,12 @@ function animate(now) {
       // RMS → brillo de las estrellas; agudos → titileo. Curvas no lineales de Rust (Designed).
       starGlow: kernel.shape(boosted('rms'), 0.1, 2),
       twinkle: kernel.shape(boosted('high'), 0.15, 2),
+      // Preset activo → canales de la criatura. Cada preset tiene sus propias envolventes, así que lee la
+      // lectura cruda (con la ganancia de entrada), no la ya suavizada por el control "Release time".
+      channels: presetDriver.update({
+        features: Object.fromEntries(['rms', 'bass', 'mid', 'high'].map((name) => [name, boosted(name, raw)])),
+        delta, preset: $('preset').value, reducedMotion: $('motion').checked,
+      }),
     };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });

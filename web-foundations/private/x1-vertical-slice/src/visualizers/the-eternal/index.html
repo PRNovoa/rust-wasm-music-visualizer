@@ -80,6 +80,10 @@
         <label for="angle">View angle <output id="angle-output" for="angle">24°</output></label>
         <input id="angle" type="range" min="-180" max="180" step="1" value="24" />
         <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+        <label for="preset">Movement preset (trial)
+          <select id="preset"></select>
+        </label>
+        <p class="note">Switch live with the same song; the change fades in about half a second.</p>
         <label for="hud-style">HUD style
           <select id="hud-style"><option value="fighter" selected>Fighter</option><option value="holo">Holographic</option><option value="none">None</option></select>
         </label>
@@ -102,6 +106,15 @@
               <tr><td>Silence</td><td>—</td><td>all</td><td>Rest pose: the creature sleeps</td></tr>
             </tbody>
           </table>
+        </section>
+        <section class="correspondence" aria-labelledby="presets-heading">
+          <h3 id="presets-heading">Movement presets (trial)</h3>
+          <p>All share the same base (the author's clip, slowed down) plus bone offsets. They differ in which feature moves which part, through my Rust envelope and curve.</p>
+          <table>
+            <thead><tr><th>Preset</th><th>Feature</th><th>Channel → bones</th><th>Perception</th></tr></thead>
+            <tbody id="preset-table"></tbody>
+          </table>
+          <p class="note">Channels: breathe = body scale + head tilt · wave = 10 tentacle chains · pulse = Sun size + eye glow · sway = body roll + rings · turn = head yaw.</p>
         </section>
         <p id="mapping-note" class="note">Declared correspondence only — not a simulation. Graphics never own the audio clock.</p>
       </section>

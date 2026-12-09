@@ -7,6 +7,9 @@
 //   loadModel  () => Promise<gltf>. Inyectable para los tests; por defecto GLTFLoader con modelUrl.
 //   onStatus   (state, message) con state 'loading' | 'ready' | 'error'.
 //   starCount  número de estrellas (respaldo de rendimiento: menos estrellas).
+//   tentacleWave  (phase, distance, amplitude) → rad. La de MI kernel Rust (kernel.tentacle_wave).
+//
+// values.channels (de presets.js, 0..1): breathe, wave, pulse, sway, turn → huesos del GLB (ver applyChannels).
 
 /** Altura de la criatura en unidades de escena tras ajustar el GLB (Designed). */
 const TARGET_HEIGHT = 3.6;
@@ -28,6 +31,24 @@ const STAR_BRIGHT_REST = 0.55;
 const STAR_BRIGHT_GAIN = 0.85;
 const STAR_TWINKLE_DEPTH = 0.45;
 const STAR_TWINKLE_SPEED = 7; // rad/s de motionTime
+/** Canales de los presets → huesos (paso 6), todo Designed:
+ *  breathe: escala hasta +6 % e inclinación de la cabeza 0,12 rad;
+ *  wave: ola de tentacle_wave en las 10 cadenas, fase a 3 rad/s y desfase 0,7 rad por cadena;
+ *  pulse: Sun hasta ×1,5, escala +3 % y brillo de ojos ×2;
+ *  sway: balanceo del cuerpo ±0,22 rad a 1,2 rad/s y anillos a contracorriente ±0,5 rad;
+ *  turn: giro de la cabeza ±0,35 rad a 0,7 rad/s. */
+const BREATHE_SCALE = 0.06;
+const BREATHE_TILT = 0.12;
+const WAVE_SPEED = 3;
+const WAVE_CHAIN_PHASE = 0.7;
+const PULSE_SUN = 0.5;
+const PULSE_SCALE = 0.03;
+const PULSE_GLOW = 1;
+const SWAY_ANGLE = 0.22;
+const SWAY_SPEED = 1.2;
+const RING_COUNTER = 0.5;
+const TURN_ANGLE = 0.35;
+const TURN_SPEED = 0.7;
 
 export function createVisualizer({ scene, THREE, options = {} }) {
   const root = new THREE.Group();
@@ -48,13 +69,17 @@ export function createVisualizer({ scene, THREE, options = {} }) {
   let mixer = null;
   let clipTime = 0;
   let glowMaterials = [];
+  let rig = null;
+  let creature = null;
+  const tentacleWave = options.tentacleWave ?? (() => 0);
 
   onStatus('loading', 'Waking The Eternal…');
   loadModel().then((gltf) => {
     if (disposed) { disposeTree(gltf.scene); return; }
-    const creature = fitCreature(THREE, gltf.scene);
+    creature = fitCreature(THREE, gltf.scene);
     root.add(creature);
     glowMaterials = collectGlowMaterials(gltf.scene);
+    rig = buildRig(THREE, gltf.scene);
     const clip = gltf.animations?.[0];
     if (clip) {
       // El clip del autor es la base: lo reproduce el mixer, pero su tiempo lo marco yo (setTime), no el reloj del mixer.
@@ -83,17 +108,44 @@ export function createVisualizer({ scene, THREE, options = {} }) {
     starsTwinkling = twinkle > 0;
   }
 
+  /** Canales de los presets → huesos. Se aplica DESPUÉS del clip, sobre la pose que acaba de poner el mixer. */
+  function applyChannels(channels, motionTime) {
+    const unit = (v) => (Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0);
+    const c = { breathe: unit(channels.breathe), wave: unit(channels.wave), pulse: unit(channels.pulse), sway: unit(channels.sway), turn: unit(channels.turn) };
+    const t = Number.isFinite(motionTime) ? motionTime : 0;
+    creature.scale.setScalar(creature.userData.baseScale * (1 + BREATHE_SCALE * c.breathe + PULSE_SCALE * c.pulse));
+    if (rig.head) {
+      rig.rotate(rig.head, 'x', -BREATHE_TILT * c.breathe);
+      rig.rotate(rig.head, 'y', TURN_ANGLE * c.turn * Math.sin(t * TURN_SPEED));
+    }
+    const swing = SWAY_ANGLE * c.sway * Math.sin(t * SWAY_SPEED);
+    if (rig.body) rig.rotate(rig.body, 'z', swing);
+    for (const ring of rig.rings) rig.rotate(ring, 'y', -swing / SWAY_ANGLE * RING_COUNTER);
+    if (rig.sun) rig.sun.scale.multiplyScalar(1 + PULSE_SUN * c.pulse);
+    if (c.wave > 0) {
+      rig.chains.forEach((chain, k) => {
+        const phase = t * WAVE_SPEED + k * WAVE_CHAIN_PHASE;
+        // Distancia al cuerpo: (i + 1) / n, así el primer hueso ya se mueve un poco y la punta llega a 1.
+        chain.forEach((bone, i) => rig.rotate(bone, 'z', tentacleWave(phase, (i + 1) / chain.length, c.wave)));
+      });
+    }
+    return c.pulse;
+  }
+
   return {
     update({ values = {}, motionTime = 0, delta = 0, reducedMotion = false }) {
       if (disposed) return;
       const dt = Number.isFinite(delta) ? Math.min(Math.max(delta, 0), 0.1) : 0;
       // Tiempo de movimiento autoral: sigue en pausa (la criatura respira), pero no depende de la pista.
       clipTime += dt * (reducedMotion ? REDUCED_CLIP_SPEED : CLIP_SPEED);
+      // Orden fijo cada frame: reposo → clip del autor → canales. Así nada se acumula y la pose es repetible.
+      rig?.restore();
       mixer?.setTime(clipTime);
+      const pulse = rig ? applyChannels(values.channels ?? {}, motionTime) : 0;
       if (!reducedMotion && Number.isFinite(motionTime)) stars.rotation.y = motionTime * STAR_DRIFT;
       updateUniverse(values, motionTime, reducedMotion);
       const glow = Number.isFinite(values.glow) ? values.glow : GLOW_REST;
-      for (const material of glowMaterials) material.emissiveIntensity = glow;
+      for (const material of glowMaterials) material.emissiveIntensity = glow * (1 + PULSE_GLOW * pulse);
     },
     resize() {},
     dispose() {
@@ -103,6 +155,43 @@ export function createVisualizer({ scene, THREE, options = {} }) {
       mixer = null;
       scene.remove(root);
       disposeTree(root);
+    },
+  };
+}
+
+/**
+ * Busca los huesos del GLB que mueven los presets y guarda su pose de reposo.
+ * GLTFLoader quita los puntos de los nombres ("Tentacle.049_0522" → "Tentacle049_0522"); se aceptan ambos.
+ * Cuerpo = Tentacle.049 (no lo anima el clip); de él cuelgan la cabeza y las 10 cadenas de tentáculos.
+ */
+function buildRig(THREE, model) {
+  const bones = [];
+  model.traverse((o) => { if (o.isBone) bones.push(o); });
+  const find = (re) => bones.find((b) => re.test(b.name)) ?? null;
+  const isLink = (b) => b.isBone && /^(Tentacle|Bone)/.test(b.name) && !/_end/.test(b.name);
+  const body = find(/^Tentacle\.?049_/);
+  const head = find(/^Head_1_/);
+  const sun = find(/^Sun_/);
+  const rings = bones.filter((b) => /^Ring_\d_/.test(b.name));
+  const chains = [];
+  for (const start of (body?.children ?? []).filter(isLink)) {
+    const chain = [];
+    for (let link = start; link; link = link.children.find(isLink)) chain.push(link);
+    chains.push(chain);
+  }
+  const touched = [body, head, sun, ...rings, ...chains.flat()].filter(Boolean);
+  const rest = new Map(touched.map((b) => [b, { quaternion: b.quaternion.clone(), scale: b.scale.clone() }]));
+  const axes = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+  const turn = new THREE.Quaternion();
+  return {
+    body, head, sun, rings, chains,
+    /** Vuelve a la pose de reposo; el clip pisará luego los huesos que anima. */
+    restore() {
+      for (const [bone, pose] of rest) { bone.quaternion.copy(pose.quaternion); bone.scale.copy(pose.scale); }
+    },
+    /** Gira un hueso sobre su eje local, encima de su pose actual. */
+    rotate(bone, axis, angle) {
+      if (angle !== 0 && Number.isFinite(angle)) bone.quaternion.multiply(turn.setFromAxisAngle(axes[axis], angle));
     },
   };
 }
@@ -124,6 +213,7 @@ function fitCreature(THREE, model) {
   const center = box.getCenter(new THREE.Vector3());
   const scale = size.y > 0 ? TARGET_HEIGHT / size.y : 1;
   creature.scale.setScalar(scale);
+  creature.userData.baseScale = scale;
   creature.position.set(-center.x * scale, CREATURE_CENTER_Y - center.y * scale, -center.z * scale);
   model.traverse((o) => { if (o.isMesh) o.frustumCulled = false; }); // las mallas con skin se salen de su caja al animar
   return creature;
