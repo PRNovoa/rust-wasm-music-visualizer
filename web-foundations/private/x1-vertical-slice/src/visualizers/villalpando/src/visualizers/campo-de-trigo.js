@@ -1908,6 +1908,7 @@ function passingTraffic(THREE, root, seed = 7) {
     launched += 1;
     v.towardsTown = towardsTown;
     v.z = enter(towardsTown);
+    v.speed = undefined;
     v.mesh.position.set(ROAD_X + (towardsTown ? LANE / 2 : -LANE / 2), GROUND, v.z);
     v.mesh.rotation.y = towardsTown ? 0 : Math.PI;
     v.mesh.visible = true;
@@ -1938,8 +1939,9 @@ function passingTraffic(THREE, root, seed = 7) {
       if (beat > 0.85 && sinceBeat >= TRAFFIC.beatGap / Math.min(1, rate) && launch()) sinceBeat = 0;
       // Headlights matter more at dusk and at night.
       const night = 1 - (Number.isFinite(light) ? light : 1);
-      for (const v of vehicles) {
-        if (!v.mesh.visible) continue;
+      // Front vehicles first, so whoever follows reacts to where the one ahead really is.
+      const order = vehicles.filter((v) => v.mesh.visible).sort((a, b) => Math.abs(b.z - enter(b.towardsTown)) - Math.abs(a.z - enter(a.towardsTown)));
+      for (const v of order) {
         const [, , , lamp, tail] = v.mesh.userData.materials;
         lamp.emissiveIntensity = 1.2 + night * 2.5;
         tail.emissiveIntensity = 0.8 + night * 1.6;
@@ -1949,10 +1951,24 @@ function passingTraffic(THREE, root, seed = 7) {
         v.mesh.userData.night.glare.uniforms.uAlpha.value = lit;
         v.mesh.userData.night.glare.uniforms.uPixelRatio.value = pixelRatio;
         // Keep a safe distance from the vehicle ahead in the same lane (the tractor holds people up).
-        const ahead = vehicles.filter((o) => o !== v && o.mesh.visible && o.towardsTown === v.towardsTown && (v.towardsTown ? o.z < v.z : o.z > v.z));
-        const gap = ahead.reduce((m, o) => Math.min(m, Math.abs(o.z - v.z)), Infinity);
-        const speed = gap < 9 ? Math.min(v.spec.speed, ahead.find((o) => Math.abs(o.z - v.z) === gap).spec.speed) : v.spec.speed;
-        v.z += (v.towardsTown ? -1 : 1) * speed * dt;
+        // It brakes for the real speed of the one ahead (which may itself be stuck behind the
+        // tractor), speeds up and slows down gently, and never gets closer than SAFE metres.
+        const SAFE = 7, FOLLOW = 14;
+        const dir = v.towardsTown ? -1 : 1;
+        let leader = null, gap = Infinity;
+        for (const o of vehicles) {
+          if (o === v || !o.mesh.visible || o.towardsTown !== v.towardsTown) continue;
+          const d = (o.z - v.z) * dir;
+          if (d >= 0 && d < gap) { gap = d; leader = o; }
+        }
+        let wanted = v.spec.speed;
+        if (leader && gap < FOLLOW) wanted = Math.min(wanted, (leader.speed ?? leader.spec.speed) * Math.max(0, (gap - SAFE) / (FOLLOW - SAFE) * 1.5));
+        v.speed = v.speed ?? wanted;
+        const change = (wanted > v.speed ? 4 : 9) * dt; // m/s²: gentle to speed up, firmer to brake
+        v.speed += Math.max(-change, Math.min(change, wanted - v.speed));
+        let step = v.speed * dt;
+        if (leader) step = Math.min(step, Math.max(0, gap - SAFE));
+        v.z += dir * step;
         v.mesh.position.z = v.z;
         fade(v);
         if (v.towardsTown ? v.z < leave(true) : v.z > leave(false)) v.mesh.visible = false;

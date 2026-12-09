@@ -242,3 +242,26 @@ test('the road is busy at rush hours and almost empty at night', () => {
   const morning = count(8), night = count(3);
   assert.ok(morning > night * 4, `morning ${morning} cars, night ${night}`);
 });
+
+test('vehicles queue behind the tractor and never drive into each other', () => {
+  const { visualizer, root } = build();
+  const cars = [];
+  root.traverse((o) => { if (o.name === 'Coche') cars.push(o); });
+  let closest = Infinity, fastest = 0;
+  const last = new Map();
+  for (let i = 0; i < 60 * 300; i++) {
+    // Rush hour and a beat every two thirds of a second: the busiest the road gets.
+    visualizer.update({ values: { ...quiet, beat: i % 40 === 0 ? 1 : 0 }, time: i / 60, delta: 1 / 60, reducedMotion: false, hour: 8 });
+    if (i < 5) continue;
+    const moving = cars.filter((c) => c.visible);
+    for (const a of moving) {
+      if (last.has(a)) fastest = Math.max(fastest, Math.abs(a.position.z - last.get(a)) * 60);
+      last.set(a, a.position.z);
+      for (const b of moving) if (a !== b && Math.abs(a.rotation.y - b.rotation.y) < 0.1) closest = Math.min(closest, Math.abs(a.position.z - b.position.z));
+    }
+    for (const c of cars) if (!c.visible) last.delete(c);
+  }
+  assert.ok(closest >= 6.9, `two vehicles in one lane came within ${closest.toFixed(2)} m`);
+  assert.ok(fastest < 25, `a vehicle jumped at ${fastest.toFixed(1)} m/s`);
+  visualizer.dispose();
+});
