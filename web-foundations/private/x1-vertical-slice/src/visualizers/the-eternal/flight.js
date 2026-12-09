@@ -45,6 +45,10 @@ export function createFlight(kernel) {
 
   return {
     get state() { return { azimuth: axes.azimuth.value, distance: axes.distance.value, height: axes.height.value }; },
+    /** Velocidad de cada eje respecto a su máximo (−1..1): la usa la palanca de la cabina (decisión 46). */
+    get motion() {
+      return Object.fromEntries(Object.entries(axes).map(([name, axis]) => [name, clamp(axis.vel / SPEED[name], -1, 1)]));
+    },
     /** Coloca la nave sin inercia. */
     setPose({ azimuth, distance, height }) { set('azimuth', azimuth); set('distance', distance); set('height', height); },
     /** Al entrar en la nave: parte de donde está la cámara, recortado a los límites. */
@@ -71,6 +75,53 @@ export function createFlight(kernel) {
         else axis.value = next;
       }
       return pose();
+    },
+  };
+}
+
+/** Giro máximo de la cabeza dentro de la cabina (Designed): ±70° a los lados y ±40° arriba/abajo. */
+export const HEAD_LIMITS = Object.freeze({ yaw: (70 * Math.PI) / 180, pitch: (40 * Math.PI) / 180 });
+/** Radianes por píxel arrastrado (Designed). */
+const HEAD_SENSITIVITY = 0.005;
+/** Muelles críticos de la cabeza: rápido mientras arrastras (5 Hz), suave al volver al frente (1,5 Hz). */
+const HEAD_FOLLOW_HZ = 5;
+const HEAD_RETURN_HZ = 1.5;
+
+/**
+ * Mirar dentro de la cabina (decisión 45): arrastrar gira la cabeza y al soltar vuelve sola al frente.
+ * yaw > 0 mira a la izquierda y pitch > 0 mira arriba (giros de la cámara alrededor de +Y y +X).
+ * La nave sigue apuntando a la criatura: esto solo mueve la cabeza del piloto.
+ */
+export function createHeadLook(kernel) {
+  const yaw = { value: 0, vel: 0 };
+  const pitch = { value: 0, vel: 0 };
+  const target = { yaw: 0, pitch: 0 };
+  let dragging = false;
+  const step = (axis, goal, dt, hz) => {
+    const value = kernel.spring_pos(axis.value, axis.vel, goal, dt, hz, 1);
+    axis.vel = kernel.spring_vel(axis.value, axis.vel, goal, dt, hz, 1);
+    axis.value = value;
+  };
+  return {
+    /** Píxeles arrastrados desde el último evento (derecha y abajo positivos, como en el DOM). */
+    drag(dx, dy) {
+      if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+      dragging = true;
+      target.yaw = clamp(target.yaw - dx * HEAD_SENSITIVITY, -HEAD_LIMITS.yaw, HEAD_LIMITS.yaw);
+      target.pitch = clamp(target.pitch - dy * HEAD_SENSITIVITY, -HEAD_LIMITS.pitch, HEAD_LIMITS.pitch);
+    },
+    /** Al soltar el botón: la cabeza vuelve al frente. */
+    release() { dragging = false; target.yaw = 0; target.pitch = 0; },
+    /** Entrar o salir de la nave: de frente y sin inercia. */
+    reset() { this.release(); yaw.value = yaw.vel = pitch.value = pitch.vel = 0; },
+    update(delta) {
+      const dt = Number.isFinite(delta) ? clamp(delta, 0, 0.1) : 0;
+      if (dt > 0) {
+        const hz = dragging ? HEAD_FOLLOW_HZ : HEAD_RETURN_HZ;
+        step(yaw, target.yaw, dt, hz);
+        step(pitch, target.pitch, dt, hz);
+      }
+      return { yaw: yaw.value, pitch: pitch.value };
     },
   };
 }

@@ -62,7 +62,9 @@ h2, h3 { font-family: var(--hud-font); letter-spacing: 0.1em; text-transform: up
 .hud-telemetry .clock-readout { font-size: 0.66rem; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; color: var(--muted); }
 
 /* Mira central. */
-.hud-reticle { position: absolute; left: 50%; top: 50%; width: min(46vh, 60vw); translate: -50% -50%; overflow: visible; }
+/* Mira más pequeña (decisión 44). En modo nave se oculta: la sustituye la mira 3D proyectada en el cristal. */
+.hud-reticle { position: absolute; left: 50%; top: 50%; width: min(30vh, 40vw); translate: -50% -50%; overflow: visible; }
+body.ship-mode .hud-reticle { display: none; }
 .hud-reticle * { fill: none; stroke: var(--hud); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .hud-reticle .ring { opacity: 0.35; }
 .hud-reticle .dashed { stroke-dasharray: 3 9; opacity: 0.5; }

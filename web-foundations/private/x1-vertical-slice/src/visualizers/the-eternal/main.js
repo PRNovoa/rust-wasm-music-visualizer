@@ -13,7 +13,7 @@ import { BeatTracker } from '../../rhythm.js';
 import { createVisualizer } from './the-eternal.js';
 import { DEFAULT_PRESET, PRESETS, createPresetDriver } from './presets.js';
 import { createShip } from './ship.js';
-import { createFlight } from './flight.js';
+import { createFlight, createHeadLook } from './flight.js';
 import cockpitUrl from './assets/spacefighter_cockpit_wasp_interdictor.glb?url';
 import modelUrl from './assets/modelo3d.glb?url';
 import kernelUrl from './wasm/the_eternal_kernel.wasm?url';
@@ -82,11 +82,13 @@ function showShipStatus(state, message) {
 const FLIGHT_KEYS = { w: 'forward', s: 'back', a: 'left', d: 'right', ' ': 'up', shift: 'down' };
 const flightKeys = { forward: false, back: false, left: false, right: false, up: false, down: false };
 const releaseFlightKeys = () => { for (const key of Object.keys(flightKeys)) flightKeys[key] = false; };
-let flight;
+let flight, head;
 /** Modo nave (decisiones 20, 37 y 40): botón Ship o N. En la nave, el ratón no orbita, WASD + Space/Shift
  * vuelan (flight.js) y Play/Pausa pasa a P. Fuera, todo vuelve a ser como en el host. */
 function setShipMode(on) {
   releaseFlightKeys();
+  head?.reset();
+  document.body.classList.toggle('ship-mode', Boolean(on));
   // Al entrar, el vuelo parte de donde está la cámara; al salir, la órbita del host retoma desde ahí.
   if (on) flight?.fromPosition(camera.position.toArray());
   else orbit?.update();
@@ -173,7 +175,7 @@ try {
   orbit.minPolarAngle = 0.35;
   orbit.maxPolarAngle = Math.PI / 2 - 0.02;
   orbit.addEventListener('start', () => { $('drift').checked = false; });
-  ship = createShip({ THREE, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
+  ship = createShip({ THREE, scene, camera, options: { modelUrl: cockpitUrl, onStatus: showShipStatus } });
   visualizer = createVisualizer({ scene, THREE, features, options: { modelUrl, onStatus: showModelStatus, tentacleWave: (...args) => kernel?.tentacle_wave(...args) ?? 0 } });
   centerCamera();
 } catch {
@@ -251,8 +253,12 @@ $('preset-table').replaceChildren(...PRESETS.map(({ label, drives, perception })
 }));
 // Estilos de HUD (decisión 25): caza (por defecto), holográfico o sin HUD; se cambian en directo.
 const HUD_STYLES = ['fighter', 'holo', 'none'];
+/** Color de la mira 3D del cristal según el estilo (coincide con --hud de the-eternal.css). */
+const RETICLE_COLORS = { fighter: '#8dff8a', holo: '#33e6ff' };
 function applyHudStyle() {
-  for (const style of HUD_STYLES) document.body.classList.toggle(`hud-${style}`, $('hud-style').value === style);
+  const style = $('hud-style').value;
+  for (const name of HUD_STYLES) document.body.classList.toggle(`hud-${name}`, style === name);
+  ship?.setReticle({ visible: style !== 'none', color: RETICLE_COLORS[style] });
 }
 listen($('hud-style'), 'change', applyHudStyle);
 applyHudStyle();
@@ -298,7 +304,19 @@ function flightKey(event, down) {
 }
 listen(document, 'keydown', (event) => flightKey(event, true));
 listen(document, 'keyup', (event) => flightKey(event, false));
-listen(window, 'blur', releaseFlightKeys);
+listen(window, 'blur', () => { releaseFlightKeys(); head?.release(); });
+// Mirar dentro de la cabina (decisión 45): arrastrar sobre la escena gira la cabeza; al soltar vuelve al frente.
+// Solo en modo nave (fuera, el arrastre es la órbita del host). setPointerCapture: el arrastre sigue fuera del lienzo.
+let looking = false;
+listen(canvas, 'pointerdown', (event) => {
+  if (!ship?.active || event.button !== 0) return;
+  looking = true;
+  canvas.setPointerCapture(event.pointerId);
+});
+listen(canvas, 'pointermove', (event) => { if (looking) head?.drag(event.movementX, event.movementY); });
+const stopLooking = () => { if (looking) { looking = false; head?.release(); } };
+listen(canvas, 'pointerup', stopLooking);
+listen(canvas, 'pointercancel', stopLooking);
 listen(document, 'keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
   const element = event.target;
@@ -339,6 +357,7 @@ async function loadKernel() {
     }
     kernel = instance.exports;
     flight = createFlight(kernel);
+    head = createHeadLook(kernel);
     presetDriver = createPresetDriver(kernel, $('preset').value);
   } catch (error) {
     fatalError = `Rust/Wasm could not load (${error.message}). Run node src/visualizers/the-eternal/scripts/build-wasm.mjs, serve over HTTP, and reload.`;
@@ -386,11 +405,12 @@ function animate(now) {
     };
   }
   visualizer?.update({ values, time, motionTime, delta, reducedMotion: $('motion').checked });
-  // Modo nave: la cámara la mueve el vuelo (siempre apuntando a la criatura); la cabina viaja con ella.
-  if (ship?.active && flight) {
+  // Modo nave: el vuelo coloca la nave apuntando a la criatura, el ratón gira la cabeza (la cámara) y la
+  // palanca sigue la velocidad (decisiones 40, 45 y 46).
+  if (ship?.active && flight && head) {
     const pose = flight.update({ keys: flightKeys, delta });
-    camera.position.set(...pose.position);
-    camera.lookAt(...pose.target);
+    const { azimuth, distance } = flight.motion;
+    ship.update({ pose, head: head.update(delta), stick: { x: azimuth, y: distance } });
   }
   if ($('drift').checked && !$('motion').checked && !ship?.active) {
     placeCamera(Math.sin(time * 0.07) * features.rms * 0.12);
@@ -444,7 +464,7 @@ if (new URLSearchParams(location.search).has('test')) {
     ready: Boolean(kernel && renderer), state: transport.state, playing: transport.playing,
     time: transport.audio.currentTime, motionTime, duration: transport.duration, gain: transport.gain,
     loop: transport.audio.loop, muted: transport.muted, features: { ...features }, values: { ...values },
-    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state,
+    reducedMotion: $('motion').checked, camera: camera.position.toArray(), shipMode: Boolean(ship?.active), flight: flight?.state, stick: flight?.motion,
     openPanel: openButton?.getAttribute('aria-controls') ?? null,
     drawCalls: renderer?.info.render.calls, geometries: renderer?.info.memory.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,

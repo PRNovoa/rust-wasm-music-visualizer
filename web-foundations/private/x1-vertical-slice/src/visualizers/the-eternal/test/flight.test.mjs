@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { FLIGHT_LIMITS, createFlight } from '../flight.js';
+import { FLIGHT_LIMITS, HEAD_LIMITS, createFlight, createHeadLook } from '../flight.js';
 
 const bytes = await readFile(new URL('../wasm/the_eternal_kernel.wasm', import.meta.url));
 const { instance } = await WebAssembly.instantiate(bytes);
@@ -106,4 +106,57 @@ test('al entrar en la nave se parte de donde está la cámara, recortado a los l
   flight.fromPosition([0, 50, 1]);
   assert.deepEqual([flight.state.distance, flight.state.height], [5, 6]);
   assert.deepEqual(hold(flight, {}, 1).position, hold(flight, {}, 1).position, 'sin velocidad heredada');
+});
+
+// ---------- Mirar dentro de la cabina con el ratón (decisión 45) ----------
+
+const look = (head, seconds, hz = 60) => { let out; for (let i = 0; i < Math.round(seconds * hz); i++) out = head.update(1 / hz); return out; };
+
+test('arrastrar a la derecha mira a la derecha (yaw < 0) y hacia arriba mira arriba (pitch > 0)', () => {
+  const head = createHeadLook(kernel);
+  head.drag(100, -60);
+  const { yaw, pitch } = look(head, 0.5);
+  assert.ok(yaw < -0.4 && pitch > 0.25, `yaw ${yaw} pitch ${pitch}`);
+});
+
+test('la cabeza no gira más de ±70° a los lados ni ±40° arriba o abajo', () => {
+  const head = createHeadLook(kernel);
+  head.drag(-100000, 100000);
+  const { yaw, pitch } = look(head, 2);
+  assert.deepEqual([HEAD_LIMITS.yaw, HEAD_LIMITS.pitch].map((r) => Math.round(r * 180 / Math.PI)), [70, 40]);
+  assert.ok(yaw <= HEAD_LIMITS.yaw + 1e-9 && pitch >= -HEAD_LIMITS.pitch - 1e-9, `yaw ${yaw} pitch ${pitch}`);
+  assert.ok(Math.abs(yaw - HEAD_LIMITS.yaw) < 1e-3 && Math.abs(pitch + HEAD_LIMITS.pitch) < 1e-3);
+});
+
+test('al soltar vuelve sola al frente, suave y sin pasarse', () => {
+  const head = createHeadLook(kernel);
+  head.drag(200, 0);
+  look(head, 0.5);
+  head.release();
+  let previous = head.update(0).yaw;
+  for (let i = 0; i < 120; i++) {
+    const { yaw } = head.update(1 / 60);
+    assert.ok(yaw >= previous - 1e-9 && yaw <= 1e-9, `vuelve sin cruzar el centro: ${yaw}`);
+    previous = yaw;
+  }
+  assert.ok(Math.abs(look(head, 1).yaw) < 1e-3, 'de frente otra vez');
+});
+
+test('mirar: misma pose a 30 y a 144 Hz; arrastres no finitos no cuentan', () => {
+  const at = (hz) => { const h = createHeadLook(kernel); h.drag(80, 40); return look(h, 0.4, hz); };
+  const a = at(30), b = at(144);
+  assert.ok(Math.abs(a.yaw - b.yaw) < 1e-3 && Math.abs(a.pitch - b.pitch) < 1e-3);
+  const head = createHeadLook(kernel);
+  head.drag(Number.NaN, Infinity);
+  assert.deepEqual(look(head, 0.5), { yaw: 0, pitch: 0 });
+});
+
+test('motion: velocidad normalizada (−1..1) para mover la palanca; 0 parado', () => {
+  const flight = start();
+  assert.deepEqual(flight.motion, { azimuth: 0, distance: 0, height: 0 });
+  // 0,6 s: aún lejos del límite de 5 (al llegar al límite la velocidad se pone a 0 a propósito).
+  hold(flight, { right: true, forward: true }, 0.6);
+  assert.ok(flight.motion.azimuth > 0.9 && flight.motion.distance < -0.9, JSON.stringify(flight.motion));
+  hold(flight, {}, 3);
+  assert.ok(Math.abs(flight.motion.azimuth) < 1e-3 && Math.abs(flight.motion.distance) < 1e-3);
 });

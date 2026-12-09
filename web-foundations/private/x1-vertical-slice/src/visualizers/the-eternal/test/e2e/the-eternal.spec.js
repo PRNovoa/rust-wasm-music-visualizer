@@ -176,3 +176,25 @@ test('vuelo (A2): D rodea a la criatura, Space sube, W acerca sin pasar del lím
   expect(Math.hypot(x, y - 0.1, z)).toBeGreaterThanOrEqual(5 - 1e-6); // nunca dentro de la criatura
   expect(errors).toEqual([]);
 });
+
+test('cabina (A2): arrastrar mira a un lado sin mover la nave, al soltar vuelve al frente; la palanca sigue al vuelo', async ({ page }) => {
+  const errors = await open(page);
+  await page.keyboard.press('n');
+  await page.waitForTimeout(300);
+  const before = await state(page);
+  await page.mouse.move(640, 300);
+  await page.mouse.down();
+  await page.mouse.move(900, 300, { steps: 10 });
+  await page.waitForTimeout(400);
+  const looking = await state(page);
+  expect(looking.flight).toEqual(before.flight); // la nave no se mueve: solo la cabeza
+  await page.mouse.up();
+  await page.waitForTimeout(2000);
+  const after = await state(page);
+  for (let k = 0; k < 3; k++) expect(Math.abs(after.camera[k] - before.camera[k])).toBeLessThan(1e-3);
+  await page.keyboard.down('d');
+  await expect.poll(async () => (await state(page)).stick.azimuth).toBeGreaterThan(0.5);
+  await page.keyboard.up('d');
+  await expect.poll(async () => Math.abs((await state(page)).stick.azimuth)).toBeLessThan(0.01);
+  expect(errors).toEqual([]);
+});
