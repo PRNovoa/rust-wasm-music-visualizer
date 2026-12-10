@@ -158,6 +158,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   return {
     ready,
     lights,
+    census: () => fireflies.census(), // ?test diagnostics only
     // fogScale: Rust's loading reveal (rust/src/quality.rs), 1 once the scene is revealed.
     // stepped: the host stepped Signal this frame (playing, or the one frame after a reset);
     // the swarm moves only then.

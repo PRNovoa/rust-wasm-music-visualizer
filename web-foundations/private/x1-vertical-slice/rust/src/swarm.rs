@@ -501,6 +501,28 @@ impl Swarm {
         self.clear_transients();
     }
 
+    /// Diagnostics for the evidence scripts: fireflies in mode `what` (0 Flying, 1 Landing,
+    /// 2 Perched, 3 Fading, 4 Spawning, 5 Current), or with 6 the live pollen; else 0.
+    pub fn count(&self, what: u32) -> u32 {
+        const MODES: [Mode; 6] = [
+            Mode::Flying,
+            Mode::Landing,
+            Mode::Perched,
+            Mode::Fading,
+            Mode::Spawning,
+            Mode::Current,
+        ];
+        match what {
+            0..=5 => self
+                .flies
+                .iter()
+                .filter(|f| f.mode == MODES[what as usize])
+                .count() as u32,
+            6 => self.pollen.iter().filter(|m| m.life > 0.0).count() as u32,
+            _ => 0,
+        }
+    }
+
     /// A seek or loop: forget what a gesture started (crossings, wisps; the current in Task
     /// 7). Positions stay.
     pub fn clear_transients(&mut self) {
@@ -1309,6 +1331,15 @@ pub unsafe extern "C" fn swarm_reseed(swarm: *mut Swarm, seed: u32) {
 
 /// A transport seek: clear what a gesture started; positions stay.
 ///
+/// See `Swarm::count`; 0 for a null swarm.
+///
+/// # Safety
+/// `swarm` is null or a live pointer from `swarm_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn swarm_count(swarm: *const Swarm, what: u32) -> u32 {
+    unsafe { swarm.as_ref() }.map_or(0, |s| s.count(what))
+}
+
 /// # Safety
 /// `swarm` is null or a live pointer from `swarm_new`.
 #[unsafe(no_mangle)]

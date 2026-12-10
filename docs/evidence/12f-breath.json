@@ -1,0 +1,731 @@
+{
+ "task": "12f",
+ "note": "Measured on the project laptop (RTX 2060) through NVIDIA PRIME in headless Chromium, 1920x1080, DPR 1. GPU time per frame from EXT_disjoint_timer_query_webgl2 around each frame callback; before = cdb8273 (committed 12e) in a temporary worktree, after = 47b0652 (Tasks 1-7) plus the Task 8 diagnostics export swarm_count (census of firefly modes and live pollen, read only under ?test), both on the Vite dev server, same Thais windows (the audio is identical), 3 passes. Each 12f workload is verified per pass from the census and the signal values. The perf baseline and the reduced/vertical captures ran on 47b0652 before the census export was added (it changes no behaviour). Headless Chromium caps rAF near 60 Hz, so 60 fps means it holds 60.",
+ "baselineCommit": "cdb8273",
+ "afterCommit": "47b0652 + swarm_count",
+ "sources": {
+  "rust/src/swarm.rs": "8cc6141455909912736921cffeb8aff54a366dd8c2ddb725b03fe319aa6ac5ca",
+  "rust/src/signal.rs": "83ca2cedf9b160357f9344a1455323e83a22da7498255b4da53629b400fe8dc8",
+  "rust/src/scene_effects.rs": "0cfca328a4b38a6fe0e4ef68849a8388f6d6e88f1f1d62bad2c0962e24eaa57c",
+  "rust/src/cues.rs": "0b89ae3f4ed85083250cd93ec740de2155853cf0c7e6457c4a6803d38b2603d0",
+  "rust/src/foliage.rs": "eab52ddb4e9a36f3f29da59459425ddf035809024cff031f7c429dff28d940e8",
+  "src/signal.js": "73cd17571491a6fb3e6cc96c67daface77c2ba372fedf88c497c87366ed4c679",
+  "src/main.js": "846cda8728201a091a59f273b5a9963641a3ba7d868b79080ce6429d446af842",
+  "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+  "src/visualizers/night/foliage.js": "a5fcaa304013434e806e15c92ebfeba38fe978ddf7cac9099177f1907621d992",
+  "src/visualizers/night/swarm.js": "af0cf9d8953401065bf676fc25884e13ff48fcd5e830596d98d6fd040633b56f",
+  "src/visualizers/night/fireflies.js": "9a97f9e343c1118b61d23dd4f75254a6614aceb11a64399bd630763714e7ee1d",
+  "public/wasm/visualizer_kernel.wasm": "8362722eb04b0fc3532e2bf695c7d7ab7ef5159b04674ba71fa7f395baecbbe5"
+ },
+ "gpuTime": {
+  "before": {
+   "url": "http://127.0.0.1:5181/",
+   "label": "before",
+   "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+   "runs": 3,
+   "workloads": {
+    "calm": {
+     "window": [
+      4,
+      9
+     ],
+     "frames": 900,
+     "p50": 4.3,
+     "p95": 8.75,
+     "drawCalls": [
+      60,
+      62
+     ],
+     "breathAge": null,
+     "census": null,
+     "unfurl": null
+    },
+    "build": {
+     "window": [
+      51,
+      54
+     ],
+     "frames": 539,
+     "p50": 4.29,
+     "p95": 8.76,
+     "drawCalls": [
+      61,
+      62
+     ],
+     "breathAge": null,
+     "census": null,
+     "unfurl": null
+    },
+    "gesture": {
+     "window": [
+      55.9,
+      56.9
+     ],
+     "frames": 181,
+     "p50": 4.31,
+     "p95": 8.68,
+     "drawCalls": [
+      61,
+      62
+     ],
+     "breathAge": null,
+     "census": null,
+     "unfurl": null
+    },
+    "current": {
+     "window": [
+      57.6,
+      59.6
+     ],
+     "frames": 360,
+     "p50": 4.26,
+     "p95": 8.86,
+     "drawCalls": [
+      61,
+      63
+     ],
+     "breathAge": null,
+     "census": null,
+     "unfurl": null
+    },
+    "pollen": {
+     "window": [
+      75,
+      80
+     ],
+     "frames": 900,
+     "p50": 4.31,
+     "p95": 8.71,
+     "drawCalls": [
+      61,
+      62
+     ],
+     "breathAge": null,
+     "census": null,
+     "unfurl": null
+    }
+   }
+  },
+  "after": {
+   "url": "http://127.0.0.1:5180/",
+   "label": "after",
+   "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+   "runs": 3,
+   "workloads": {
+    "calm": {
+     "window": [
+      4,
+      9
+     ],
+     "frames": 899,
+     "p50": 4.26,
+     "p95": 8.68,
+     "drawCalls": [
+      60,
+      61
+     ],
+     "breathAge": [
+      0,
+      0
+     ],
+     "census": {
+      "perched": [
+       2,
+       19
+      ],
+      "current": [
+       0,
+       0
+      ],
+      "pollen": [
+       14,
+       43
+      ],
+      "pulses": [
+       1,
+       2
+      ]
+     },
+     "unfurl": [
+      0.13,
+      0.23
+     ]
+    },
+    "build": {
+     "window": [
+      51,
+      54
+     ],
+     "frames": 540,
+     "p50": 4.3,
+     "p95": 8.71,
+     "drawCalls": [
+      60,
+      61
+     ],
+     "breathAge": [
+      0,
+      0
+     ],
+     "census": {
+      "perched": [
+       0,
+       0
+      ],
+      "current": [
+       0,
+       0
+      ],
+      "pollen": [
+       23,
+       54
+      ],
+      "pulses": [
+       1,
+       2
+      ]
+     },
+     "unfurl": [
+      0.34,
+      0.51
+     ]
+    },
+    "gesture": {
+     "window": [
+      55.9,
+      56.9
+     ],
+     "frames": 180,
+     "p50": 4.25,
+     "p95": 8.59,
+     "drawCalls": [
+      60,
+      61
+     ],
+     "breathAge": [
+      0.28,
+      1.22
+     ],
+     "census": {
+      "perched": [
+       0,
+       0
+      ],
+      "current": [
+       0,
+       0
+      ],
+      "pollen": [
+       60,
+       62
+      ],
+      "pulses": [
+       0,
+       2
+      ]
+     },
+     "unfurl": [
+      0.51,
+      0.53
+     ]
+    },
+    "current": {
+     "window": [
+      57.6,
+      59.6
+     ],
+     "frames": 361,
+     "p50": 4.27,
+     "p95": 8.79,
+     "drawCalls": [
+      60,
+      62
+     ],
+     "breathAge": [
+      0,
+      2.97
+     ],
+     "census": {
+      "perched": [
+       0,
+       0
+      ],
+      "current": [
+       36,
+       36
+      ],
+      "pollen": [
+       63,
+       65
+      ],
+      "pulses": [
+       1,
+       2
+      ]
+     },
+     "unfurl": [
+      0.52,
+      0.54
+     ]
+    },
+    "pollen": {
+     "window": [
+      75,
+      80
+     ],
+     "frames": 901,
+     "p50": 4.26,
+     "p95": 8.69,
+     "drawCalls": [
+      60,
+      61
+     ],
+     "breathAge": [
+      0,
+      0
+     ],
+     "census": {
+      "perched": [
+       0,
+       0
+      ],
+      "current": [
+       0,
+       0
+      ],
+      "pollen": [
+       62,
+       75
+      ],
+      "pulses": [
+       1,
+       2
+      ]
+     },
+     "unfurl": [
+      0.55,
+      0.64
+     ]
+    }
+   }
+  }
+ },
+ "perfBaseline": {
+  "url": "http://127.0.0.1:4173/rust-wasm-music-visualizer/",
+  "commit": "47b06527d9c617c95be8be2b7e1a3ad210e76d45",
+  "runs": 3,
+  "seconds": 60,
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "errors": [],
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 84.96,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     }
+    ]
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "errors": [],
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.208
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.208
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.209
+     }
+    ]
+   },
+   {
+    "song": "We All Lift Together (local copy, not distributed)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "errors": [],
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.01,
+      "tension": 0.655
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.655
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.655
+     }
+    ]
+   }
+  ]
+ },
+ "captures": {
+  "normal": {
+   "url": "http://127.0.0.1:5180/",
+   "view": [
+    1920,
+    1080
+   ],
+   "reduced": false,
+   "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+   "shots": [
+    {
+     "name": "calm",
+     "at": 9.917,
+     "file": "12f-calm.png",
+     "breathAge": 0,
+     "gather": 0,
+     "unfurl": 0.15,
+     "swarm": {
+      "flying": 267,
+      "landing": 14,
+      "perched": 19,
+      "fading": 0,
+      "spawning": 0,
+      "current": 0,
+      "pollen": 18
+     },
+     "fireflies": 0.01,
+     "intensity": 0.15,
+     "windStrength": 0.17,
+     "fps": 60
+    },
+    {
+     "name": "build",
+     "at": 53.006,
+     "file": "12f-build.png",
+     "breathAge": 0,
+     "gather": 0,
+     "unfurl": 0.47,
+     "swarm": {
+      "flying": 298,
+      "landing": 0,
+      "perched": 0,
+      "fading": 2,
+      "spawning": 0,
+      "current": 0,
+      "pollen": 39
+     },
+     "fireflies": 0.38,
+     "intensity": 0.5,
+     "windStrength": 0.35,
+     "fps": 60
+    },
+    {
+     "name": "gather",
+     "at": 55.607,
+     "file": "12f-gather.png",
+     "breathAge": 0,
+     "gather": 0.96,
+     "unfurl": 0.46,
+     "swarm": {
+      "flying": 297,
+      "landing": 0,
+      "perched": 0,
+      "fading": 2,
+      "spawning": 1,
+      "current": 0,
+      "pollen": 54
+     },
+     "fireflies": 0.25,
+     "intensity": 0.44,
+     "windStrength": 0.08,
+     "fps": 60
+    },
+    {
+     "name": "front",
+     "at": 56.247,
+     "file": "12f-front.png",
+     "breathAge": 0.61,
+     "gather": 0,
+     "unfurl": 0.49,
+     "swarm": {
+      "flying": 297,
+      "landing": 0,
+      "perched": 0,
+      "fading": 1,
+      "spawning": 2,
+      "current": 0,
+      "pollen": 53
+     },
+     "fireflies": 0.48,
+     "intensity": 0.5,
+     "windStrength": 0.37,
+     "fps": 60
+    },
+    {
+     "name": "current",
+     "at": 58.25,
+     "file": "12f-current.png",
+     "breathAge": 2.59,
+     "gather": 0,
+     "unfurl": 0.52,
+     "swarm": {
+      "flying": 264,
+      "landing": 0,
+      "perched": 0,
+      "fading": 0,
+      "spawning": 0,
+      "current": 36,
+      "pollen": 59
+     },
+     "fireflies": 0.27,
+     "intensity": 0.44,
+     "windStrength": 0.42,
+     "fps": 60
+    }
+   ],
+   "gesture": 55.642,
+   "errors": []
+  },
+  "reduced": {
+   "url": "http://127.0.0.1:5180/",
+   "view": [
+    1920,
+    1080
+   ],
+   "reduced": true,
+   "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+   "shots": [
+    {
+     "name": "build",
+     "at": 53.008,
+     "file": "12f-reduced-build.png",
+     "breathAge": 0,
+     "gather": 0,
+     "unfurl": 0,
+     "fireflies": 0.34,
+     "intensity": 0.5,
+     "windStrength": 0,
+     "fps": 60
+    },
+    {
+     "name": "front",
+     "at": 56.236,
+     "file": "12f-reduced-front.png",
+     "breathAge": 0,
+     "gather": 0,
+     "unfurl": 0,
+     "fireflies": 0.52,
+     "intensity": 0.5,
+     "windStrength": 0,
+     "fps": 60
+    }
+   ],
+   "gesture": 55.632,
+   "errors": []
+  },
+  "vertical": {
+   "url": "http://127.0.0.1:5180/",
+   "view": [
+    1080,
+    1920
+   ],
+   "reduced": false,
+   "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+   "shots": [
+    {
+     "name": "build",
+     "at": 53.008,
+     "file": "12f-vertical-build.png",
+     "breathAge": 0,
+     "gather": 0,
+     "unfurl": 0.46,
+     "fireflies": 0.34,
+     "intensity": 0.5,
+     "windStrength": 0.34,
+     "fps": 60
+    },
+    {
+     "name": "front",
+     "at": 56.247,
+     "file": "12f-vertical-front.png",
+     "breathAge": 0.62,
+     "gather": 0,
+     "unfurl": 0.49,
+     "fireflies": 0.49,
+     "intensity": 0.5,
+     "windStrength": 0.37,
+     "fps": 60
+    },
+    {
+     "name": "current",
+     "at": 58.252,
+     "file": "12f-vertical-current.png",
+     "breathAge": 2.62,
+     "gather": 0,
+     "unfurl": 0.51,
+     "fireflies": 0.28,
+     "intensity": 0.44,
+     "windStrength": 0.42,
+     "fps": 60
+    }
+   ],
+   "gesture": 55.645,
+   "errors": []
+  }
+ }
+}

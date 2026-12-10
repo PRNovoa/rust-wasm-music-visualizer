@@ -1288,6 +1288,25 @@ fn a_stall_over_the_start_drops_the_current() {
 }
 
 #[test]
+fn the_census_counts_every_mode_and_the_live_pollen() {
+    let mut s = swarm();
+    let all = |s: &Swarm| (0..6).map(|m| s.count(m)).sum::<u32>();
+    assert_eq!(all(&s), SWARM_MAX as u32);
+    assert_eq!((s.count(6), s.count(7), s.count(u32::MAX)), (0, 0, 0));
+    let mut seen = 0;
+    current_run(&mut s, 3.0, |s, _| {
+        assert_eq!(all(s), SWARM_MAX as u32);
+        assert_eq!(s.count(5) as usize, members(s).len());
+        assert_eq!(
+            s.count(6) as usize,
+            s.pollen.iter().filter(|m| m.life > 0.0).count()
+        );
+        seen = seen.max(s.count(5));
+    });
+    assert!(seen >= CURRENT_MIN as u32, "{seen}");
+}
+
+#[test]
 fn reduced_motion_jumps_and_stalls_end_or_start_no_current() {
     // Reduced: the breath values change, the swarm holds, no current.
     let mut s = swarm();

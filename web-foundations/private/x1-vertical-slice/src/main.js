@@ -338,7 +338,7 @@ if (params.has('test')) {
     drawCalls: renderer?.info.drawCalls, triangles: renderer?.info.triangles, geometries: renderer?.info.geometries, fps,
     contextState: transport.context?.state, graphGain: transport.volume?.gain.value,
     scan: !scan ? 'none' : scan.values ? 'done' : scan.error ? 'failed' : 'scanning', song: scan?.values ? songObject(scan.values) : null, scanMs: scan?.ms ?? 0,
-    cueBytes: scan?.cues?.byteLength ?? 0,
+    cueBytes: scan?.cues?.byteLength ?? 0, swarm: visualizer?.census?.() ?? null,
   });
 }
 if (trace) window.orreryTrace = () => trace.splice(0); // hands over and clears the records

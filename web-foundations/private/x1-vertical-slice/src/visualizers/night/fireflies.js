@@ -49,6 +49,7 @@ export function createFireflies(THREE, { kernel, seed = 427, fallback }) {
     setCount(n) { mesh.count = Math.min(n, SWARM_MAX); },
     reseed: () => swarm.reseed(),
     clearTransients: () => swarm.clearTransients(),
+    census: () => swarm.census(),
     setPerches: (rows) => swarm.perches(rows),
     setPose: (base, rotation, anchors) => swarm.pose(base, rotation, anchors),
     dispose: swarm.dispose,

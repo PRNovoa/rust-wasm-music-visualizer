@@ -11,7 +11,7 @@ const MOTES_AT = SWARM_MAX * 19 + LIGHTS * 4;
 const LENGTH = MOTES_AT + MOTE_MAX * 19 + 1;
 export const PERCH_ROW = 8;
 export const SWARM_EXPORTS = ['swarm_new', 'swarm_free', 'swarm_values', 'swarm_step', 'swarm_reseed', 'swarm_clear_transients',
-  'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
+  'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose', 'swarm_count'];
 
 /** `fallback`: where the anchors sit until `pose` (the clearing centre above the rock). */
 export function createSwarm(exports, { seed = 427, fallback = [0, 1.55, 0] } = {}) {
@@ -37,6 +37,12 @@ export function createSwarm(exports, { seed = 427, fallback = [0, 1.55, 0] } = {
     step,
     reseed(next = seed) { live(); exports.swarm_reseed(pointer, next); },
     clearTransients() { live(); exports.swarm_clear_transients(pointer); },
+    /** Diagnostics (?test): fireflies per mode and the live pollen, counted by Rust. */
+    census() {
+      live();
+      const [flying, landing, perched, fading, spawning, current, pollen] = [0, 1, 2, 3, 4, 5, 6].map((n) => exports.swarm_count(pointer, n));
+      return { flying, landing, perched, fading, spawning, current, pollen };
+    },
     /** Perch candidates, PERCH_ROW floats each; returns how many Rust kept. */
     perches(rows) {
       live();

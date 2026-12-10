@@ -9,7 +9,7 @@ const names = ['smooth', 'envelope', 'onset_baseline', 'bass_peak', 'onset', 'fl
   'intensity', 'cloth', 'glow', 'fireflies', 'fog_density', 'strike_light', 'moonbeam', 'emissive', 'fog_cards',
   'float_curve', 'lightning', 'mist_opacity'];
 const signalNames = ['signal_new', 'signal_free', 'signal_waveform', 'signal_spectrum', 'signal_step', 'signal_reset', 'swarm_new', 'swarm_free', 'swarm_step', 'quality_new', 'quality_free', 'quality_step', 'camera_new', 'camera_free', 'camera_step', 'prescan_new', 'prescan_free', 'prescan_input', 'prescan_push', 'prescan_finish', 'prescan_cues', 'prescan_cues_len', 'signal_song_input', 'signal_song', 'signal_cues_input', 'signal_cues', 'foliage_bend', 'foliage_push', 'foliage_kick', 'foliage_open',
-  'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose'];
+  'swarm_values', 'swarm_reseed', 'swarm_clear_transients', 'swarm_perch_input', 'swarm_perch_commit', 'swarm_anchor_input', 'swarm_set_pose', 'swarm_count'];
 const OUTPUT_LEN = 64; // 32 scene values + 14 light/pulse/wind/clocks/flare + forward + 14 pulse/breath/warmth (rust/src/scene_effects.rs) + reach, unfurl, gather
 assert.equal(OUTPUT.length, OUTPUT_LEN, 'the JS mirror names every Rust output');
 // The complete ordered contract (.agent-context/12F-PLAN.md "Output contract"; also in signal.test.mjs).
@@ -151,6 +151,7 @@ assert.equal(k.swarm_step(0, 1, 0, 300), 0, 'null swarm returns null');
 for (const name of ['swarm_values', 'swarm_anchor_input']) assert.equal(k[name](0), 0, name);
 assert.equal(k.swarm_perch_input(0, 4), 0);
 assert.equal(k.swarm_perch_commit(0, 4), 0);
+assert.equal(k.swarm_count(0, 0), 0, 'null swarm counts nothing');
 k.swarm_reseed(0, 1); k.swarm_clear_transients(0); k.swarm_set_pose(0, 0, 0, 0, 0, 0, 0); k.swarm_free(0);
 const swarm = k.swarm_new(427, NaN, Infinity, 0);
 assert.equal(k.swarm_perch_input(swarm, 0), 0, 'no rows');

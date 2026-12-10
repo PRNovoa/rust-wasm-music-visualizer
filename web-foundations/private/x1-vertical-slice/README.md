@@ -1,12 +1,15 @@
 # Night Sanctuary / X1
 
 Titania floats in meditation above a rock in a dense night forest, and the forest
-answers the music: her float lands on the downbeat, bass attacks pulse the light
-under her and send a warm aura out from her across the ground to the glowing
-plants (stronger hits, stronger pulse), the mids slowly warm the glow around her,
-the highs wake the fireflies, sustained bass and storms bend the trees and roll the
-mist, and the song's loud passages gather a storm, with a visible lightning bolt on
-strong hits at its peaks; quiet passages stay calm. The volume control
+answers the music: her float lands on the downbeat, bass attacks light her body
+and send a ripple across the ground that kicks the nearby plants, and the song's
+big bass moments breathe out from her in a front that sweeps plants, mist, cloth
+and fireflies in distance order. The scene holds its breath just before them,
+and afterwards a current of fireflies returns to her. The mids open the plants,
+stream her cloth and release pollen; the highs wake the roaming fireflies, which
+perch on the glowing plants when the music is calm. Sustained bass and storms bend
+the trees and roll the mist, and the song's loud passages gather a storm, with a
+visible lightning bolt on strong hits at its peaks; quiet passages stay calm. The volume control
 changes only what you hear, never the scene.
 One continuous camera moves in close for quiet passages and widens as the storm
 builds; it never reacts to single beats. An artistic mapping, not an
@@ -53,9 +56,9 @@ npm run build       # GITHUB_ACTIONS=true builds for the Pages subpath
    own instance of the kernel over it (`rust/src/prescan.rs`): its own FFT, the
    same features and signal as playback. Out come the song's band levels (so a
    quiet song fills the scene like a loud one), a beat grid from the spectral flux
-   with its downbeat, and a cue timeline (`rust/src/cues.rs`, about 0.9 MB for 15
-   minutes): the song's overall intensity, its mid and high levels and its local
-   rhythm 60 times a second,
+   with its downbeat, and a cue timeline (`rust/src/cues.rs`, about 1.1 MB for 15
+   minutes): the song's overall intensity, its mid and high levels, its local
+   rhythm and its loudness 60 times a second,
    and the time and strength of every bass attack. Its lightning threshold is its
    top 5 % of storm tension.
    Play waits for it; songs over 15 minutes are not scanned (memory budget); a
@@ -74,12 +77,26 @@ npm run build       # GITHUB_ACTIONS=true builds for the Pages subpath
    timeline's local rhythm says the song keeps it (not in a beatless intro or a
    break), refined by the scanned attacks at their own times; without a timeline the
    live strikes track and refine it.
-   48 bounded values come back (`OUTPUT` in `rust/src/signal.rs`), 16 of them
-   from `scene_effects.rs`: four aura pulse slots, Titania's aura and the wind.
+   64 bounded values come back (`OUTPUT` in `rust/src/signal.rs`), many of them
+   from `scene_effects.rs`: Titania's body light, four pulse slots, the breath
+   front, the wind, the cloth clocks and the unfurl. The firefly swarm
+   (`swarm.rs`) writes its instance matrices straight into Rust memory.
 4. **Three.js draws** them (`src/visualizers/night-sanctuary.js`); the camera
    (`camera.rs`) and the render settings, letterbox and reveal (`quality.rs`)
    also come from Rust. Every screen and GPU draws the same full scene; a slower
    GPU shows it at a lower frame rate.
+
+### What the music moves
+
+| Music | Verb | What you see |
+|---|---|---|
+| Bass | push | Each releasable attack kicks the plants near the ground ripple; the song's selected gestures (Rust picks them from the scan) breathe a front out from Titania that sweeps plants, mist, cloth and fireflies in distance order. |
+| Mids | open and rise | The phrase opens the plants' leaves, streams Titania's cloth and lifts pollen from the perches. |
+| Highs | sparkle | Fireflies roam the clearing, perch on the glowing plants when it is calm and take off when it builds. |
+| Section intensity | reach | How far the glow reaches into the forest follows the song's current section against its own range. |
+| The next gesture | gather | For 1.5 s before a gesture the wind stills, the light dims and the fireflies draw in; afterwards a current of fireflies returns to her. |
+
+With reduced motion the light still answers, but nothing mechanical starts: a gesture becomes a slow warmth on the ground and the plants' glow instead of a front, and no gather, current, wisp or pollen begins. What was already moving (wind, cloth wave, unfurl, the swarm, a front or current in flight) freezes where it is and continues from there when reduced motion is turned off. The cloth keeps its small static billow, as before 12f.
 
 The in-app “See how it works” page (`public/architecture.html`) explains this
 for students, module by module.

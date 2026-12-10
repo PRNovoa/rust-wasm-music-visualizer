@@ -77,4 +77,8 @@ Con los modelos cargados en la Intel, la prueba de 8 ráfagas por segundo detect
 - Un archivo rechazado (vacío o que no es audio) ya no cambia el menú de pistas a «tu archivo» mientras sigue sonando la anterior.
 - Los workers del decodificador Draco se liberan cuando terminan las dos cargas de modelos, con éxito o con error.
 
-**No comprobado:** el tiempo de GPU por fotograma en la RTX (sin interfaz no se pasa de 60 Hz), pantalla física a 144 Hz con la RTX, teléfono físico, lector de pantalla, latencia acústica real y despliegue remoto.
+## Tarea 12f: tiempo de GPU en la RTX
+
+Aunque Chromium sin ventana limita la animación a 60 Hz, `EXT_disjoint_timer_query_webgl2` sí funciona en la RTX sin interfaz y mide el tiempo de GPU de cada fotograma. En los mismos momentos de Thais (calma, construcción, gesto con el frente a mitad, corriente activa y pico de polen, cada uno comprobado con el recuento de Rust), la 12f cuesta lo mismo que la 12e confirmada (`cdb8273`): mediana entre 4,25 y 4,30 ms y Δ entre −0,09 y +0,01 ms en la mediana y en p95, con un presupuesto de +2 ms. Las llamadas de dibujo bajan (59–62 frente a 59–63), y las tres pistas aguantan 60 FPS sin fotogramas de más de 20 ms. Detalle: [`12f-breath.md`](12f-breath.md).
+
+**No comprobado:** pantalla física a 144 Hz con la RTX, teléfono físico, lector de pantalla, latencia acústica real y despliegue remoto.
