@@ -28,4 +28,8 @@ Con movimiento reducido la luz sigue respondiendo, pero nada mecánico empieza: 
 - Flotación sobre el pulso: [`evidence/float-sync.json`](evidence/float-sync.json). Rejilla y línea de tiempo: [`evidence/12c-timeline.json`](evidence/12c-timeline.json).
 - El aliento, la corriente y su coste: [`evidence/12f-breath.md`](evidence/12f-breath.md).
 
-<!-- Pendiente del usuario: boceto A1 (evidence/a1-boceto.jpg) y predicción A1 (evidence/a1-prediccion.md). No se inventan. -->
+### Evidencia de A1
+
+El boceto conceptual inicial evolucionó hasta convertirse en el [diagrama de flujo de datos](../web-foundations/private/x1-vertical-slice/public/architecture.html) de la aplicación («See how it works»). El diagrama muestra cómo el audio se convierte en rasgos musicales y cómo esos rasgos controlan la escena. El boceto original ya no se conserva como archivo independiente.
+
+La predicción de A1 y el resultado de su comprobación en el navegador están pendientes de documentar.
