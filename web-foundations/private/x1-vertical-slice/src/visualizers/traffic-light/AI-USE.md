@@ -42,7 +42,7 @@
 - Behaviours I checked in the browser: each change in `npm run dev` (lamps, trees, windows,
   street lights, plants, decal, colours, camera). In the browser I found that the camera moved by
   itself on load and stayed zoomed in after dragging it down to the street; both were then fixed.
-- One suggestion I rejected and why: I do not ask AI for suggestions.
+- One suggestion I rejected and why: The AI offered to load the demo tracks from the host folder instead of keeping copies. I kept the copies so the app stays self-contained. Moving the host's files would otherwise break it, and git stores identical files only once.
 - One limitation or uncertainty that remains: the street-light shadows do not bend with the
   posts (the shadow pass uses the stock depth material), and the camera's drag logic is only
   checked with browser scripts, not a unit test.
