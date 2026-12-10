@@ -87,7 +87,8 @@ Cada punto obligatorio, con dónde se cumple y cómo se comprueba. «Pendiente d
 | 5. Play/pausa, seek, ganancia, bucle, reinicio, teclado, movimiento reducido, estados y errores legibles | `src/controls.js`, `src/main.js` | e2e: «fresh load … volume, mute, seek, loop and all shortcuts», «file replacement, invalid files, decode failure … recover», «the camera can be moved from the keyboard», las de movimiento reducido |
 | 6. Pruebas repetibles: mapeo, silencio, entrada inválida, interacción principal | `test/`, `rust/src/*` | JS 67, Rust 223, e2e 60 (ver 3.1 y 3.2) |
 | 7. Declaración conceptual, tabla característica → propiedad → percepción, créditos, defensa de dos minutos, `AI-USE.md` | `docs/CONCEPTO.md`, `public/models/CREDITS.md`, `docs/DEFENSA.md`, `AI-USE.md` | Revisados contra el código en esta auditoría; DEFENSA P6 y las partes de autoría de `AI-USE.md`: **pendiente del autor** |
-| A1: boceto conceptual y predicción comprobada en el navegador | — | **Pendiente del autor** |
+| A1: boceto conceptual | [Evolución del concepto](../CONCEPTO.md#evidencia-de-a1) | El boceto original evolucionó hasta el diagrama de flujo de datos. El archivo original ya no se conserva. |
+| A1: predicción comprobada en el navegador | — | **Pendiente de documentar por el autor** |
 | A1: diagrama de flujo de datos | `public/architecture.html` («See how it works») | Revisado contra el código |
 | A2: dos controles significativos, determinismo en pausa/seek/reinicio, adaptable, movimiento reducido | `controls.js`, `signal.rs` | «the same inputs replay the same scene», «pause_seek_and_loop_never_replay_attacks», «every control stays reachable … narrow, landscape and large-text», F17 |
 | A2: justificación comparando dos enfoques | `docs/JUSTIFICACION-TECNICA.md` (detector Rust frente a BeatTracker; niebla por capas frente a volumétrica) | Cifras repetidas en esta auditoría |
