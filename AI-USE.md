@@ -1,23 +1,35 @@
 # AI-use declaration
 
 ## Tools and dates
-- Tool/model: Claude Code (Anthropic, Claude Opus) as the implementing agent; Codex CLI (OpenAI, `codex exec`) as the independent reviewer.
-- Dates or sessions: 3, 4, 8, 9 and 10 December 2026 (the `night-sanctuary` branch).
-- What I supplied as context: the course brief (CHALLENGE.md) and the professor's X1 template; the direction (a meditating Warframe figure in a living night forest); the 3D models and the music, with their credits; my feedback on the visual passes (for example "I don't see any foliage movement"); and decisions at each step (recorded in the plans as "user decision" with a date).
+
+**Tools.** I used Claude Code (Anthropic, Claude Opus) as the implementing agent and Codex CLI (OpenAI, `codex exec`) as the independent reviewer.
+
+**Sessions.** 3, 4, 8, 9 and 10 December 2026 on the `night-sanctuary` branch.
+
+**Context I supplied.** I provided the course brief (`CHALLENGE.md`), the professor’s X1 template, the creative direction (a meditating Warframe figure in a living night forest), and the 3D models and music with their credits. I also gave feedback on visual passes, such as “I don’t see any foliage movement,” and made decisions at each step. The plans record those decisions as dated “user decision” entries.
 
 ## Contributions
-- Explanation, planning or debugging assistance: the plan for every task, written by Claude and audited by Codex until approved; analysis of synchronization, performance and accessibility; diagnosis of failures (for example a broken commit found and fixed, GPU timing on the RTX 2060).
-- Code or prose generated or transformed: Claude wrote most of the code: the Rust/Wasm kernel (`rust/src/`), the JavaScript host and visualizer (`src/`), the tests (`test/`), the evidence tools (`tools/`) and the documents in `docs/`. Codex reviewed each task and requested changes that Claude then made.
-- Files and sections affected: practically the whole `web-foundations/private/x1-vertical-slice/` application apart from the professor's original template, plus `docs/`. The commit history on `night-sanctuary` shows each change.
+
+**Architecture and performance.** I made the architecture and performance optimization decisions. The agents helped analyze synchronization, performance and accessibility, diagnose a broken commit and measure GPU timings on the RTX 2060. Claude drafted the task plans, and Codex reviewed them and requested revisions before approval.
+
+**Code and documentation.** I wrote additional Rust code to try out ideas, using AI guidance and feedback to refine it. Claude wrote most of the Rust/Wasm kernel (`rust/src/`), the JavaScript host and visualizer (`src/`), the tests (`test/`), the evidence tools (`tools/`) and the documentation (`docs/`). Codex reviewed the implementation and requested changes that Claude then made.
+
+**Scope.** The changes cover most of the application in `web-foundations/private/x1-vertical-slice/`, built on the professor’s X1 template, as well as `docs/`. The `night-sanctuary` commit history records those changes.
 
 ## Verification
-- Tests and commands I ran: *(pending: which of these the author ran personally)*. The agents ran them at every task: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` (223 native tests at the end), `node test/wasm-abi.mjs` (57 exports), `node --test test/*.test.mjs` (67 tests), the browser suite on a real GPU (`E2E_GPU=1 npx playwright test`) and the evidence tools in `tools/offline/` and `tools/perf-baseline.mjs`, whose output is in `docs/evidence/`.
-- Behaviours I checked in the browser: *(pending: the author lists what they checked personally)*
-- One suggestion I rejected and why: *(pending: the author's own words)*. Recorded fact: on 9 December 2026 the "reflecting clearing" proposal (a mirror pool under Titania, unanimous among the agents) was rejected; why, and how it was verified, is for the author to write.
-- One limitation or uncertainty that remains: with a single bass band, a plucked bass note looks like a kick (31 false triggers in the full synthetic song, `docs/evidence/onset-benchmark.json`); and a song whose tempo changes gets a single grid for its main tempo, with live tracking taking over the rest.
+
+**Checks run by the agents.** The checks included `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` (223 native Rust tests in the final revision), `node test/wasm-abi.mjs` (57 Wasm exports), `node --test test/*.test.mjs` (67 tests), and the Playwright browser suite on a real GPU (`E2E_GPU=1 npx playwright test`). The agents also ran the tools in `tools/offline/` and `tools/perf-baseline.mjs`. The results are in [`docs/evidence/`](docs/evidence/).
+
+**Commands I ran personally.** *Pending my list of commands.*
+
+**Behaviors I checked in the browser.** *Pending my list of observations.*
+
+**One suggestion I rejected.** On 9 December 2026, I rejected the “reflecting clearing,” a proposal to add a mirror pool beneath Titania. *Pending my reasons and how I evaluated the proposal.*
+
+**Remaining limitations.** With a single bass band, a plucked bass note can look like a kick to the detector. This caused all 31 false triggers in the [synthetic benchmark](docs/evidence/onset-benchmark.json). The scan fits one grid to the song’s main tempo. Live tracking takes over in passages where that grid loses support.
 
 ## Authorship statement
-I can explain the architecture, the feature-to-visual mapping, the main interaction path,
-and the failure behavior in my own words. I accept responsibility for the submitted work.
 
-<!-- The author must review and confirm this statement personally; the agent does not sign for them. The authorship decision in PLAN.md Task 13 remains open. -->
+I can explain the architecture, the feature-to-visual mapping, the main interaction path, and the failure behavior in my own words. I accept responsibility for the submitted work.
+
+<!-- Pending personal review and confirmation by the author. -->
