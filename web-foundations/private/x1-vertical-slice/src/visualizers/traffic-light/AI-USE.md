@@ -43,11 +43,6 @@
 - Behaviours I checked in the browser: each change in `npm run dev` (lamps, trees, windows,
   street lights, plants, decal, colours, camera). In the browser I found that the camera moved by
   itself on load and stayed zoomed in after dragging it down to the street; both were then fixed.
-- One suggestion I rejected and why: when I asked for the sticker on the light in the opposite
-  corner, the AI put it on the side of light E, because the back of E is almost never visible
-  from the camera orbit. I moved it to the back anyway. _(Add your own reason here.)_
-  I also had it undo a change that shrank the pedestrian signal box when I meant the
-  three-lamp housing, and I went back from autumn-orange trees to green.
 - One limitation or uncertainty that remains: the street-light shadows do not bend with the
   posts (the shadow pass uses the stock depth material), and the camera's drag logic is only
   checked with browser scripts, not a unit test.
