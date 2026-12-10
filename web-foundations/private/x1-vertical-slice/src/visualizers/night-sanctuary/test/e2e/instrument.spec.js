@@ -430,6 +430,7 @@ test('WebGL context loss pauses audio and recovers without a new graph', async (
   await ready(page, '', { models: !gpu });
   if (gpu) await expect.poll(async () => (await diagnostic(page)).modelState, { timeout: 30000 }).toBe('ready');
   let before = 0;
+  await key(page, 'l'); // The short fixture must outlast slow software context recovery.
   await page.locator('#play').click();
   await expect.poll(async () => (await diagnostic(page)).playing).toBe(true);
   if (gpu) {
