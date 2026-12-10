@@ -7,8 +7,7 @@
   `38ec9f0` and `ec86117` on 2026-12-08).
 - What I supplied as context: the X1 host (`x1-vertical-slice/`) as the baseline to copy
   without changing it, `docs/CHALLENGE.md`, the traffic-light concept, the decal images
-  (`pan.svg`, `pan2.svg`, `pan3.svg`, then `stickers.svg`, my own work), and step-by-step feedback from looking at the
-  running app in the browser.
+  (`pan.svg`, `pan2.svg`, `pan3.svg`, then `stickers.svg`, my own work), and step-by-step feedback from looking at the running app in the browser.
 
 ## Contributions
 
