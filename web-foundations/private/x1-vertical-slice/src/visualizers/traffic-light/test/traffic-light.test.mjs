@@ -230,10 +230,10 @@ test('window boxes hang from their frames and drop as the windows grow, never ov
   visualizer.dispose();
 });
 
-test('pancake decal sits low on the back of light E, opposite the main light, hidden until its image loads', () => {
+test('sticker decal sits low on the back of light E, opposite the main light, hidden until its image loads', () => {
   const scene = new THREE.Scene();
   const visualizer = createVisualizer({ scene, THREE, features: { rms: 0, bass: 0, mid: 0, high: 0 }, options: {} });
-  const decal = scene.getObjectByName('Pancake decal');
+  const decal = scene.getObjectByName('Sticker decal');
   assert.equal(decal.visible, false, 'no URL (Node): nothing to show, and no request made');
   let light = decal.parent;
   while (light && !light.name.startsWith('Traffic light ')) light = light.parent;
@@ -243,7 +243,7 @@ test('pancake decal sits low on the back of light E, opposite the main light, hi
   assert.ok(decal.position.z < -box.depth / 2 && decal.position.z > -box.depth / 2 - 0.02, 'just behind the back face');
   const facing = new THREE.Vector3(0, 0, 1).applyQuaternion(decal.quaternion);
   assert.ok(facing.z < -0.999, 'faces away from the lamps');
-  // The pancake SVG is 660 × 692; even a square image fits the back.
+  // The stickers SVG is 1434 × 1744; even a square image fits the back.
   assert.ok(decal.geometry.parameters.width <= box.width && decal.geometry.parameters.height <= box.height);
   const { height } = decal.geometry.parameters;
   assert.ok(decal.position.y - height / 2 > -box.height / 2 && decal.position.y < 0, 'low on the box, not past its bottom');

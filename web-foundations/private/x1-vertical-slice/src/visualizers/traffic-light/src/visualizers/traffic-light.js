@@ -597,9 +597,9 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     street.add(mesh);
     canopyMeshes.push([mesh, offset]);
   };
-  // Autumn: burnt orange in the shadowed faces to warm amber on the lit ones; the tops a touch brighter.
-  canopy('Tree canopies', facetted(new THREE.IcosahedronGeometry(1.7, 2), 0.28, '#7a3412', '#d9822b').scale(1, 1.1, 1), [0, 0, 0]);
-  canopy('Tree canopy tops', facetted(new THREE.IcosahedronGeometry(1.1, 1), 0.3, '#8c4416', '#e89a35'), [0.5, 5.6 - CANOPY_CENTRE, 0.3]);
+  // Green: deep leaf green in the shadowed faces to a fresh mid green on the lit ones; the tops a touch brighter.
+  canopy('Tree canopies', facetted(new THREE.IcosahedronGeometry(1.7, 2), 0.28, '#2b4a22', '#5f8f3f').scale(1, 1.1, 1), [0, 0, 0]);
+  canopy('Tree canopy tops', facetted(new THREE.IcosahedronGeometry(1.1, 1), 0.3, '#335a27', '#6fa048'), [0.5, 5.6 - CANOPY_CENTRE, 0.3]);
   setCanopies(1);
   let lastBreath = 1;
   treePart('Tree planters', new THREE.BoxGeometry(2, 0.1, 2).translate(0, 0.05, 0), curbStone, { planter: true });
@@ -655,7 +655,7 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
   };
   // Geometry origin = frame bottom centre on the wall; the box top sits flush with it.
   plantPart('Window boxes', new THREE.BoxGeometry(1.4, 0.3, 0.34).translate(0, -0.15, 0.18), new THREE.MeshStandardMaterial({ color: '#8a4a2e', roughness: 0.85 }));
-  plantPart('Window plants', facetted(new THREE.IcosahedronGeometry(0.5, 1), 0.35, '#2b4a22', '#5f8f3f').scale(1.25, 0.6, 0.3).translate(0, 0.2, 0.2), leaves.clone()); // own copy: the trees keep the plain shader
+  plantPart('Window plants', facetted(new THREE.IcosahedronGeometry(0.5, 1), 0.35, '#2b4a22', '#5f8f3f').scale(1.25, 0.6, 0.3).translate(0, 0.2, 0.2), leaves.clone()); // green, like the trees; own copy: the trees keep the plain shader
   // Red flowers: five small blooms along the top front of the leaves, merged into one geometry.
   const blooms = [[-0.45, 0.38, 0.3], [-0.2, 0.46, 0.26], [0.05, 0.4, 0.32], [0.28, 0.47, 0.25], [0.48, 0.36, 0.29]]
     .map(([x, y, z], i) => facetted(new THREE.IcosahedronGeometry(0.075 + 0.015 * (i % 2), 0), 0.3, '#9e1b1b', '#e0352b').translate(x, y, z));
@@ -695,21 +695,21 @@ export function createVisualizer({ scene, THREE, features, options = {} }) {
     benchPart(backPost, benchMetal, x, 1.15, -0.45, -0.15);
   }
 
-  // Decal: the pancake sticker (options.decalUrl, an SVG) on the back of the housing of light E,
+  // Decal: the stickers image (options.decalUrl, an SVG) on the back of the housing of light E,
   // diagonally opposite the main light, facing away from its lamps (world +z). The camera orbits
   // light A, so it rarely sees this face: the sticker is found by looking from behind light E. In
-  // housing units (drawn at HOUSING_SCALE) it is 0.55 tall, centred across the box with its bottom
+  // housing units (drawn at HOUSING_SCALE) it is 0.9 tall, centred across the box with its bottom
   // 0.17 above the box bottom (y −1.2), 0.01 off its back face (z −0.3); the width follows the
   // image's proportions and must stay inside the box's 0.95. The SVG is drawn once onto a canvas (1024 on its longer
   // side); the plane stays hidden until it has loaded, and without a URL (unit tests, Node) it
   // never loads.
-  const DECAL_SIZE = 0.55, DECAL_PIXELS = 1024;
+  const DECAL_SIZE = 0.9, DECAL_PIXELS = 1024;
   const decalMaterial = new THREE.MeshStandardMaterial({
     transparent: true, roughness: 0.85,
     emissive: '#ffffff', emissiveIntensity: 0.12, // painted, but readable at night
   });
   const decal = addMesh(new THREE.PlaneGeometry(DECAL_SIZE, DECAL_SIZE), decalMaterial, oppositeHousing);
-  decal.name = 'Pancake decal';
+  decal.name = 'Sticker decal';
   decal.castShadow = false;
   decal.position.set(0, -1.2 + 0.17 + DECAL_SIZE / 2, -0.31);
   decal.rotation.y = Math.PI; // faces the housing's back (one-sided, like the windows)

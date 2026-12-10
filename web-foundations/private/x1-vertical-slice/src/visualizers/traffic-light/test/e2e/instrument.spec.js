@@ -160,6 +160,33 @@ test('reduced motion, native range keys and mobile resizing preserve a usable in
   await expect.poll(async () => (await diagnostic(page)).features.rms).toBeLessThan(0.01);
 });
 
+test('held camera keys move the camera, stop on release or window blur, and zoom in from a low view', async ({ page }) => {
+  await ready(page);
+  const position = async () => (await diagnostic(page)).camera.join();
+  const settled = async () => { const before = await position(); await page.waitForTimeout(300); return before === await position(); };
+  const start = await position();
+  await page.keyboard.down('d');
+  await expect.poll(position).not.toBe(start);
+  await page.keyboard.up('d');
+  await expect.poll(settled, { timeout: 10_000 }).toBe(true); // eases out, then stops
+  await page.keyboard.down('d');
+  await expect.poll(settled).toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur'))); // key released in another window
+  await expect.poll(settled, { timeout: 10_000 }).toBe(true);
+  await page.keyboard.up('d');
+  // Looking up from below, the street limit holds the camera close (~5.3): Q must still zoom in at once.
+  await page.getByText('Camera controls', { exact: true }).click();
+  await setRange(page, 'elevation', -70);
+  await page.evaluate(() => document.activeElement.blur()); // camera keys are ignored inside inputs
+  const distance = async () => Math.hypot(...(await diagnostic(page)).camera.map((value, i) => value - [-3.8, 3.78, -0.4][i]));
+  const low = await distance();
+  await page.keyboard.down('q');
+  await page.waitForTimeout(300); // short tap: before the fix it only shrank the hidden saved distance
+  await page.keyboard.up('q');
+  await expect.poll(settled, { timeout: 10_000 }).toBe(true);
+  expect(await distance()).toBeLessThan(low - 0.05);
+});
+
 test('missing Wasm has an actionable message and prevents disconnected playback', async ({ page }) => {
   await page.route('**/wasm/*.wasm', (route) => route.fulfill({ status: 404, body: '' }));
   await page.goto('?test');

@@ -6,6 +6,6 @@
 | “Thais Theme · Owls” (demo track) | © 2024 Rubén Vega Balbás & Thais Vega Egido | Rights cleared for this demo |
 | Synthetic test tone `public/audio/fixture-tone.wav` | X1 host (`scripts/generate-fixture.py`) | Course teaching material |
 | Three.js | three.js authors | MIT |
-| Pancake decal `public/decals/pan3.svg` (copy of `pan3.svg` with `width`/`height` added so browsers size it) | Project author | Own work |
+| Sticker decal `public/decals/stickers.svg` (copy of `stickers.svg` with `width`/`height` added so browsers size it) | Project author | Own work |
 
-The traffic light geometry is procedural (no external models). The only image is the pancake decal.
+The traffic light geometry is procedural (no external models). The only image is the sticker decal.

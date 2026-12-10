@@ -163,7 +163,7 @@ try {
     dragging = false;
     if (wantedDistance !== (cameraDistance ?? defaultDistance())) cameraDistance = wantedDistance; // the viewer zoomed
   });
-  visualizer = createVisualizer({ scene, THREE, features, options: { decalUrl: `${import.meta.env.BASE_URL}decals/pan3.svg` } });
+  visualizer = createVisualizer({ scene, THREE, features, options: { decalUrl: `${import.meta.env.BASE_URL}decals/stickers.svg` } });
   centerCamera();
 } catch {
   fatalError = 'WebGL2 is unavailable. Try a browser with hardware acceleration, then reload.';
@@ -213,6 +213,38 @@ listen($('elevation'), 'input', () => {
   placeCamera(0);
   orbit?.update();
 });
+// Keyboard camera: turn and tilt in degrees, zoom as a distance factor. Like dragging, it keeps
+// the audio-driven camera on, stays within the slider and zoom limits, and works under Reduce motion.
+function nudgeCamera(turn, tilt, zoom = 1) {
+  const angle = cameraAngle + turn * Math.PI / 180;
+  cameraAngle = Math.atan2(Math.sin(angle), Math.cos(angle)); // back into −180…180° for the slider
+  const limit = MAX_ELEVATION * Math.PI / 180;
+  cameraElevation = clamp(cameraElevation + tilt * Math.PI / 180, -limit, limit);
+  if (zoom !== 1) {
+    // Zooming in starts from the distance on screen, as a drag does (keepInView): when the street
+    // or building A has pulled the camera in, the saved distance is larger and would hide the zoom.
+    const from = cameraDistance ?? defaultDistance();
+    cameraDistance = clamp((zoom < 1 ? Math.min(from, camera.position.distanceTo(VIEW_TARGET)) : from) * zoom, 4, 20); // orbit min/max distance
+  }
+  showCameraAngles();
+  placeCamera(0);
+  orbit?.update();
+}
+// Held camera keys move the camera every frame (see animate), not per key repeat. Each key adds
+// to [turn, tilt, zoom]; the velocity eases towards that over 0.12 s so starts and stops are soft.
+const CAMERA_KEYS = { a: [-1, 0, 0], d: [1, 0, 0], w: [0, 1, 0], s: [0, -1, 0], q: [0, 0, -1], e: [0, 0, 1] };
+const KEY_TURN = 60, KEY_TILT = 40, KEY_ZOOM = 0.9; // °/s, °/s, and distance ×e^0.9 per second
+const heldKeys = new Set();
+let keyVelocity = [0, 0, 0];
+function moveCameraByKeys(delta) {
+  const target = [0, 0, 0];
+  for (const key of heldKeys) CAMERA_KEYS[key].forEach((value, i) => { target[i] += value; });
+  const ease = 1 - Math.exp(-delta / 0.12);
+  keyVelocity = keyVelocity.map((value, i) => value + (target[i] - value) * ease);
+  if (keyVelocity.every((value) => Math.abs(value) < 1e-3)) { keyVelocity = [0, 0, 0]; return; }
+  const [turn, tilt, zoom] = keyVelocity;
+  nudgeCamera(turn * KEY_TURN * delta, tilt * KEY_TILT * delta, Math.exp(zoom * KEY_ZOOM * delta));
+}
 function motionChanged() {
   $('motion-note').textContent = $('motion').checked ? 'Still form. Sound changes the light.' : 'Drag to orbit. Scroll to explore.';
   if ($('motion').checked) centerCamera();
@@ -261,12 +293,15 @@ listen(document, 'keydown', (event) => {
     r: reset,
     '?': toggleHelp,
   };
+  if (CAMERA_KEYS[key]) { event.preventDefault(); heldKeys.add(key); return; }
   if (!actions[key]) return;
   event.preventDefault();
   if (event.repeat && !key.startsWith('arrow')) return;
   actions[key]();
 });
-listen(document, 'visibilitychange', () => { lastFrame = performance.now(); clearHistory(); });
+listen(document, 'keyup', (event) => heldKeys.delete(event.key.toLowerCase()));
+listen(window, 'blur', () => heldKeys.clear()); // a key released in another window never sends keyup here
+listen(document, 'visibilitychange', () => { lastFrame = performance.now(); clearHistory(); heldKeys.clear(); });
 
 async function loadKernel() {
   try {
@@ -294,6 +329,7 @@ function animate(now) {
   lastDisplayDelta = delta;
   motionTime += delta;
   if (document.hidden || contextLost) return;
+  moveCameraByKeys(delta);
   const time = transport.audio.currentTime || 0;
   const raw = transport.features();
   Object.assign(features, raw, rhythm.update({ ...raw, time, delta }));
