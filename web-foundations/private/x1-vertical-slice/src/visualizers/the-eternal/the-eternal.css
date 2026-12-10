@@ -1,0 +1,207 @@
+/* The Eternal: la página entera es el espacio de la criatura y la interfaz es el HUD de una cabina (decisión 24).
+   Se carga DESPUÉS de ../../style.css del host: reutiliza sus estilos de controles (sliders, tabla, atajos)
+   y cambia la maquetación a pantalla completa.
+   Tres estilos (decisión 25): body.hud-fighter (caza monocromo, por defecto), body.hud-holo (holográfico cian)
+   y body.hud-none (sin HUD: solo los controles imprescindibles y los créditos). */
+:root {
+  --bg: #05030d; --ink: #e6f6ff; --muted: #8fb3c7; --error: #ff8fa3;
+  --edge: clamp(14px, 2.6vw, 32px);
+  /* Valores del tema; cada estilo de HUD los redefine. */
+  --hud: #33e6ff;
+  --hud-dim: rgb(51 230 255 / 0.35);
+  --hud-fill: rgb(6 30 48 / 0.45);
+  --hud-glow: 0 0 10px rgb(51 230 255 / 0.55);
+  --hud-font: 'Avenir Next Condensed', 'Futura', ui-sans-serif, system-ui, sans-serif;
+  --mint: var(--hud); --amber: var(--hud); --line: var(--hud-dim); --raised: var(--hud-fill);
+}
+/* Caza minimalista: verde fósforo, sin rellenos ni brillos, tipografía monoespaciada. */
+body.hud-fighter {
+  --hud: #8dff8a;
+  --hud-dim: rgb(141 255 138 / 0.4);
+  --hud-fill: transparent;
+  --hud-glow: none;
+  --hud-font: ui-monospace, 'SF Mono', Menlo, monospace;
+  --ink: #c9ffc7; --muted: #7fbf7d;
+  --mint: var(--hud); --amber: var(--hud); --line: var(--hud-dim); --raised: var(--hud-fill);
+}
+html, body { height: 100%; overflow: hidden; background: var(--bg); }
+body { color: var(--ink); font-family: var(--hud-font); }
+
+#scene { position: fixed; inset: 0; width: 100vw; height: 100dvh; display: block; z-index: 0; }
+
+/* Capa del HUD: deja pasar el ratón a la escena (para orbitar) salvo en sus controles. */
+.hud { position: fixed; inset: 0; z-index: 1; pointer-events: none; text-transform: uppercase; letter-spacing: 0.06em; }
+.hud button, .hud input, .hud select, .hud a, .hud label, .panel { pointer-events: auto; }
+.hud .panel { text-transform: none; letter-spacing: normal; }
+
+/* Caja de HUD: borde fino con esquinas cortadas (holográfico) o solo esquinas marcadas (caza). */
+.hud-box {
+  position: absolute; border: 1px solid var(--hud-dim); background: var(--hud-fill);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px);
+  box-shadow: inset 0 0 18px rgb(51 230 255 / 0.08);
+}
+body.hud-fighter .hud-box {
+  border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; clip-path: none;
+  background:
+    linear-gradient(var(--hud), var(--hud)) top left / 14px 1px no-repeat,
+    linear-gradient(var(--hud), var(--hud)) top left / 1px 14px no-repeat,
+    linear-gradient(var(--hud), var(--hud)) bottom right / 14px 1px no-repeat,
+    linear-gradient(var(--hud), var(--hud)) bottom right / 1px 14px no-repeat;
+}
+body.hud-fighter .panel.hud-box { background-color: rgb(0 0 0 / 0.72); }
+
+h1 { font-family: var(--hud-font); font-weight: 600; letter-spacing: 0.22em; font-size: clamp(1.2rem, 2.4vw, 1.9rem); color: var(--hud); text-shadow: var(--hud-glow); margin: 0; }
+h2, h3 { font-family: var(--hud-font); letter-spacing: 0.1em; text-transform: uppercase; font-size: 0.9rem; color: var(--hud); margin: 0 0 12px; }
+.masthead { top: var(--edge); left: var(--edge); padding: 12px 18px; }
+.masthead p { margin-top: 4px; color: var(--muted); font-size: 0.72rem; }
+
+.hud-telemetry { top: var(--edge); right: var(--edge); padding: 10px 16px; width: min(330px, 40vw); font-size: 0.72rem; color: var(--muted); display: grid; gap: 4px; }
+.hud-telemetry .bpm-readout { display: flex; justify-content: space-between; color: var(--muted); }
+.hud-telemetry output, #fps-readout { color: var(--hud); font-variant-numeric: tabular-nums; }
+.hud-telemetry .clock-readout { font-size: 0.66rem; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; color: var(--muted); }
+
+/* Mira central. */
+/* Mira más pequeña (decisión 44). En modo nave se oculta: la sustituye la mira 3D proyectada en el cristal. */
+.hud-reticle { position: absolute; left: 50%; top: 50%; width: min(30vh, 40vw); translate: -50% -50%; overflow: visible; }
+body.ship-mode .hud-reticle { display: none; }
+body.ship-mode .masthead p { display: none; } /* deja sitio a la barra de vida, arriba en el centro */
+/* Barra de vida de la criatura (decisión 43): arriba en el centro, solo en modo nave. */
+.health-panel { top: var(--edge); left: 50%; translate: -50% 0; width: min(420px, 60vw); padding: 8px 16px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: center; font-size: 0.75rem; }
+.health-panel label { color: var(--muted); }
+.health-panel meter { width: 100%; height: 10px; }
+.health-panel output { color: var(--hud); font-variant-numeric: tabular-nums; }
+.health-panel meter::-webkit-meter-suboptimum-value, .health-panel meter::-webkit-meter-even-less-good-value { background: var(--error); }
+.fury-label { grid-column: 1 / -1; justify-self: center; color: var(--error); font-weight: 700; letter-spacing: 0.3em; text-shadow: 0 0 8px rgb(255 58 74 / 0.6); }
+body.hud-none .health-panel { background: rgb(5 3 13 / 0.35); }
+/* Modo nave (decisión 48): las pestañas no tapan la palanca ni el salpicadero; pequeñas y semitransparentes,
+   se encienden al pasar el ratón o al llegar con el teclado (focus-within), así siguen siendo accesibles. */
+body.ship-mode .hud-tabs { opacity: 0.35; scale: 0.82; transform-origin: bottom center; transition: opacity 0.2s; }
+body.ship-mode .hud-tabs:hover, body.ship-mode .hud-tabs:focus-within { opacity: 1; }
+.hud-reticle * { fill: none; stroke: var(--hud); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.hud-reticle .ring { opacity: 0.35; }
+.hud-reticle .dashed { stroke-dasharray: 3 9; opacity: 0.5; }
+.hud-reticle .tick, .hud-reticle .bracket { opacity: 0.8; }
+.hud-reticle .dot { fill: var(--hud); }
+body.hud-holo .hud-reticle { filter: drop-shadow(0 0 4px rgb(51 230 255 / 0.6)); }
+body.hud-holo .hud-reticle .dashed { animation: reticle-spin 30s linear infinite; transform-origin: 0 0; }
+@keyframes reticle-spin { to { transform: rotate(360deg); } }
+
+/* Medidores: anillo que se llena con --level (0..1) y porcentaje en el centro. */
+.hud-gauges { left: var(--edge); top: 50%; translate: 0 -50%; padding: 14px; display: grid; gap: 14px; }
+.gauge { position: relative; display: grid; grid-template-columns: 58px auto; align-items: center; gap: 2px 12px; }
+.gauge::before {
+  content: ''; grid-row: 1 / span 2; width: 58px; height: 58px; border-radius: 50%;
+  background: conic-gradient(from -135deg, var(--hud) calc(var(--level) * 270deg), var(--hud-dim) 0 270deg, transparent 0);
+  mask: radial-gradient(circle, transparent 22px, #000 23px); -webkit-mask: radial-gradient(circle, transparent 22px, #000 23px);
+}
+.gauge label { font-size: 0.72rem; color: var(--muted); align-self: end; margin: 0; display: block; }
+.gauge output { position: absolute; left: 0; width: 58px; top: 50%; translate: 0 -50%; text-align: center; font-size: 0.72rem; color: var(--hud); font-variant-numeric: tabular-nums; text-shadow: var(--hud-glow); }
+.gauge meter { grid-column: 2; width: 90px; height: 4px; align-self: start; accent-color: var(--hud); }
+meter::-webkit-meter-bar { background: var(--hud-dim); border: 0; }
+meter::-webkit-meter-optimum-value { background: var(--hud); }
+meter::-moz-meter-bar { background: var(--hud); }
+
+.model-status { position: absolute; inset: 62% 15% auto; text-align: center; color: var(--muted); }
+.model-status.error { color: var(--error); }
+.ship-status { inset: 70% 15% auto; }
+#render-error { position: absolute; inset: 35% 12% auto; padding: 24px; background: #120814; color: var(--error); pointer-events: auto; }
+
+/* Pestañas y Play, encima de la barra de posición. */
+/* Bloque inferior apilado (flex en columna): las pestañas quedan siempre justo encima de la barra de posición,
+   ocupe lo que ocupe el texto de estado y de créditos (antes se fijaban a 74/90 px y se pisaban). */
+.hud-bottom { position: absolute; left: var(--edge); right: var(--edge); bottom: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.hud-tabs { display: flex; gap: 10px; align-items: center; white-space: nowrap; }
+.hud button { font-family: var(--hud-font); color: var(--hud); background: var(--hud-fill); border: 1px solid var(--hud-dim); border-radius: 0; text-transform: uppercase; letter-spacing: 0.1em; }
+.hud button:hover, .hud button:focus-visible, .hud-tab[aria-expanded=true] { border-color: var(--hud); box-shadow: var(--hud-glow); background: var(--hud-fill); }
+.hud button.primary.hud-play { min-width: 120px; min-height: 48px; background: var(--hud); color: #021018; border-color: var(--hud); font-weight: 700; box-shadow: var(--hud-glow); }
+body.hud-fighter .hud button.primary.hud-play { background: transparent; color: var(--hud); border-width: 2px; }
+.hud button:disabled { opacity: 0.5; }
+/* Universe apagado: el botón se ve tachado y atenuado (además de aria-pressed=false para lectores). */
+#universe[aria-pressed=false] { opacity: 0.6; text-decoration: line-through; }
+/* Modo nave activo: el botón Ship se ve encendido. */
+#ship[aria-pressed=true] { border-color: var(--hud); box-shadow: var(--hud-glow); color: var(--hud); }
+kbd { color: var(--hud); border: 1px solid var(--hud-dim); padding: 0 4px; font-size: 0.75em; }
+:focus-visible { outline: 2px solid var(--hud); outline-offset: 3px; }
+
+/* Paneles: salen encima de las pestañas, con el mismo marco del tema. */
+.panel { position: absolute; z-index: 2; left: 50%; bottom: 140px; translate: -50% 0; width: min(380px, calc(100vw - 2 * var(--edge))); max-height: calc(100dvh - 260px); overflow: auto; overscroll-behavior: contain; padding: 18px 20px; color: var(--ink); }
+.panel-wide { width: min(900px, calc(100vw - 2 * var(--edge))); }
+.panel h2:focus { outline: none; }
+.panel label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 0.85rem; margin-top: 12px; }
+.panel .toggle-row label { margin-top: 0; }
+.panel .note, .panel .privacy, .panel .credit, .panel p { color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
+.panel input[type=range], .panel input[type=checkbox] { accent-color: var(--hud); }
+.panel select { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--hud-dim); padding: 4px 6px; }
+.transport-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.panel output { color: var(--hud); }
+.correspondence th, .correspondence td { border-color: var(--hud-dim); }
+.correspondence code { color: var(--hud); }
+
+/* Barra inferior: estado, posición y créditos. */
+.seekbar { align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "status status" "seek time" "credit credit"; gap: 2px 12px; align-items: center; text-transform: none; letter-spacing: 0; }
+.seekbar .status { grid-area: status; min-height: 0; margin: 0; font-size: 0.76rem; color: var(--muted); }
+.seekbar .status.error { color: var(--error); }
+#seek { grid-area: seek; height: 16px; margin: 0; accent-color: var(--hud); }
+#seek-output { grid-area: time; font-size: 0.76rem; color: var(--hud); }
+.model-credit { grid-area: credit; font-size: 0.68rem; color: var(--muted); text-align: right; }
+.model-credit a { color: var(--muted); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Móvil: medidores en fila arriba, telemetría reducida. */
+@media (max-width: 720px) {
+  .masthead p, .hud-telemetry .clock-readout { display: none; }
+  .health-panel { top: calc(var(--edge) + 150px); width: calc(100vw - 2 * var(--edge)); }
+  /* Arriba, bajo los medidores: abajo dependería del alto del bloque inferior y lo pisaría. */
+  .hud-telemetry { top: calc(var(--edge) + 205px); bottom: auto; right: var(--edge); width: auto; padding: 6px 10px; }
+  .hud-gauges { top: calc(var(--edge) + 62px); left: var(--edge); right: var(--edge); translate: none; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; }
+  .gauge { grid-template-columns: 1fr; justify-items: center; }
+  .gauge::before { grid-row: 1; width: 48px; height: 48px; mask: radial-gradient(circle, transparent 17px, #000 18px); -webkit-mask: radial-gradient(circle, transparent 17px, #000 18px); }
+  .gauge output { width: 100%; top: 24px; }
+  .gauge meter { display: none; }
+  .hud-tabs { align-self: stretch; justify-content: space-between; gap: 4px; }
+  .hud-tab { flex: 1 1 auto; min-width: 0; padding: 6px 3px; font-size: 0.6rem; letter-spacing: 0; }
+  .hud-tab kbd { display: none; } /* sin teclado en móvil: las pistas de atajo solo ocupan sitio */
+  .hud button.primary.hud-play { flex: 0 0 auto; min-width: 56px; padding: 6px 8px; }
+  .seekbar .status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } /* una línea: no pisa los botones */
+  .panel { bottom: 210px; max-height: calc(100dvh - 400px); } /* por encima de la fila de botones */
+  .shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .model-credit { text-align: left; }
+}
+/* Sin HUD: la criatura sola. Se ocultan los adornos y lecturas; quedan pestañas, Play, posición, estado y
+   créditos (CC BY exige atribución visible y el selector debe seguir accesible para volver). */
+body.hud-none {
+  --hud: #e6f6ff; --hud-dim: rgb(230 246 255 / 0.25); --hud-fill: rgb(5 3 13 / 0.35); --hud-glow: none;
+  --mint: var(--hud); --amber: var(--hud); --line: var(--hud-dim); --raised: var(--hud-fill);
+}
+body.hud-none .masthead, body.hud-none .hud-telemetry, body.hud-none .hud-gauges, body.hud-none .hud-reticle { display: none; }
+body.hud-none .hud-tabs { opacity: 0.55; transition: opacity 0.2s; }
+body.hud-none .hud-tabs:hover, body.hud-none .hud-tabs:focus-within { opacity: 1; }
+body.hud-none .hud button.primary.hud-play { background: transparent; color: var(--hud); box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) { body.hud-holo .hud-reticle .dashed { animation: none; } body.ship-mode .hud-tabs { transition: none; } }
+
+/* Aturdido (A3, decisión 59): borde rojo con degradado hacia los lados; el centro queda limpio.
+ * La opacidad la pone main.js (--stun, 1 → 0 en 1,5 s): se apaga suave, nunca parpadea. */
+.stun-edge { position: absolute; inset: 0; pointer-events: none; opacity: var(--stun, 0);
+  background: radial-gradient(ellipse at center, transparent 55%, rgb(255 40 50 / 0.28) 80%, rgb(255 30 40 / 0.6) 100%); }
+
+/* Corazones de la nave (A3, decisión 63): ♥ con relleno por porcentaje (--fill: 100 %, 50 % o 0 %),
+ * del color del estilo de HUD; con 1 corazón o menos, en rojo. */
+.hearts-row { grid-column: 1 / -1; margin: 0; display: flex; justify-content: center; align-items: center; gap: 10px; }
+.hearts-label { color: var(--muted); }
+.hearts { display: inline-flex; gap: 4px; --heart: var(--hud); }
+.hearts.low { --heart: var(--error); }
+.hearts i { font-style: normal; font-size: 1.15rem; line-height: 1; color: transparent;
+  background: linear-gradient(90deg, var(--heart) var(--fill), rgb(255 255 255 / 0.18) var(--fill));
+  -webkit-background-clip: text; background-clip: text; }
+.hearts i::before { content: '♥'; }
+
+/* Derrota (A3, decisión 62): encima de todo, la escena congelada y oscurecida detrás. */
+body .defeated.hud-box { background-color: rgb(5 3 13 / 0.92); }
+.defeated { min-width: min(340px, 90vw); padding: 24px 28px; text-align: center; color: var(--ink); background: rgb(5 3 13 / 0.92); border: 1px solid var(--error); }
+.defeated::backdrop { background: rgb(0 0 0 / 0.62); }
+.defeated h2 { margin: 0 0 16px; color: var(--error); letter-spacing: 0.3em; font-size: 1.6rem; text-shadow: 0 0 10px rgb(255 58 74 / 0.5); }
+.defeated-stats { display: grid; grid-template-columns: auto auto; gap: 6px 18px; justify-content: center; margin: 0 0 20px; }
+.defeated-stats dt { color: var(--muted); text-align: right; }
+.defeated-stats dd { margin: 0; text-align: left; font-variant-numeric: tabular-nums; color: var(--hud); }
