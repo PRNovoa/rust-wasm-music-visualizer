@@ -1,0 +1,144 @@
+{
+  "method": "Synthetic songs with known strike times (tools/offline/synth.mjs), analysed by an offline AnalyserNode equivalent (fftSize 2048, Blackman, 60 frames/s), both detectors with the app defaults. A strike is a kick; pads, snares and hats are not.",
+  "matchWindowMs": 70,
+  "strikes": 150,
+  "totals": {
+    "detector": {
+      "hits": 149,
+      "misses": 1,
+      "falseTriggers": 31
+    },
+    "beatTracker": {
+      "hits": 149,
+      "misses": 1,
+      "falseTriggers": 50
+    }
+  },
+  "scenarios": [
+    {
+      "name": "kicks over sustained bass and choir",
+      "proves": "Held notes and note changes in the bass do not fire; the kicks on top do.",
+      "strikes": 38,
+      "allow": {
+        "falseTriggers": 1,
+        "why": "the pad swells in from total silence at 0 s; 0.15 s in, while the analyser window is still filling, its bass grows ~1.5x per frame like an attack"
+      },
+      "detector": {
+        "hits": 38,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 33.3,
+        "maxOffsetMs": 33.3
+      },
+      "beatTracker": {
+        "hits": 38,
+        "misses": 0,
+        "falseTriggers": 2,
+        "medianOffsetMs": 33.3,
+        "maxOffsetMs": 33.3
+      }
+    },
+    {
+      "name": "full kit: kick, snare, hi-hat",
+      "proves": "Only the kicks fire; snares and hats belong to the mids and highs.",
+      "strikes": 18,
+      "detector": {
+        "hits": 18,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 24.2
+      },
+      "beatTracker": {
+        "hits": 18,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 18.2,
+        "maxOffsetMs": 25.8
+      }
+    },
+    {
+      "name": "tempo ramp 60 to 180 BPM",
+      "proves": "Keeps up as kicks speed up and never double-fires.",
+      "strikes": 38,
+      "detector": {
+        "hits": 38,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 21.9,
+        "maxOffsetMs": 33.2
+      },
+      "beatTracker": {
+        "hits": 38,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 23.5,
+        "maxOffsetMs": 35.2
+      }
+    },
+    {
+      "name": "loud section then quiet section (-20 dB)",
+      "proves": "The adaptive threshold follows the song level instead of a fixed number.",
+      "strikes": 24,
+      "allow": {
+        "falseTriggers": 1,
+        "why": "the pad swells in from total silence at 0 s; 0.15 s in, while the analyser window is still filling, its bass grows ~1.5x per frame like an attack",
+        "misses": 1,
+        "whyMisses": "known limit (final audit N3): the quiet kick at 13.5 s sits on a drone of similar level and its attack spreads over three frames (bass 0.013, 0.020, 0.027); no frame beats the one before by 1.3x + 0.004, so neither live nor the scan fires"
+      },
+      "detector": {
+        "hits": 23,
+        "misses": 1,
+        "falseTriggers": 0,
+        "medianOffsetMs": 33.3,
+        "maxOffsetMs": 33.3
+      },
+      "beatTracker": {
+        "hits": 23,
+        "misses": 1,
+        "falseTriggers": 4,
+        "medianOffsetMs": 33.3,
+        "maxOffsetMs": 33.3
+      }
+    },
+    {
+      "name": "full song: kick, plucked bass line, snare, hats, choir",
+      "proves": "Kicks fire; plucked bass notes on the off-beats (also sudden and low) should not.",
+      "strikes": 24,
+      "knownLimit": "Both detectors read one bass band (35-250 Hz), where a plucked bass note looks like a kick, so plucks also fire. Telling them apart needs more than one band.",
+      "detector": {
+        "hits": 24,
+        "misses": 0,
+        "falseTriggers": 31,
+        "medianOffsetMs": 25.8,
+        "maxOffsetMs": 32.8
+      },
+      "beatTracker": {
+        "hits": 24,
+        "misses": 0,
+        "falseTriggers": 40,
+        "medianOffsetMs": 25.8,
+        "maxOffsetMs": 32.8
+      }
+    },
+    {
+      "name": "silence, music, silence",
+      "proves": "Nothing fires in silence, before or after the music.",
+      "strikes": 8,
+      "detector": {
+        "hits": 8,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 33.3
+      },
+      "beatTracker": {
+        "hits": 8,
+        "misses": 0,
+        "falseTriggers": 4,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 33.3
+      }
+    }
+  ]
+}

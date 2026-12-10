@@ -1,0 +1,67 @@
+{
+  "method": "tools/offline/rate-bands.mjs on the bundled Thais (public/audio/thais_theme_owls_v2.mp3, sha256 7cae0de3d09635f02de52d477dc9022011020e65e85efff8a20ce81eba044cac) decoded to mono 16-bit WAV at 44.1 and 48 kHz with ffmpeg (-ac 1 -ar RATE). Band levels as features.rs band_energy, offline analyser (fftSize 2048, Blackman, 60 frames/s). ratios = 44.1 kHz percentile / 48 kHz percentile.",
+  "percentiles": [
+    10,
+    50,
+    98
+  ],
+  "levels": [
+    {
+      "sampleRate": 44100,
+      "percentiles": [
+        [
+          0.0003,
+          0.0172,
+          0.1128
+        ],
+        [
+          0.0001,
+          0.0016,
+          0.0522
+        ],
+        [
+          0.0001,
+          0.0011,
+          0.0833
+        ]
+      ]
+    },
+    {
+      "sampleRate": 48000,
+      "percentiles": [
+        [
+          0.0003,
+          0.0169,
+          0.1127
+        ],
+        [
+          0.0001,
+          0.0016,
+          0.0527
+        ],
+        [
+          0.0001,
+          0.0011,
+          0.0845
+        ]
+      ]
+    }
+  ],
+  "ratios": {
+    "bass": [
+      1.014,
+      1.02,
+      1.001
+    ],
+    "mid": [
+      1.006,
+      1.003,
+      0.989
+    ],
+    "high": [
+      1.016,
+      1.028,
+      0.986
+    ]
+  }
+}

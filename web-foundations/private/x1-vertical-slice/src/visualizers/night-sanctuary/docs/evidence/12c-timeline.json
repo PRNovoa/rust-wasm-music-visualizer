@@ -1,0 +1,457 @@
+{
+  "task": "12c revision (MUSIC-LIGHT-PRIORITY.md)",
+  "date": "2026-12-08",
+  "baseHead": "ea127f4a1dc2a36bd8de517fbcd97e4523f811c2",
+  "note": "Working tree uncommitted on top of baseHead. Reference GPU: RTX 2060 (the user's \"decent GPU\" reference); nothing in the code depends on it. Regenerated after the Codex audit fixes (2026-12-08): the grid is fitted on window-centre attack times (downbeat lag 17-26 -> 1-7 ms on the tempo songs) and does not drive where the song has no attacks (beatless intro: gridShare 1 -> 0.85). Regenerated again after Codex audit 3: the timeline carries a fourth curve, local rhythm (flux on the grid's beats over chance, 3 s back / 1 s ahead); the grid drives only where it is >= 0.5 and at least 2 distinct struck beats lie in the window (max(3 s, 4 beats) back; one beat ahead, 1 s at the start of a song that starts on its beat): WALT gridShare 0.98 -> 0.78, Thais 0.94 -> 0.90; ~0.9 MB for 15 min.",
+  "timeline": {
+    "method": "Rust pre-scan (rust/src/prescan.rs) in Node over the compiled Wasm, at the app's default volume (0.7). scanMsPerMinute: wall time of the whole scan per minute of audio on this machine's CPU. live/withScan: the song played at full scale (the app's analyser listens before the volume) through the offline AnalyserNode equivalent and the Rust signal, without the scan, and with its SONG values and cue timeline; flashesPerMinute = bass accents that flashed; boltsPerMinute = lightning bolts per minute; timelineBytes = the cue timeline's size; lockedShare = share of voiced frames with tempo confidence >= 0.4; gridShare = share of voiced frames where the scan's grid drives the beat clock (live tracking took over the rest); bolts = lightning bolts over the song. Tempo songs have known beats: gridTempoErrorPct and downbeatLagMs compare the scan's grid with them.",
+    "tempoSongs": [
+      {
+        "name": "70 BPM, accented downbeats",
+        "bpm": 70,
+        "seconds": 60,
+        "scanMsPerMinute": 435,
+        "song": {
+          "bassFloor": 0,
+          "bassGain": 4.5427,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.52,
+          "period": 0.8571,
+          "offset": 0.4934,
+          "fit": 1,
+          "downbeatConfidence": 0.4232,
+          "onsets": 69,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.95,
+          "maxTension": 0.937,
+          "bolts": 9,
+          "flashesPerMinute": 69,
+          "boltsPerMinute": 9
+        },
+        "withScan": {
+          "lockedShare": 0.99,
+          "gridShare": 0.99,
+          "maxTension": 0.536,
+          "bolts": 0,
+          "flashesPerMinute": 69,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58168,
+        "gridTempoErrorPct": 0,
+        "downbeatLagMs": 7
+      },
+      {
+        "name": "96 BPM, accented downbeats",
+        "bpm": 96,
+        "seconds": 60,
+        "scanMsPerMinute": 409,
+        "song": {
+          "bassFloor": 0,
+          "bassGain": 4.3133,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.5339,
+          "period": 0.625,
+          "offset": 0.4937,
+          "fit": 1,
+          "downbeatConfidence": 0.3889,
+          "onsets": 95,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.96,
+          "maxTension": 0.982,
+          "bolts": 18,
+          "flashesPerMinute": 95,
+          "boltsPerMinute": 18
+        },
+        "withScan": {
+          "lockedShare": 1,
+          "gridShare": 1,
+          "maxTension": 0.539,
+          "bolts": 0,
+          "flashesPerMinute": 95,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58376,
+        "gridTempoErrorPct": 0,
+        "downbeatLagMs": 6
+      },
+      {
+        "name": "120 BPM, accented downbeats",
+        "bpm": 120,
+        "seconds": 60,
+        "scanMsPerMinute": 421,
+        "song": {
+          "bassFloor": 0,
+          "bassGain": 3.841,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.4379,
+          "period": 0.5,
+          "offset": 0.4934,
+          "fit": 1,
+          "downbeatConfidence": 0.3889,
+          "onsets": 119,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.96,
+          "maxTension": 0.995,
+          "bolts": 15,
+          "flashesPerMinute": 119,
+          "boltsPerMinute": 15
+        },
+        "withScan": {
+          "lockedShare": 1,
+          "gridShare": 1,
+          "maxTension": 0.439,
+          "bolts": 0,
+          "flashesPerMinute": 119,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58568,
+        "gridTempoErrorPct": 0,
+        "downbeatLagMs": 7
+      },
+      {
+        "name": "140 BPM, accented downbeats",
+        "bpm": 140,
+        "seconds": 60,
+        "scanMsPerMinute": 407,
+        "song": {
+          "bassFloor": 0.0162,
+          "bassGain": 3.891,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.4509,
+          "period": 0.4286,
+          "offset": 0.5007,
+          "fit": 1,
+          "downbeatConfidence": 0.3889,
+          "onsets": 138,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.97,
+          "maxTension": 0.999,
+          "bolts": 20,
+          "flashesPerMinute": 138,
+          "boltsPerMinute": 20
+        },
+        "withScan": {
+          "lockedShare": 1,
+          "gridShare": 1,
+          "maxTension": 0.456,
+          "bolts": 0,
+          "flashesPerMinute": 138,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58720,
+        "gridTempoErrorPct": 0.01,
+        "downbeatLagMs": 1
+      },
+      {
+        "name": "174 BPM, accented downbeats",
+        "bpm": 174,
+        "seconds": 60,
+        "scanMsPerMinute": 414,
+        "song": {
+          "bassFloor": 0.0278,
+          "bassGain": 3.8231,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.3996,
+          "period": 0.3448,
+          "offset": 0.5026,
+          "fit": 1,
+          "downbeatConfidence": 0.3868,
+          "onsets": 172,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.97,
+          "maxTension": 1,
+          "bolts": 19,
+          "flashesPerMinute": 172,
+          "boltsPerMinute": 19
+        },
+        "withScan": {
+          "lockedShare": 1,
+          "gridShare": 1,
+          "maxTension": 0.402,
+          "bolts": 0,
+          "flashesPerMinute": 172,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58992,
+        "gridTempoErrorPct": 0.01,
+        "downbeatLagMs": 3
+      },
+      {
+        "name": "tempo change 120 to 96 BPM at 20 s",
+        "bpm": 96,
+        "seconds": 64,
+        "scanMsPerMinute": 387,
+        "song": {
+          "bassFloor": 0,
+          "bassGain": 3.841,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.5455,
+          "period": 0.6251,
+          "offset": 2.4925,
+          "fit": 1,
+          "downbeatConfidence": 0.4237,
+          "onsets": 109,
+          "frames": 3840,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.97,
+          "maxTension": 0.995,
+          "bolts": 18,
+          "flashesPerMinute": 102.2,
+          "boltsPerMinute": 16.88
+        },
+        "withScan": {
+          "lockedShare": 0.97,
+          "gridShare": 0.65,
+          "maxTension": 0.552,
+          "bolts": 0,
+          "flashesPerMinute": 102.2,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 62328,
+        "gridTempoErrorPct": 0.02,
+        "downbeatLagMs": 507
+      },
+      {
+        "name": "syncopated 100 BPM (kicks on 1, 2.5, 3, 4)",
+        "bpm": 100,
+        "seconds": 60,
+        "scanMsPerMinute": 388,
+        "song": {
+          "bassFloor": 0,
+          "bassGain": 3.841,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.4579,
+          "period": 0.6,
+          "offset": 0.4934,
+          "fit": 1,
+          "downbeatConfidence": 0.3791,
+          "onsets": 99,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.94,
+          "maxTension": 0.976,
+          "bolts": 12,
+          "flashesPerMinute": 74,
+          "boltsPerMinute": 12
+        },
+        "withScan": {
+          "lockedShare": 0.99,
+          "gridShare": 0.99,
+          "maxTension": 0.46,
+          "bolts": 0,
+          "flashesPerMinute": 74,
+          "boltsPerMinute": 0
+        },
+        "timelineBytes": 58408,
+        "gridTempoErrorPct": 0,
+        "downbeatLagMs": 7
+      },
+      {
+        "name": "beatless 10 s intro, then 110 BPM",
+        "bpm": 110,
+        "seconds": 60,
+        "scanMsPerMinute": 401,
+        "song": {
+          "bassFloor": 0.0583,
+          "bassGain": 5.3843,
+          "midFloor": 0,
+          "midGain": 8,
+          "highFloor": 0,
+          "highGain": 14,
+          "lightning": 0.5561,
+          "period": 0.5455,
+          "offset": 1.2733,
+          "fit": 1,
+          "downbeatConfidence": 0.3031,
+          "onsets": 91,
+          "frames": 3600,
+          "scanGain": 0.7
+        },
+        "live": {
+          "lockedShare": 0.8,
+          "maxTension": 1,
+          "bolts": 16,
+          "flashesPerMinute": 91,
+          "boltsPerMinute": 16
+        },
+        "withScan": {
+          "lockedShare": 0.83,
+          "gridShare": 0.83,
+          "maxTension": 0.575,
+          "bolts": 6,
+          "flashesPerMinute": 91,
+          "boltsPerMinute": 6
+        },
+        "timelineBytes": 58344,
+        "gridTempoErrorPct": 0.01,
+        "downbeatLagMs": 1
+      }
+    ],
+    "realSongs": [
+      {
+        "name": "Thais Theme (Owls)",
+        "seconds": 414.1,
+        "scanMsPerMinute": 369,
+        "song": {
+          "bassFloor": 0.0019,
+          "bassGain": 8.9078,
+          "midFloor": 0.0002,
+          "midGain": 19.0844,
+          "highFloor": 0.0001,
+          "highGain": 11.8987,
+          "lightning": 0.5874,
+          "period": 0.5505,
+          "offset": 0.0063,
+          "fit": 1,
+          "downbeatConfidence": 0,
+          "onsets": 761,
+          "frames": 24845,
+          "scanGain": 0.7
+        },
+        "bpm": 109,
+        "live": {
+          "lockedShare": 0.94,
+          "maxTension": 0.756,
+          "bolts": 0,
+          "flashesPerMinute": 96.4,
+          "boltsPerMinute": 0
+        },
+        "withScan": {
+          "lockedShare": 0.99,
+          "gridShare": 0.9,
+          "maxTension": 0.645,
+          "bolts": 9,
+          "flashesPerMinute": 96.4,
+          "boltsPerMinute": 1.3
+        },
+        "timelineBytes": 403624
+      },
+      {
+        "name": "We All Lift Together",
+        "seconds": 147.7,
+        "scanMsPerMinute": 403,
+        "song": {
+          "bassFloor": 0.0207,
+          "bassGain": 11.2876,
+          "midFloor": 0.0194,
+          "midGain": 7.544,
+          "highFloor": 0.0046,
+          "highGain": 18.7836,
+          "lightning": 0.6853,
+          "period": 0.8959,
+          "offset": 0.2212,
+          "fit": 1,
+          "downbeatConfidence": 0.3354,
+          "onsets": 208,
+          "frames": 8862,
+          "scanGain": 0.7
+        },
+        "bpm": 67,
+        "live": {
+          "lockedShare": 0.18,
+          "maxTension": 1,
+          "bolts": 21,
+          "flashesPerMinute": 65.4,
+          "boltsPerMinute": 8.53
+        },
+        "withScan": {
+          "lockedShare": 0.84,
+          "gridShare": 0.78,
+          "maxTension": 0.886,
+          "bolts": 3,
+          "flashesPerMinute": 65.4,
+          "boltsPerMinute": 1.22
+        },
+        "timelineBytes": 143472
+      }
+    ]
+  },
+  "avSyncReferenceGpu": {
+    "method": "tools/browser/av-sync.mjs: 24 kicks at known media times off the 60 Hz grid, headless Chromium with --mute-audio on the GPU below, 1920x1080, DPR 1. visual = media time of the frame that decided the kick's accent (recorded before render(); drawing and display add about one more frame, not measured) minus the kick time; live = same for the first frame whose live analyser bass rose; output = browser output-latency estimates. Acoustic (driver/speaker) latency is not measured.",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "kicks": 24,
+    "visual": {
+      "n": 24,
+      "medianMs": 20.9,
+      "minMs": -2.2,
+      "maxMs": 48.5
+    },
+    "live": {
+      "n": 24,
+      "medianMs": 18.3,
+      "minMs": 10.5,
+      "maxMs": 32.2
+    },
+    "output": {
+      "reportedOutputLatencyMs": 32,
+      "reportedBaseLatencyMs": 10.7,
+      "outputTimestamp": {
+        "n": 720,
+        "medianMs": 33.9,
+        "minMs": 14.7,
+        "maxMs": 47
+      }
+    },
+    "frameInterval": {
+      "n": 719,
+      "medianMs": 16.7,
+      "minMs": 16.5,
+      "maxMs": 16.8
+    },
+    "stalls": 0,
+    "stallMs": 0,
+    "mediaCovered": [
+      0,
+      13.95
+    ],
+    "frames": 843,
+    "missedKicks": [],
+    "mediaMinusContextDrift": {
+      "n": 720,
+      "medianMs": 0,
+      "minMs": -10.7,
+      "maxMs": 0
+    }
+  },
+  "avSyncIntelUhdInformational": "Intel UHD (CML GT2) at 1920x1080, same script, before the 3 s bolt gap: 16-17 frames over 50 ms (~7.8 s of 13 s stalled, GPU-bound); kicks whose accent fell in a stall were dropped as stale (cues.rs LATE) instead of flashing late. Informational only: the user chose capable PCs first (2026-12-08)."
+}
