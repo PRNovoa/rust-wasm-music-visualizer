@@ -2,7 +2,7 @@
 
 Estado: **en curso**. Empezó el 10-12-2026 a la 01:00 sobre `f89c716`. Revisor de esta fase: Claude (autorrevisión; la revisión independiente de Codex y la conjunta quedan pendientes, programadas para las 02:32).
 
-Registro de cobertura por archivo: [inventario de la auditoría en el archivo de desarrollo](https://github.com/PRNovoa/rust-wasm-music-visualizer/blob/night-sanctuary-archive/docs/evidence/final-audit-archivos.md).
+Registro de cobertura por archivo: [inventario de la auditoría en el archivo de desarrollo](https://github.com/PRNovoa/rust-wasm-music-visualizer/blob/0321a1e45add702c0457fe6fe5c41ddd3a4d2934/docs/evidence/final-audit-archivos.md).
 
 ## Hallazgos
 
