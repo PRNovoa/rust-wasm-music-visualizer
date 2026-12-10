@@ -36,12 +36,13 @@
 ## Verification
 
 - Tests and commands I ran: `cargo test` (9 Rust tests), `npm run test:unit` (23 tests),
-  `npm run test:browser` (Wasm ABI check) and the Playwright end-to-end suite (8 tests), all
+  `npm run test:browser` (Wasm ABI check) and the Playwright end-to-end suite (9 tests), all
   passing. Claude Code ran them during the sessions and showed me the results; it also checked
   visual changes with headless-browser screenshots.
 - Behaviours I checked in the browser: each change in `npm run dev` (lamps, trees, windows,
   street lights, plants, decal, colours, camera). In the browser I found that the camera moved by
   itself on load and stayed zoomed in after dragging it down to the street; both were then fixed.
+- One suggestion I rejected and why: I do not ask AI for suggestions.
 - One limitation or uncertainty that remains: the street-light shadows do not bend with the
   posts (the shadow pass uses the stock depth material), and the camera's drag logic is only
   checked with browser scripts, not a unit test.

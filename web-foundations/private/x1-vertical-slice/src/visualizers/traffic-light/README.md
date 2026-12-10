@@ -82,6 +82,37 @@ bands (35–250 Hz, 250–2000 Hz, 2–10 kHz) and the lamps show which of them 
 but the lamps, crossing signal and street-light flares keep following the sound. Missing Wasm,
 missing WebGL2, decode errors and context loss use the host's existing status and error paths.
 
+## Evidence
+
+**Data path, one frame:**
+
+```text
+local file → <audio> → GainNode → AnalyserNode            (src/audio.js)
+  → rms, bass, mid, high, 0–1                             (src/features.js, Measured)
+  → beat pulse + bpm                                      (src/rhythm.js, Computed onset rule)
+  → Rust/Wasm: smooth → select_lamps, follow_peak → relative_level   (rust/src/lib.rs)
+  → values { lamps, walk, levels }                        (src/main.js)
+  → update() moves and lights the scene → Three.js render (src/visualizers/traffic-light.js)
+```
+
+**Prediction checked in the browser:** playing the test tone, the lamps should go red → amber →
+green → all three → dark. Checked in Chromium by seeking into each 2.4 s section and reading
+`orreryTest().values.lamps`. It read 1, 2, 4, 7, 0 as predicted, with no console errors.
+Screenshots: [red](evidence/test-tone-red.jpg), [amber](evidence/test-tone-amber.jpg),
+[green](evidence/test-tone-green.jpg), [all](evidence/test-tone-all.jpg), [dark](evidence/test-tone-dark.jpg).
+
+**Stack decision: instanced meshes vs one mesh per object.** The street has 32 trees, 32 street
+lights and hundreds of windows. One mesh each would mean one draw call each. Instanced meshes draw
+each kind in one call, and the e2e suite checks the whole scene stays under 150 draw calls. The
+cost: animating single instances (growing windows, bending lampposts) needs shader code
+(`onBeforeCompile`) instead of moving an object, so the street-light shadows do not bend.
+
+**On a weaker device:** with software rendering (Chromium's SwiftShader, no GPU) the scene ran
+at about 2–5 FPS. It still works: the pixel ratio is capped at 1.5, and each frame's time step
+is capped at 0.1 s, so smoothing and lamps stay correct while movement slows down. Without
+WebGL2 the page shows a readable error. If the graphics context is lost, the audio pauses and
+the scene recovers (covered by the e2e suite).
+
 ## What changed from the host copy
 
 | File                                     | Change                                                                             |
