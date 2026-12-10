@@ -146,8 +146,8 @@ Abre la dirección que imprime Vite en Chrome o Edge. La escena necesita WebGL2 
 |---|---|---|
 | Tonos de 30 Hz a 15 kHz, a 44,1 y 48 kHz | Cada uno en su banda; ninguno por encima de 10 kHz | `final-audit-sync.json` |
 | Golpes de 0 a −30 dB | 37/37, 0 falsos; con escaneo a 0 ms hasta −20 dB | `final-audit-sync.json` |
-| Controles negativos | 0 golpes y 0 destellos; un fondo de coros, 1 en vivo (su entrada desde el silencio) y 0 con escaneo | `final-audit-sync.json` |
-| Seis canciones sintéticas | 150/150 golpes; 33 falsos (31 por el bajo pulsado) | `onset-benchmark.json` |
+| Controles negativos | 0 golpes y 0 destellos (silencio, ruido, nota grave, coros, hi-hats) | `final-audit-sync.json` |
+| Seis canciones sintéticas, en vivo | 149/150 golpes (falla un bombo flojo sobre un bajo sostenido); 31 falsos, todos del bajo pulsado | `onset-benchmark.json` |
 | Tempo de 70 a 174 BPM | Error de la rejilla ≤ 0,02 %; tiempo fuerte a 1–7 ms | `12c-timeline.json` |
 | Golpe → fotograma que lo decide | 24/24; mediana de 22,6 ms (versión final, RTX 2060) | `final-audit-avsync.json` |
 | Rendimiento | RTX 2060: 60 FPS, p95 de 16,7–16,8 ms. Intel UHD: 24 FPS a tirones (1920 × 1080) | `final-audit-perf.json` |
@@ -159,7 +159,7 @@ Abre la dirección que imprime Vite en Chrome o Edge. La escena necesita WebGL2 
 Las seis preguntas de la defensa, con notas en [`../DEFENSA.md`](../DEFENSA.md):
 
 1. **¿Qué experiencia querías crear?** Que se vea la forma de la canción: un bosque que escucha alrededor de una figura quieta.
-2. **¿Qué aportó Rust?** `Signal::advance`: entra un fotograma de rasgos y salen 64 valores acotados; entradas hostiles como silencio; tope de 3 destellos; sin asignaciones por fotograma.
+2. **¿Qué aportó Rust?** `Signal::advance`: entra un fotograma de rasgos y salen 64 valores acotados; entradas hostiles como silencio; tope de 3 destellos; el núcleo sin reservas de memoria por fotograma.
 3. **¿Quién gestiona interfaz, tiempo y dibujo?** `controls.js`, `audio.js` con `signal.rs`, y `render.js` con `night-sanctuary.js`; el bucle único, en `main.js`.
 4. **¿Qué alternativa descartaste?** La niebla volumétrica, por su coste frente al presupuesto medido.
 5. **¿Qué falla en un equipo más débil?** Dibuja la misma escena, pero a tirones (la Intel UHD: 24 FPS, pausas de medio segundo); un renderizador por software recibe instrucciones; un modelo que no llega ofrece reintentar.

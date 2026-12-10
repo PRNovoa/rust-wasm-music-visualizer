@@ -46,7 +46,10 @@ const browser = await chromium.launch({ headless: true, args, env: { ...process.
 const report = {
   measuredAt: new Date().toISOString(), url, browser: browser.version(), args, env,
   viewport: { width: 1920, height: 1080, deviceScaleFactor: 1 }, runs: RUNS, seconds: SECONDS, warmupSeconds: WARMUP,
-  commit: execFileSync('git', ['rev-parse', 'HEAD']).toString().trim(), dirtyTree: true,
+  // The checkout this script runs from: the url must serve a build of it, or these do not apply.
+  commit: execFileSync('git', ['rev-parse', 'HEAD']).toString().trim(),
+  dirtyTree: execFileSync('git', ['status', '--porcelain']).toString().trim() !== '',
+  sourcesAre: 'files of the checkout running this script, not read from the served build',
   sources: Object.fromEntries(['rust/src/quality.rs', 'src/main.js', 'src/render.js', 'src/visualizers/night-sanctuary.js', 'public/wasm/visualizer_kernel.wasm']
     .map((f) => [f, createHash('sha256').update(readFileSync(fileURLToPath(new URL(`../${f}`, import.meta.url)))).digest('hex')])),
   songs: [],

@@ -4,7 +4,7 @@
 
 La plantilla traía `BeatTracker` (`src/rhythm.js`): marca un golpe cuando la energía de graves supera 1,25 veces su media reciente. Se sustituyó por un detector en Rust (`rust/src/onset.rs`) con umbral adaptativo, bloqueo de 0,1 s y el tope de 3 destellos por segundo, y además por un escaneo de la canción entera antes de reproducir (`prescan.rs`, `cues.rs`).
 
-Medido sobre seis canciones sintéticas con 150 golpes conocidos ([`evidence/onset-benchmark.json`](evidence/onset-benchmark.json)): el detector acierta 150/150 con 33 falsos; `BeatTracker`, 149/150 con 50 falsos. El límite es el mismo para los dos: con una sola banda de graves, un bajo pulsado se parece a un bombo (31 falsos frente a 40 en la canción completa).
+Medido sobre seis canciones sintéticas con 150 golpes conocidos ([`evidence/onset-benchmark.json`](evidence/onset-benchmark.json)): el detector acierta 149/150 con 31 falsos; `BeatTracker`, 149/150 con 50. El límite es el mismo para los dos: con una sola banda de graves, un bajo pulsado se parece a un bombo (todos sus 31 falsos frente a 40).
 
 El escaneo añade lo que el análisis en vivo no puede saber: la rejilla de pulso, los niveles propios de la canción y cada ataque a su hora. Con él, los golpes caen a 0 ms de su tiempo, no un fotograma tarde, de 0 a −20 dB de nivel de grabación ([`evidence/final-audit-sync.json`](evidence/final-audit-sync.json)), y la rejilla acierta el tempo de las canciones de prueba con un error del 0–0,02 % ([`evidence/12c-timeline.json`](evidence/12c-timeline.json)).
 

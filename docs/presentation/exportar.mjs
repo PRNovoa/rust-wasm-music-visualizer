@@ -17,8 +17,11 @@ execFileSync('pandoc', ['-f', 'gfm', '-t', 'html5', '-s', '--css', 'guia.css', '
 // Links to other repository files would print as file:// paths of this machine: point them at the branch on GitHub.
 const REPO = 'https://github.com/PRNovoa/rust-wasm-music-visualizer/blob/night-sanctuary/';
 const guide = join(here, 'guia-presentacion.html');
-writeFileSync(guide, readFileSync(guide, 'utf8').replace(/href="(?!#|https?:)([^"]+)"/g, (_, rel) =>
-  `href="${REPO}${posix.normalize(`docs/presentation/${rel}`)}"`));
+writeFileSync(guide, readFileSync(guide, 'utf8').replace(/<a\s+href="(?!#|https?:)([^"]+)"/g, (_, rel) =>
+  `<a href="${REPO}${posix.normalize(`docs/presentation/${rel}`)}"`));
+
+const html = readFileSync(guide, 'utf8');
+if (!html.includes('href="guia.css"') || /href="(?!#|https?:)/.test(html.replace('href="guia.css"', ''))) throw new Error('guide links: stylesheet must stay local, document links must be absolute');
 
 const browser = await chromium.launch();
 const page = await browser.newPage();

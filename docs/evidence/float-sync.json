@@ -15,7 +15,7 @@
       },
       "lowsOnBeat": 5,
       "downbeatHitRate": 1,
-      "flashes": 69,
+      "flashes": 62,
       "maxFlashesPerSecond": 2
     },
     {
@@ -31,7 +31,7 @@
       },
       "lowsOnBeat": 8,
       "downbeatHitRate": 1,
-      "flashes": 95,
+      "flashes": 88,
       "maxFlashesPerSecond": 2
     },
     {
@@ -47,7 +47,7 @@
       },
       "lowsOnBeat": 8,
       "downbeatHitRate": 1,
-      "flashes": 119,
+      "flashes": 111,
       "maxFlashesPerSecond": 2
     },
     {
@@ -63,7 +63,7 @@
       },
       "lowsOnBeat": 5,
       "downbeatHitRate": 1,
-      "flashes": 138,
+      "flashes": 131,
       "maxFlashesPerSecond": 3
     },
     {
@@ -79,7 +79,7 @@
       },
       "lowsOnBeat": 8,
       "downbeatHitRate": 1,
-      "flashes": 172,
+      "flashes": 165,
       "maxFlashesPerSecond": 3
     },
     {
@@ -95,7 +95,7 @@
       },
       "lowsOnBeat": 6,
       "downbeatHitRate": 1,
-      "flashes": 109,
+      "flashes": 101,
       "maxFlashesPerSecond": 2
     },
     {
@@ -111,7 +111,7 @@
       },
       "lowsOnBeat": 8,
       "downbeatHitRate": 1,
-      "flashes": 74,
+      "flashes": 68,
       "maxFlashesPerSecond": 2
     },
     {
@@ -127,7 +127,7 @@
       },
       "lowsOnBeat": 4,
       "downbeatHitRate": 1,
-      "flashes": 91,
+      "flashes": 84,
       "maxFlashesPerSecond": 2
     }
   ]

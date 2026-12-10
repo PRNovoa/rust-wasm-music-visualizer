@@ -17,6 +17,7 @@ export async function loadKernel(url = new URL('../../public/wasm/visualizer_ker
  *  BeatTracker reads the features Rust extracted from the same frame. */
 export function detect(frames, kernel) {
   const signal = createSignal(kernel);
+  signal.useSong(null, null, 1); // as src/main.js without a scan: live features at the tuned gain
   const tracker = new BeatTracker();
   const detector = [], beatTracker = [];
   let onsets = 0;

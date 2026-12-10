@@ -15,6 +15,7 @@ const kernel = await loadKernel();
 const songs = TEMPO_SONGS.map(({ name, bpm, build }) => {
   const { samples, sampleRate, beats, downbeats } = build();
   const signal = createSignal(kernel);
+  signal.useSong(null, null, 1); // as src/main.js without a scan: live features at the tuned gain
   const period = 60 / bpm;
   let lastPhase = 0, lock = null, adopted = null, values;
   const lows = [], flashes = [];

@@ -7,7 +7,7 @@
 //! live analyser drives the same responses. The live onset detector always runs: it refines
 //! the beat clock.
 
-use crate::cues::{Cues, absolute_intensity};
+use crate::cues::{Cues, LATE, absolute_intensity};
 use crate::envelopes::{envelope, intensity, tension};
 use crate::features::features;
 use crate::float::Float;
@@ -180,6 +180,9 @@ pub const TUNED_GAIN: f32 = 0.7;
 /// Media time running back more than this (seconds) is a loop wrap or a seek, not audio clock
 /// jitter: the signal forgets its history.
 pub const JUMP_BACK: f64 = 0.5;
+/// Live strikes that can wait to be heard at once: the 0.1 s lockout and the 0.5 s latency
+/// limit allow at most 6.
+const HELD: usize = 8;
 /// Media time running ahead more than this beyond the raw frame interval is a seek forward.
 pub const JUMP_AHEAD: f64 = 1.0;
 /// The largest output latency the presentation correction trusts (seconds).
@@ -270,6 +273,10 @@ pub struct Signal {
     /// Media time of a live frame's audio minus its presentation position: the analyser
     /// measures the window centre, before the presentation delay.
     lag: f64,
+    /// Live strikes not heard yet: (presentation position they play at, strength), oldest
+    /// first. A reset empties it (a seek or wrap must not replay them).
+    held: [(f64, f32); HELD],
+    held_len: usize,
     /// The slow storm (fog, mist, wind) following the tension.
     atmosphere: f32,
     /// Titania's aura, its pulses and the wind; a reset puts the pulses out only.
@@ -326,6 +333,8 @@ impl Signal {
             delay: f64::NAN,
             media: f64::NAN,
             lag: 0.0,
+            held: [(0.0, 0.0); HELD],
+            held_len: 0,
             atmosphere: 0.0,
             effects: SceneEffects::new(),
             mist: 0.0,
@@ -538,19 +547,50 @@ impl Signal {
             self.cues.seek(t);
         }
         // (strength, reserved): a reserved attack sits in the cooldown before a gesture.
+        // With a timeline, the first step after a reset, a jump or a new timeline only
+        // positions the cursor: a paused scene steps once there and holds it, so a launch
+        // would freeze at its first frame (the playing scene shows it a few frames in). The
+        // next step launches what is still at most LATE old.
+        let position_only = timeline && fresh;
         let mut accent = if !timeline {
-            (fired == 1.0).then(|| (self.level(0, bass), false))
+            // A live strike shows when its audio is heard, not when the analyser caught it:
+            // with a long output latency (Bluetooth) that is a few frames later.
+            if fired == 1.0 && self.held_len < HELD {
+                self.held[self.held_len] = (live.max(t), self.level(0, bass));
+                self.held_len += 1;
+            }
+            // After a stall, held strikes more than LATE old are dropped, as scanned ones are.
+            let stale = self.held[..self.held_len]
+                .iter()
+                .take_while(|h| h.0 < t - LATE)
+                .count();
+            self.held.copy_within(stale..self.held_len, 0);
+            self.held_len -= stale;
+            (self.held_len > 0 && self.held[0].0 <= t).then(|| {
+                let strength = self.held[0].1;
+                self.held.copy_within(1..self.held_len, 0);
+                self.held_len -= 1;
+                (strength, false)
+            })
+        } else if position_only {
+            self.held_len = 0;
+            None
         } else {
+            self.held_len = 0; // a timeline took over: its own attacks are shown instead
             // The beat clock hears the scanned attacks at their own times.
             self.cues.take(t).map(|a| {
                 self.tempo.onset(a.time, a.strength);
                 (a.strength, a.reserved)
             })
         };
-        let mut gesture = self.cues.take_gesture(t).map(|(when, strength)| {
-            self.tempo.onset(when, strength);
-            strength
-        });
+        let mut gesture = if position_only {
+            None
+        } else {
+            self.cues.take_gesture(t).map(|(when, strength)| {
+                self.tempo.onset(when, strength);
+                strength
+            })
+        };
         // The cap holds in media time and in real time (across loop wraps and seeks).
         let permitted = |s: &Self| {
             flash_allowed((t - s.last_flash) as f32) == 1.0
@@ -1087,6 +1127,36 @@ mod tests {
         signal.advance([0.3, 0.02, 0.0, 0.0], 1.0, DT, 1.0, 0.22, false);
         let out = signal.advance([0.4, 0.19, 0.0, 0.0], 1.075, 0.075, 1.0, 0.22, false);
         assert_eq!(at(out, "fired"), 0.0);
+    }
+
+    #[test]
+    fn a_live_strike_shows_when_it_is_heard_and_a_seek_drops_it() {
+        let fired_at = |lag: f64, seek: bool| {
+            let mut s = Signal::new();
+            run(&mut s, 99.0, 0.5, 1.0, false, |_| QUIET);
+            s.lag = lag;
+            let mut t = 100.0;
+            let mut out = *s.advance(LOUD, t, DT, 1.0, 0.22, false);
+            for _ in 0..30 {
+                if at(&out, "fired") == 1.0 {
+                    return Some(t - 100.0);
+                }
+                t += f64::from(DT);
+                if seek && t > 100.05 {
+                    t += 10.0; // a seek forward: the held strike is never shown
+                }
+                out = *s.advance(QUIET, t, DT, 1.0, 0.22, false);
+            }
+            None
+        };
+        assert_eq!(
+            fired_at(0.0, false),
+            Some(0.0),
+            "no latency: on the frame it is caught"
+        );
+        let late = fired_at(0.15, false).expect("held, then shown");
+        assert!((0.15..0.15 + f64::from(DT)).contains(&late), "{late}");
+        assert_eq!(fired_at(0.15, true), None);
     }
 
     #[test]
@@ -1826,15 +1896,51 @@ mod tests {
         let times = fired(&wrapped);
         assert_eq!(times.len(), 2, "{times:?}");
         assert!((times[0] - 0.5).abs() < 0.02 && (times[1] - 2.0).abs() < 0.02);
-        // A song that starts on a hit shows it on the first frame.
+        // A song that starts on a hit shows it one frame in: the first step only positions.
         let mut s = with_timeline(4.0, [0.3; 3], &[(0.0, 0.9)]);
-        assert_eq!(
-            at(
-                s.advance([0.0; 4], 1.0 / 60.0, DT, 1.0, 0.22, false),
-                "fired"
-            ),
-            1.0
+        let first = at(
+            s.advance([0.0; 4], 1.0 / 60.0, DT, 1.0, 0.22, false),
+            "fired",
         );
+        let second = at(
+            s.advance([0.0; 4], 2.0 / 60.0, DT, 1.0, 0.22, false),
+            "fired",
+        );
+        assert_eq!((first, second), (0.0, 1.0));
+    }
+
+    #[test]
+    fn a_paused_seek_just_after_an_attack_or_gesture_launches_nothing_until_it_plays() {
+        // 5 s is an ordinary attack, 10 s the gesture (9.8 s sits in its cooldown).
+        let mut s = with_shaped(20.0, |_| 0.6, &[(5.0, 0.3), (9.8, 0.5), (10.0, 0.95)]);
+        play(&mut s, 0.0, 1.0, 60.0, [0.0; 4]);
+        let launched = |o: &[f32; OUTPUT_LEN]| at(o, "fired") == 1.0 || breath_leaves(o);
+        for target in [5.05, 10.05] {
+            s.reset();
+            // The paused scene steps once at the new position and holds it.
+            let paused = *s.advance([0.0; 4], target, DT, 1.0, 0.22, false);
+            assert!(!launched(&paused), "nothing launches paused at {target}");
+            assert_eq!(at(&paused, "flash"), 0.0);
+            // Playing on, it launches on the next step (still within LATE).
+            let next = *s.advance([0.0; 4], target + f64::from(DT), DT, 1.0, 0.22, false);
+            assert!(launched(&next), "it launches on resume at {target}");
+        }
+    }
+
+    #[test]
+    fn a_held_live_strike_older_than_late_after_a_stall_is_dropped() {
+        let mut s = Signal::new();
+        run(&mut s, 99.0, 0.5, 1.0, false, |_| QUIET);
+        s.lag = 0.5;
+        assert_eq!(
+            at(s.advance(LOUD, 100.0, DT, 1.0, 0.22, false), "fired"),
+            0.0
+        );
+        s.advance(QUIET, 100.05, DT, 1.0, 0.22, false);
+        // A stall: no frame until 100.9, 0.4 s after the strike became audible (100.5).
+        let late = *s.advance(QUIET, 100.9, 0.1, 1.0, 0.22, false);
+        assert_eq!(at(&late, "fired"), 0.0, "a stale strike never flashes late");
+        assert_eq!(s.held_len, 0);
     }
 
     #[test]

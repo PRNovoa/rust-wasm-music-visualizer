@@ -1,5 +1,5 @@
 {
-  "method": "Compiled kernel (public/wasm) driven by the offline AnalyserNode equivalent (tools/offline/analyser.mjs), app defaults (storm 1, release 0.22). Tones: mean features after the first second; band = the largest band above 0.05. Levels: kicks every 0.5 s with off-beat hats at a recording level, scored within ±70 ms; withScan runs the song scan first (gain 0.7) and plays with its SONG values and timeline, as the app does. Controls: no strike exists, so onsets and flashes should be 0.",
+  "method": "Compiled kernel (public/wasm) driven by the offline AnalyserNode equivalent (tools/offline/analyser.mjs), app defaults (storm 1, release 0.22). Tones: mean features after the first second; band = the largest band above 0.05. Levels: kicks every 0.5 s with off-beat hats at a recording level, scored within ±70 ms; live plays as the app does without a scan (useSong(null, null, 1): features at the tuned gain 0.7); withScan runs the song scan first (gain 0.7) and plays with its SONG values and timeline, as the app does. Controls: no strike exists, so onsets and flashes should be 0.",
   "tones": [
     {
       "sampleRate": 44100,
@@ -375,8 +375,8 @@
     {
       "name": "bass drone and choir pads",
       "live": {
-        "onsets": 1,
-        "flashes": 1
+        "onsets": 0,
+        "flashes": 0
       },
       "withScan": {
         "onsets": 0,

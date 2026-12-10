@@ -4,9 +4,9 @@
   "strikes": 150,
   "totals": {
     "detector": {
-      "hits": 150,
-      "misses": 0,
-      "falseTriggers": 33
+      "hits": 149,
+      "misses": 1,
+      "falseTriggers": 31
     },
     "beatTracker": {
       "hits": 149,
@@ -26,7 +26,7 @@
       "detector": {
         "hits": 38,
         "misses": 0,
-        "falseTriggers": 1,
+        "falseTriggers": 0,
         "medianOffsetMs": 33.3,
         "maxOffsetMs": 33.3
       },
@@ -82,12 +82,14 @@
       "strikes": 24,
       "allow": {
         "falseTriggers": 1,
-        "why": "the pad swells in from total silence at 0 s; 0.15 s in, while the analyser window is still filling, its bass grows ~1.5x per frame like an attack"
+        "why": "the pad swells in from total silence at 0 s; 0.15 s in, while the analyser window is still filling, its bass grows ~1.5x per frame like an attack",
+        "misses": 1,
+        "whyMisses": "known limit (final audit N3): the quiet kick at 13.5 s sits on a drone of similar level and its attack spreads over three frames (bass 0.013, 0.020, 0.027); no frame beats the one before by 1.3x + 0.004, so neither live nor the scan fires"
       },
       "detector": {
-        "hits": 24,
-        "misses": 0,
-        "falseTriggers": 1,
+        "hits": 23,
+        "misses": 1,
+        "falseTriggers": 0,
         "medianOffsetMs": 33.3,
         "maxOffsetMs": 33.3
       },

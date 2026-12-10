@@ -1,5 +1,5 @@
 {
- "method": "tools/perf-baseline.mjs on the production preview of the final working tree (headless Chromium, ANGLE GL, --mute-audio). rtx2060 and intelUhd: 3 x 60 s per song at 1920x1080. intelUhdRepeat: 1 x 20 s, rerun cooler. intelUhd12e: same 20 s run on commit cdb8273 (Task 12e), to tell a regression from a hardware limit. intelUhd1400x860: the viewport of the Task 12 Intel rows. bareWebgl2: a blank WebGL2 page clearing every frame, same flags, 15 s, to rule out the browser/driver.",
+ "method": "tools/perf-baseline.mjs on the production preview of the final working tree (headless Chromium, ANGLE GL, --mute-audio). rtx2060 and intelUhd: 3 x 60 s per song at 1920x1080. intelUhdRepeat: 1 x 20 s, rerun cooler. intelUhd12e: same 20 s run on commit cdb8273 (Task 12e), to tell a regression from a hardware limit. intelUhd1400x860: the viewport of the Task 12 Intel rows. bareWebgl2: a blank WebGL2 page clearing every frame, same flags, 15 s: it holds 60 fps (one 33.3 ms frame), so the stalls come with the scene's load; it does not show whether the browser, ANGLE or the driver take part under that load. All runs except intelUhd12e measured the working tree before F14 (kernel sha256 21a734...); rtx2060Final and intelUhdFinal are the rerun on the final kernel (sha256 03eabf86...), after Codex round 3.",
  "rtx2060": {
   "measuredAt": "2026-12-10T00:31:24.249Z",
   "url": "http://127.0.0.1:5181/",
@@ -499,14 +499,14 @@
   "runs": 1,
   "seconds": 20,
   "warmupSeconds": 5,
-  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
-  "dirtyTree": true,
+  "commit": "cdb82737d4ab9f20a0b4babd9ae9a02321443004",
+  "dirtyTree": false,
   "sources": {
    "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
-   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/main.js": "02ea7ec71b727586d4d7b9538ec883242eb68529ca229d4572d9d82849cc8e77",
    "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
-   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
-   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+   "src/visualizers/night-sanctuary.js": "1539ae96df9569f13bdd4646d25005e79138c73007b8e9a3d161767cb0fe7965",
+   "public/wasm/visualizer_kernel.wasm": null
   },
   "songs": [
    {
@@ -581,7 +581,8 @@
     ],
     "errors": []
    }
-  ]
+  ],
+  "provenanceNote": "perf-baseline.mjs hashes the checkout it runs from, not the served build: this run served a production build of cdb8273 from a temporary worktree (port 5182), so commit and sources were replaced by that commit's file hashes (git show). The built wasm was not kept; its hash is unknown."
  },
  "intelUhd1400x860": {
   "measuredAt": "2026-12-10T00:48:48.031Z",
@@ -694,6 +695,383 @@
   "p50Ms": 16.7,
   "p95Ms": 16.7,
   "maxMs": 33.3,
-  "over20ms": 1
+  "over20ms": 1,
+  "procedure": "headless Chromium (Playwright), flags --no-sandbox --enable-webgl --ignore-gpu-blocklist --use-gl=angle --use-angle=gl --mute-audio, no PRIME variables (the integrated GPU), viewport 1920x1080, one 1920x1080 WebGL2 canvas cleared to a random colour every requestAnimationFrame for 15 s; frame gaps from the rAF timestamps.",
+  "measuredOn": "2026-12-10, between the Intel runs above"
+ },
+ "rtx2060Final": {
+  "measuredAt": "2026-12-10T02:38:31.792Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {
+   "__NV_PRIME_RENDER_OFFLOAD": "1",
+   "__GLX_VENDOR_LIBRARY_NAME": "nvidia"
+  },
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 3,
+  "seconds": 60,
+  "warmupSeconds": 5,
+  "commit": "a8f7952aab715e7d3b3e75a216de128077c55d70",
+  "dirtyTree": true,
+  "sourcesAre": "files of the checkout running this script, not read from the served build",
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "03eabf86f64bcbe8872d447899f77ef3a9651689db3c164a757f76d72ee9b57f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.79,
+     "models": 1.184,
+     "revealDone": 4.027,
+     "songScan": 0.63
+    },
+    "scanMs": 628,
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 84.96,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.384,
+     "models": 0.84,
+     "revealDone": 3.681,
+     "songScan": 3.508
+    },
+    "scanMs": 3504,
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.208
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.208
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.208
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "intelUhdFinal": {
+  "measuredAt": "2026-12-10T02:45:15.739Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {},
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 3,
+  "seconds": 60,
+  "warmupSeconds": 5,
+  "commit": "a8f7952aab715e7d3b3e75a216de128077c55d70",
+  "dirtyTree": true,
+  "sourcesAre": "files of the checkout running this script, not read from the served build",
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "03eabf86f64bcbe8872d447899f77ef3a9651689db3c164a757f76d72ee9b57f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.612,
+     "models": 1.921,
+     "revealDone": 6.866,
+     "songScan": 0.668
+    },
+    "scanMs": 666,
+    "samples": [
+     {
+      "frames": 1458,
+      "meanFps": 24.27,
+      "p50": 16.7,
+      "p95": 416.5,
+      "p99": 466.6,
+      "max": 483.4,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.29,
+      "tension": 0.03
+     },
+     {
+      "frames": 1486,
+      "meanFps": 24.91,
+      "p50": 16.7,
+      "p95": 399.9,
+      "p99": 450,
+      "max": 483.4,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.036
+     },
+     {
+      "frames": 1436,
+      "meanFps": 24.1,
+      "p50": 16.7,
+      "p95": 416.6,
+      "p99": 466.7,
+      "max": 500.1,
+      "over20ms": 84,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.01,
+      "tension": 0.035
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.284,
+     "models": 0.857,
+     "revealDone": 5.786,
+     "songScan": 3.767
+    },
+    "scanMs": 3759,
+    "samples": [
+     {
+      "frames": 1485,
+      "meanFps": 24.66,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 450,
+      "max": 466.7,
+      "over20ms": 87,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.24,
+      "tension": 0.272
+     },
+     {
+      "frames": 1519,
+      "meanFps": 25.41,
+      "p50": 16.7,
+      "p95": 383.3,
+      "p99": 433.4,
+      "max": 466.7,
+      "over20ms": 86,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.298
+     },
+     {
+      "frames": 1484,
+      "meanFps": 24.85,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 450,
+      "max": 483.4,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.294
+     }
+    ],
+    "errors": []
+   }
+  ]
  }
 }

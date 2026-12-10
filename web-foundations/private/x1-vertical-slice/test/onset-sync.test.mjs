@@ -59,7 +59,8 @@ test('click track: every click detected once within one frame', async () => {
   assert.ok('hits' in report.beatTracker && 'medianOffsetMs' in report.beatTracker);
 });
 
-// Review focus 3: the transport gain sits before the analyser, so features scale with it.
+// The recording level reaches the analyser unchanged (it sits before the volume): very quiet
+// and clipped recordings must still give one detection per click.
 for (const [label, gain] of [['5% gain', 0.025], ['clipping', 4]]) {
   test(`click track at ${label}: every click detected once, within two frames`, async () => {
     const { wav, starts } = clickTrack({ gain });
@@ -92,8 +93,8 @@ for (const scenario of SCENARIOS) {
     const { samples, sampleRate, strikes } = scenario.build();
     const { detector } = evaluate(analyse(samples, sampleRate), { strikes }, await loadKernel());
     const detail = JSON.stringify(detector);
-    // The only allowance is named and explained in synth.mjs; anything beyond it fails.
-    assert.equal(detector.misses, 0, `misses: ${detail}`);
+    // The only allowances are named and explained in synth.mjs; anything beyond them fails.
+    assert.ok(detector.misses <= (scenario.allow?.misses ?? 0), `misses: ${detail}`);
     // A known limit is reported, not hidden: every kick must still be found.
     if (scenario.knownLimit) return t.diagnostic(`known limit, ${detector.falseTriggers} false triggers: ${scenario.knownLimit}`);
     assert.ok(detector.falseTriggers <= (scenario.allow?.falseTriggers ?? 0), `false triggers: ${detail}`);

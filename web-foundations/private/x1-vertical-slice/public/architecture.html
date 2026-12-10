@@ -69,7 +69,7 @@ figure{margin:2em 0}svg{width:100%;height:auto}figcaption{color:#c0d1c8;font-siz
 <tr><td><code>swarm</code></td><td>The fireflies: roaming, perching, the gather and the return current, and the pollen.</td></tr>
 <tr><td><code>camera</code>, <code>quality</code></td><td>The composed camera; the authored render settings, letterbox and loading reveal.</td></tr>
 </tbody></table>
-<p>The kernel has no dependencies and no global state: each stateful part is one allocation JavaScript creates and frees (<code>signal_new</code>, <code>swarm_new</code>, <code>camera_new</code>, <code>quality_new</code>, <code>prescan_new</code>); nothing is allocated per frame. Hostile numbers (NaN, infinities) count as silence. 220 native Rust tests and a test of the compiled Wasm (57 exports) check the same API.</p>
+<p>The kernel has no dependencies and no global state: each stateful part is one allocation JavaScript creates and frees (<code>signal_new</code>, <code>swarm_new</code>, <code>camera_new</code>, <code>quality_new</code>, <code>prescan_new</code>); nothing is allocated per frame. Hostile numbers (NaN, infinities) count as silence. 223 native Rust tests and a test of the compiled Wasm (57 exports) check the same API.</p>
 
 <h2>Time</h2>
 <p>Everything that follows the music uses media time, so pause freezes the scene, and a paused, settled scene is not redrawn. A seek, a new file or a loop wrap resets the signal's history (the song's grid and the flash limit stay). Frames depend on the browser's schedule and the output latency is the browser's estimate (Bluetooth speakers may add more), so the sync is frame-accurate, not sample-accurate.</p>

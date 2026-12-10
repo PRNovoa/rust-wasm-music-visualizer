@@ -164,7 +164,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
     <div class="arrow">→</div>
     <div class="card"><h3>Three.js</h3><p class="small">solo copia valores<br><code>visualizer.update()</code></p></div>
   </div>
-  <p class="small" style="margin-top:18px">JavaScript solo toca APIs del navegador: audio, archivos, worker y WebGL. Sin dependencias en Rust; nada se asigna por fotograma.</p>
+  <p class="small" style="margin-top:18px">JavaScript solo toca APIs del navegador: audio, archivos, worker y WebGL. Sin dependencias en Rust; el núcleo no reserva memoria por fotograma.</p>
   <div class="foot"><span>public/architecture.html («See how it works» en la app)</span><span>5 / 12</span></div>
 </section>
 
@@ -182,12 +182,12 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
       <ul class="list" style="margin-top:16px">
         <li><span>NaN</span>Entradas hostiles cuentan como silencio</li>
         <li><span>≤3</span>Nunca más de 3 destellos por segundo, en tiempo de medio y real</li>
-        <li><span>0</span>Ninguna asignación por fotograma</li>
+        <li><span>0</span>El núcleo no reserva memoria por fotograma</li>
       </ul>
     </div>
     <div style="display:flex; flex-direction:column; gap:12px">
-      <div class="card rust"><h3>Pruebas</h3><p class="small">220 pruebas nativas en Rust · 57 exportaciones del Wasm compilado comprobadas · 67 pruebas de JS · 60 de navegador (con GPU real y sin ella)</p></div>
-      <div class="card"><h3>Ejemplo</h3><p class="small"><code>never more than 3 flashes in any 1 s window</code> y <code>no per-frame allocation</code> (10 000 pasos sin que crezca la memoria), en <code>test/signal.test.mjs</code></p></div>
+      <div class="card rust"><h3>Pruebas</h3><p class="small">223 pruebas nativas en Rust · 57 exportaciones del Wasm compilado comprobadas · 67 pruebas de JS · 60 de navegador (con GPU real y sin ella)</p></div>
+      <div class="card"><h3>Ejemplo</h3><p class="small"><code>never more than 3 flashes in any 1 s window</code> y <code>no per-frame allocation</code> (10 000 pasos sin que crezca la memoria Wasm), en <code>test/signal.test.mjs</code></p></div>
     </div>
   </div>
   <div class="foot"><span>cargo test · node test/wasm-abi.mjs · node --test · playwright</span><span>6 / 12</span></div>
@@ -199,11 +199,11 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <h2>Comprobado con señales cuyo resultado se conoce</h2>
   <div class="grid g3">
     <div class="card"><div class="num">16/16</div><p class="small" style="margin-top:8px">tonos puros de 30 Hz a 15 kHz, cada uno en la banda esperada, a 44,1 y 48 kHz (por encima de 10 kHz, ninguna).</p></div>
-    <div class="card"><div class="num">150/150</div><p class="small" style="margin-top:8px">golpes detectados en seis canciones sintéticas (BeatTracker de la plantilla: 149/150, con 50 falsos frente a 33).</p></div>
+    <div class="card"><div class="num">149/150</div><p class="small" style="margin-top:8px">golpes detectados en vivo en seis canciones sintéticas, con 31 falsos (BeatTracker de la plantilla: 149/150, con 50).</p></div>
     <div class="card"><div class="num">0,02 %</div><p class="small" style="margin-top:8px">error máximo de tempo de la rejilla en canciones de 70 a 174 BPM; tiempo fuerte a 1–7 ms.</p></div>
   </div>
   <div class="grid g2" style="margin-top:20px">
-    <div class="card"><h3>Controles negativos</h3><p class="small">Silencio, ruido constante, una nota grave sostenida e hi-hats solos: 0 golpes, 0 destellos. Un fondo de coros: 1 en vivo (su entrada desde el silencio), 0 con el escaneo.</p></div>
+    <div class="card"><h3>Controles negativos</h3><p class="small">Silencio, ruido constante, una nota grave sostenida e hi-hats solos: 0 golpes, 0 destellos. Y un fondo de coros con un bajo sostenido: 0.</p></div>
     <div class="card"><h3>Nivel de grabación</h3><p class="small">De 0 a −30 dB: 37/37 golpes y 0 falsos. Con el escaneo, a 0 ms de su hora hasta −20 dB.</p></div>
   </div>
   <p class="measured" style="margin-top:14px">Medido · final-audit-sync.json · onset-benchmark.json · 12c-timeline.json</p>
@@ -226,7 +226,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
       </ul>
     </div>
     <div style="display:flex; flex-direction:column; gap:12px">
-      <div class="card"><div class="num">22,6 ms</div><p class="small" style="margin-top:6px">mediana entre el golpe y el fotograma que lo decide: 24 de 24 golpes fuera de la rejilla de 60 Hz, versión final, RTX 2060. Latencia de salida que estima el navegador: 40 ms.</p></div>
+      <div class="card"><div class="num">22,6 ms</div><p class="small" style="margin-top:6px">mediana entre el golpe y el fotograma que lo decide: 24 de 24 golpes fuera de la rejilla de 60 Hz, versión final, RTX 2060. Latencia de salida que estima el navegador: 32–40 ms.</p></div>
       <p class="small dim">Precisión de fotograma, no de muestra. La latencia del altavoz o del Bluetooth no se mide.</p>
     </div>
   </div>
@@ -257,7 +257,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <h2>Lo que no se hizo, y por qué</h2>
   <div class="grid g2">
     <div class="card"><h3>Niebla volumétrica → capas</h3><p class="small">Luz real dentro de la niebla, pero coste en cada píxel, con la Intel ya en unos 24 ms de GPU. Las capas aditivas cuestan menos de 1 ms. (No se midió la volumétrica: se descartó por el presupuesto medido).</p></div>
-    <div class="card"><h3>BeatTracker → detector en Rust</h3><p class="small">El de la plantilla compara con la media reciente. El de Rust tiene umbral adaptativo y bloqueo: 33 falsos frente a 50 con los mismos golpes.</p></div>
+    <div class="card"><h3>BeatTracker → detector en Rust</h3><p class="small">El de la plantilla compara con la media reciente. El de Rust tiene umbral adaptativo y bloqueo: 31 falsos frente a 50 con los mismos golpes.</p></div>
     <div class="card"><h3>Niveles de calidad → una escena</h3><p class="small">El regulador automático y la escena baja se quitaron: un equipo lento dibuja lo mismo, a menos FPS (en la Intel, a tirones). El modelo 1k sobrante también se quitó.</p></div>
     <div class="card"><h3>El claro reflectante</h3><p class="small">Un estanque espejo bajo Titania, propuesto por los agentes. Se descartó (decisión del 9-12-2026).</p></div>
   </div>
@@ -292,7 +292,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
   <h2>Lo que todavía no hace bien</h2>
   <div class="grid g2">
     <div style="display:flex; flex-direction:column; gap:12px">
-      <div class="card"><h3>Bajo pulsado</h3><p class="small">Con una sola banda de graves, un bajo pulsado parece un bombo: 31 falsos en la canción sintética completa.</p></div>
+      <div class="card"><h3>Bajo pulsado</h3><p class="small">Con una sola banda de graves, un bajo pulsado parece un bombo: sus 31 falsos son los de toda la prueba. Y un bombo flojo sobre un bajo sostenido de nivel parecido se pierde si su ataque se reparte en tres fotogramas (1 de 150).</p></div>
       <div class="card"><h3>Una rejilla por canción</h3><p class="small">Si el tempo cambia, la rejilla es la del tempo principal y el seguimiento en vivo cubre el resto (35 % en la prueba 120 → 96 BPM).</p></div>
       <div class="card"><h3>Sincronía de fotograma</h3><p class="small">No de muestra; la latencia del altavoz es una estimación del navegador.</p></div>
     </div>

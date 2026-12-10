@@ -6,22 +6,22 @@
     "n": 24,
     "medianMs": 22.6,
     "minMs": 2.3,
-    "maxMs": 38.6
+    "maxMs": 37.7
   },
   "live": {
     "n": 24,
-    "medianMs": 19.6,
-    "minMs": 12,
-    "maxMs": 31.6
+    "medianMs": 22.4,
+    "minMs": 12.4,
+    "maxMs": 32.7
   },
   "output": {
-    "reportedOutputLatencyMs": 40,
+    "reportedOutputLatencyMs": 32,
     "reportedBaseLatencyMs": 10.7,
     "outputTimestamp": {
       "n": 720,
-      "medianMs": 36.1,
-      "minMs": 17.7,
-      "maxMs": 47.8
+      "medianMs": 35,
+      "minMs": 21.5,
+      "maxMs": 47
     }
   },
   "frameInterval": {
@@ -34,14 +34,14 @@
   "stallMs": 0,
   "mediaCovered": [
     0,
-    13.97
+    13.96
   ],
-  "frames": 844,
+  "frames": 843,
   "missedKicks": [],
   "mediaMinusContextDrift": {
     "n": 720,
-    "medianMs": 1.5,
-    "minMs": -9.1,
-    "maxMs": 1.5
+    "medianMs": 10.7,
+    "minMs": 0,
+    "maxMs": 10.7
   }
 }
