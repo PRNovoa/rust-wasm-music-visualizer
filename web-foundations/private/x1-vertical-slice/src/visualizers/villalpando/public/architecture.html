@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>From sound to sculpture — Tidal Orrery</title><link rel="icon" href="data:,"><style>
+:root{color-scheme:dark;background:#090f10;color:#eef5ef;font:17px/1.65 system-ui,sans-serif}*{box-sizing:border-box}body{max-width:76ch;margin:auto;padding:32px 24px 64px}h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;font-weight:500}h2{margin-top:2em;font-size:1.3rem}a{color:#8fe9b7;text-underline-offset:4px}code{color:#e5b778;font-size:.9em;overflow-wrap:anywhere}li{margin:.6em 0}:focus-visible{outline:3px solid #e5b778;outline-offset:4px}table{width:100%;border-collapse:collapse}td,th{padding:12px 6px;text-align:left;border-bottom:1px solid #38524a}p{color:#c0d1c8}footer{margin-top:3em;font-size:.85rem}
+</style></head><body>
+<a href="./">Return to the instrument</a>
+<h1>From sound to sculpture</h1>
+<p>Tidal Orrery is a kinetic sculpture driven by your recording. The mappings are <strong>Designed</strong>; feature readings are <strong>Computed</strong>. The sculpture does not simulate the physics of sound or planets.</p>
+<h2>Follow one frame</h2>
+<ol>
+<li><strong>The browser decodes your file.</strong> A local Blob URL gives an <code>HTMLAudioElement</code> access to the selected recording. There is no upload.</li>
+<li><strong>Web Audio measures the sound.</strong> The element feeds a gain node, then an analyser, then your speakers. Gain affects what you hear and what the sculpture sees. Mute sets gain to zero.</li>
+<li><strong>JavaScript normalizes four continuous features.</strong> RMS measures overall waveform energy. Low sums frequency-bin power from 35–250 Hz, mid from 250–2000 Hz, and high from 2–10 kHz. Each becomes a number between zero and one. The readings are relative, not calibrated decibels.</li>
+<li><strong>A small rhythm tracker estimates tempo.</strong> <code>src/rhythm.js</code> compares repeated low-band rises against an adaptive <code>baseline × thresholdFactor</code>. It emits a bounded <code>bpm</code> estimate and a short <code>beatPulse</code>. This is an explainable onset detector, not a metronome or production-grade tempo engine.</li>
+<li><strong>Rust smooths and maps numbers.</strong> JavaScript supplies each previous value, the new feature, and elapsed seconds. Rust returns a smooth value, then maps it into a bounded visual range. Rust owns no browser resources.</li>
+<li><strong>Three.js renders the result.</strong> Hinges open, the core expands, materials change colour by band, and beat pulses brighten the marker and moon. A perspective camera, lit materials, depth testing and shadows make their spatial relationships visible.</li>
+</ol>
+<h2>Every Rust function</h2>
+<table><thead><tr><th>Function</th><th>Beginner's explanation</th></tr></thead><tbody>
+<tr><td><code>unit(value)</code></td><td>Internal guard: keep a number in 0–1. Invalid numbers become zero.</td></tr>
+<tr><td><code>smooth(previous, input, delta_seconds, tau_seconds)</code></td><td>Move toward the new value gently. Tau is the time to cover about 63% of the remaining distance. Using seconds makes the response comparable at different refresh rates. A frame gap is capped at 0.1 seconds.</td></tr>
+<tr><td><code>aperture(rms)</code></td><td>Turn energy into a hinge angle between 0.12 and 1.22 radians.</td></tr>
+<tr><td><code>core_scale(bass)</code></td><td>Turn bass into a scale multiplier between 0.72 and 1.30.</td></tr>
+<tr><td><code>radiance(high)</code></td><td>Turn high-frequency energy into emissive intensity between 0.15 and 1.25 (Designed).</td></tr>
+<tr><td><code>assembly_twist(mid)</code></td><td>Turn mid-band energy into assembly yaw amplitude between 0 and 0.55 radians (Designed).</td></tr>
+</tbody></table>
+<p>Every mapping is a <strong>declared correspondence</strong>: Measured/Computed features enter Rust; Designed ranges leave. The Platonic icosahedron in the scene is Designed sculpture grammar, not a claim that the recording is a vibrating solid.</p>
+<p>There is no hidden global state. Reset means setting the previous values to zero. Native Rust tests and a real Wasm test exercise the same API.</p>
+<h2>Time, silence and motion</h2>
+<p>Audio time explains the music relationship; a separate authored motion clock keeps the sculpture gently orbiting when playback is paused. Identical motion time and feature values give identical geometry. Live analyser samples can differ across browser schedules, so this is not sample-accurate synchronization. Reduced motion fixes spatial animation and retains slowly smoothed lighting.</p>
+<h2>Web Audio design decisions (teaching path)</h2>
+<p>These decisions come from the author's Vibrasolids / First Light control-clock practice and the studio Web Audio reading path. This demo is a listening sculpture, not a sequencer or AudioWorklet synth — the same boundaries still apply.</p>
+<table><thead><tr><th>Decision</th><th>In this instrument</th></tr></thead><tbody>
+<tr><td>One graph, one <code>AudioContext</code></td><td><code>AudioTransport</code> owns the element → gain → analyser → destination chain. No second context for meters or UI.</td></tr>
+<tr><td>Audio clock ≠ JS timers ≠ rAF</td><td>Gain uses <code>AudioParam.setTargetAtTime(..., context.currentTime, …)</code>. Drawing uses <code>requestAnimationFrame</code> only for cadence. Never schedule sound with <code>setTimeout</code>.</td></tr>
+<tr><td>Four labelled times</td><td><strong>Track</strong> (<code>HTMLMediaElement.currentTime</code>, seekable) · <strong>Context</strong> (<code>AudioContext.currentTime</code>, automation) · <strong>Display Δ</strong> (capped rAF seconds for Rust <code>smooth</code>) · <strong>Authored <code>motionTime</code></strong> (idle orbit). Optional presentation estimate via <code>getOutputTimestamp</code>, else a labelled latency fallback — see <code>src/clocks.js</code>.</td></tr>
+<tr><td>Analyser @ display rate</td><td>Features are read once per animation frame. That is Measured energy for sculpture, not sample-locked AV sync.</td></tr>
+<tr><td>Graphics never own the audio clock</td><td>Three.js samples mapped state; dropped frames skip draws; they do not invent a second sound timeline.</td></tr>
+<tr><td>Tidal resonance (Designed)</td><td>Cage yaw, inner-ring twist and plinth-rim breath use <code>sin(trackPhase − motionPhase)</code> — interference of track time and authored <code>motionTime</code>. Colour pulls toward coral-red (<code>#ffb099</code> family) and purple/magenta (moon lavender + inverted mint). Pause freezes the track term. Teaching visualization of two clocks — not DAC lock or <code>getOutputTimestamp</code>.</td></tr>
+</tbody></table>
+<p>Open the live instrument with <code>?test=1</code> and inspect <code>orreryTest().clocks</code> for the labelled snapshot. The readings strip shows the same clocks while you play.</p>
+<h2>Your student visualizer</h2>
+<p>The implemented module exports <code>createVisualizer({ scene, THREE, features, options })</code>. It creates one owned group and returns <code>update({ values, time, motionTime, delta, reducedMotion })</code>, <code>resize({ width, height, pixelRatio })</code> and <code>dispose()</code>.</p>
+<table><thead><tr><th>Feature</th><th>Meaning</th><th>Suggested visual use</th></tr></thead><tbody>
+<tr><td><code>features.rms</code></td><td>relative overall energy</td><td>global scale or aperture</td></tr>
+<tr><td><code>features.bass</code></td><td>35–250 Hz</td><td>weight, expansion, warm colour</td></tr>
+<tr><td><code>features.mid</code></td><td>250–2000 Hz</td><td>rotation, deformation, hue</td></tr>
+<tr><td><code>features.high</code></td><td>2–10 kHz</td><td>emissive light, edge colour, sparkle</td></tr>
+<tr><td><code>features.bpm</code></td><td>bounded onset-based estimate</td><td>tempo label or phase choice</td></tr>
+<tr><td><code>features.beatPulse</code></td><td>short 0–1 onset pulse</td><td>ring burst, flash, bounded accent</td></tr>
+</tbody></table>
+<pre><code>export function createVisualizer({ scene, THREE, features, options }) {
+  const root = new THREE.Group();
+  scene.add(root);
+  return {
+    update({ time, motionTime, delta, reducedMotion }) {
+      root.rotation.y = motionTime * 0.2 + features.mid * time * 0.1;
+      // Map bass, mid, high and beatPulse deliberately.
+    },
+    resize() {},
+    dispose() { scene.remove(root); },
+  };
+}</code></pre>
+<h3>How to read this factory</h3>
+<ol>
+<li><code>export function</code> makes the module’s entry point importable by the host. The host calls this once after it has created the shared scene.</li>
+<li><code>{ scene, THREE, features, options }</code> is the dependency boundary. The host supplies the scene graph, the Three.js namespace, the live analysis object and optional configuration. The module does not create a second audio graph.</li>
+<li><code>new THREE.Group()</code> creates the module’s ownership boundary. Every mesh, light and listener created by the module belongs under this group.</li>
+<li><code>update(...)</code> runs once per animation frame. Use <code>features</code> for sound, <code>time</code> for media position, <code>motionTime</code> for authored continuous motion, and <code>reducedMotion</code> to suppress spatial animation.</li>
+<li><code>resize(...)</code> is for module-specific resources such as shader resolution. The host still owns the camera and renderer size.</li>
+<li><code>dispose()</code> is the cleanup promise: remove the group and release every resource created by the module exactly once.</li>
+</ol>
+<p>Read the complete reference implementation in <a href="https://github.com/ruvebal/rust-wasm-music-visualizer/blob/main/web-foundations/private/x1-vertical-slice/src/visualizers/tidal-orrery.js"><code>src/visualizers/tidal-orrery.js</code></a>. Continue with <a href="https://ruvebal.github.io/web-atelier-udit/lessons/en/rust-wasm-music-visualizer/l1-rust-browser-boundary/">L1 · Rust/browser boundary</a> for the host contract, <a href="https://ruvebal.github.io/web-atelier-udit/lessons/en/rust-wasm-music-visualizer/l2-audio-features/">L2 · audio features</a> for <code>features</code>, <a href="https://ruvebal.github.io/web-atelier-udit/lessons/en/rust-wasm-music-visualizer/l3-gpu-3d/">L3 · GPU/3D</a> for the owned scene, and <a href="https://ruvebal.github.io/web-atelier-udit/lessons/en/rust-wasm-music-visualizer/l4-clocks-controls/">L4 · clocks and controls</a> for <code>time</code>, <code>motionTime</code> and interaction.</p>
+<ul><li>Read the smoothed normalized features and bounded values. Modify only your group's objects and resources.</li><li>The host owns the scene, renderer, camera, audio, and animation loop. Do not create a second loop or audio graph.</li><li>Resize updates only module-specific resources such as shader resolution; the host updates the camera and canvas.</li><li>Dispose removes the group and frees each owned geometry, material, texture and listener once. Shared geometry must not be freed twice.</li></ul>
+<p>Replace the module import in <code>src/main.js</code> to build your own. Runtime URL plugin loading is a <strong>future extension</strong>, not a finished plugin system. If you add a moon or satellite, attach it to an intentional group or wire; never let it float as an unexplained free object. Check that the full orbit clears the plinth and floor.</p>
+<h2>Research and extension boundary</h2>
+<p>The baseline includes beat estimation so students can inspect and test the complete path. FFT is useful but not mandatory for BPM: spectral flux plus autocorrelation, wavelet envelopes, or classical DSP libraries are valid research extensions. Tune and document the threshold factor, show one false positive or missed beat, and do not describe aubio as machine learning without evidence.</p>
+<p>Engineering lessons were adapted from the author's Vibrasolids / First Light project: explicit boundaries, audio-addressed time, resource cleanup and honest labels for designed mappings. No synthesis engine or research tables are included.</p>
+<footer>Rubén Vega Balbás, PhD · ruvebal@crea-comm.net · UDIT</footer>
+</body></html>
