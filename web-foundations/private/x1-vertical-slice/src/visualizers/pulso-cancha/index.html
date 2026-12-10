@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="El Pulso de la Cancha: instrumento audiovisual inmersivo a pantalla completa con jugador, gradas y público reactivo en Rust/WebAssembly y Three.js WebGL2."
+    />
+    <link rel="icon" href="data:," />
+    <title>El Pulso de la Cancha — Hacer Visible el Sonido</title>
+  </head>
+  <body>
+    <main class="arena-viewport">
+      <noscript>
+        <p class="noscript-banner">Este instrumento requiere JavaScript y WebGL2 para procesar audio local y renderizar la pista 3D.</p>
+      </noscript>
+
+      <!-- Escenario 3D a pantalla completa (100% de la ventana, sin menú lateral) -->
+      <section class="stage" aria-label="Pista y gradas 3D a pantalla completa">
+        <canvas
+          id="scene"
+          tabindex="0"
+          aria-label="Cancha completa de baloncesto con jugador botando al ritmo, canasta de cristal y gradas con público reactivo. Arrastra para orbitar y usa la rueda para acercar."
+          aria-describedby="mapping-note"
+        ></canvas>
+        <p id="model-warning" class="model-warning" role="status" aria-live="polite" hidden></p>
+        <p id="render-error" role="alert" hidden></p>
+      </section>
+
+      <!-- Capa HUD flotante perimetral: deja todo el centro de la cancha y las gradas despejados -->
+      <div class="hud-overlay">
+        <header class="hud-topbar">
+          <div class="hud-scoreboard">
+            <div class="brand-row">
+              <h1>El Pulso de la Cancha</h1>
+              <span class="badge-fps" id="fps-readout">Iniciando WebGL2…</span>
+              <span
+                class="onset-badge"
+                id="onset-badge"
+                title="Regla de ataque (onset) con histéresis en graves: distingue golpes transitorios de un grave continuo"
+              >
+                <span class="onset-led" id="onset-led" aria-hidden="true"></span>
+                <span id="onset-readout">Onsets: 0</span>
+              </span>
+              <span
+                class="clock-badge"
+                id="clock-readout"
+                title="Separación explícita de relojes (L4): tiempo de audio vs reloj continuo de renderizado"
+              >
+                Audio 0:00.0 · Visual 0.0s
+              </span>
+            </div>
+            <p class="status" id="status" role="status" aria-live="polite">Cargando motor Rust/Wasm…</p>
+
+            <!-- Telemetría compacta tipo marcador deportivo -->
+            <div class="hud-telemetry" aria-label="Métricas de audio y física Rust">
+              <div class="tele-pill" title="Energía RMS global">
+                <label for="rms-meter">RMS</label>
+                <meter id="rms-meter" min="0" max="1" value="0"></meter>
+                <output id="rms-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Potencia espectral graves (35–250 Hz)">
+                <label for="low-meter">Graves</label>
+                <meter id="low-meter" min="0" max="1" value="0"></meter>
+                <output id="low-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Potencia espectral medios (250–2000 Hz, voces/melodía)">
+                <label for="mid-meter">Medios</label>
+                <meter id="mid-meter" min="0" max="1" value="0"></meter>
+                <output id="mid-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Potencia espectral agudos (2–10 kHz)">
+                <label for="high-meter">Agudos</label>
+                <meter id="high-meter" min="0" max="1" value="0"></meter>
+                <output id="high-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill accent" title="Altura normalizada del balón">
+                <label for="bounce-meter">Bote</label>
+                <meter id="bounce-meter" min="0" max="1" value="0"></meter>
+                <output id="bounce-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Impacto en parqué">
+                <label for="impact-meter">Pista</label>
+                <meter id="impact-meter" min="0" max="1" value="0"></meter>
+                <output id="impact-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Flexión atlética del jugador">
+                <label for="crouch-meter">Postura</label>
+                <meter id="crouch-meter" min="0" max="1" value="0"></meter>
+                <output id="crouch-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill accent" title="Euforia individual en la grada (banda de medios)">
+                <label for="crowd-meter">Grada</label>
+                <meter id="crowd-meter" min="0" max="1" value="0"></meter>
+                <output id="crowd-output" aria-live="off">0%</output>
+              </div>
+              <div class="tele-pill" title="Destello en tablero, aro y flashes">
+                <label for="rim-meter">Aro</label>
+                <meter id="rim-meter" min="0" max="1" value="0"></meter>
+                <output id="rim-output" aria-live="off">0%</output>
+              </div>
+            </div>
+          </div>
+
+          <div class="hud-top-actions">
+            <span id="motion-note" class="motion-pill">Arrastra para orbitar · Rueda para zoom</span>
+            <div class="camera-presets" role="group" aria-label="Planos de cámara de retransmisión">
+              <button id="cam-wide" type="button" aria-pressed="true" aria-label="Plano general de cancha y gradas">
+                General <kbd>1</kbd>
+              </button>
+              <button id="cam-court" type="button" aria-pressed="false" aria-label="Plano a pie de pista junto al bote">
+                Pie de pista <kbd>2</kbd>
+              </button>
+              <button id="cam-bleachers" type="button" aria-pressed="false" aria-label="Plano enfocado a la grada y tablero">
+                Grada <kbd>3</kbd>
+              </button>
+            </div>
+            <button id="view-reset" type="button" aria-label="Centrar cámara en posición inicial">
+              Centrar vista
+            </button>
+            <button id="hud-toggle" type="button" aria-expanded="true" aria-controls="tuning-strip" aria-label="Mostrar u ocultar ajustes físicos">
+              Ajustes <kbd>H</kbd>
+            </button>
+            <button id="help-toggle" type="button" aria-expanded="false" aria-controls="help" aria-label="Mostrar u ocultar ayuda de controles">
+              Controles <kbd>?</kbd>
+            </button>
+          </div>
+        </header>
+
+        <!-- Modal flotante de ayuda accesible -->
+        <section id="help" class="help-modal" hidden aria-labelledby="help-heading">
+          <div class="help-header">
+            <h2 id="help-heading" tabindex="-1">Escuchar la pista y las gradas</h2>
+            <button id="help-close" type="button" aria-label="Cerrar panel de ayuda">Cerrar</button>
+          </div>
+          <p>
+            La escena ocupa toda la pantalla sin paneles laterales y separa 4 bandas espectrales: los graves y sus ataques
+            (<em>onsets</em>) impulsan el bote de la mano al parqué; los medios (250–2000 Hz, voces y melodía) animan
+            individualmente a los 31 espectadores de la grada; el nivel RMS flexiona al jugador e ilumina el foco cenital;
+            y los agudos provocan cambios de mano (<em>crossover</em>) y destellos en el tablero. <strong>Sincr. onsets</strong>
+            permite comparar en vivo la cadencia sincronizada a ataques reales frente a la cadencia libre, y
+            <strong>Movimiento reducido</strong> fija toda la geometría manteniendo únicamente la respuesta lumínica.
+          </p>
+          <dl class="shortcuts">
+            <div><dt><kbd>Espacio</kbd></dt><dd>Reproducir / pausar</dd></div>
+            <div><dt><kbd>L</kbd></dt><dd>Alternar bucle</dd></div>
+            <div><dt><kbd>M</kbd></dt><dd>Silenciar / activar</dd></div>
+            <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Avanzar / retroceder 5 s</dd></div>
+            <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Ganancia ±5%</dd></div>
+            <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Planos de cámara</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Reiniciar simulación</dd></div>
+            <div><dt><kbd>H</kbd></dt><dd>Plegar / desplegar ajustes</dd></div>
+            <div><dt><kbd>?</kbd></dt><dd>Mostrar / cerrar ayuda</dd></div>
+          </dl>
+          <p class="help-footnote">
+            Los controles enfocados conservan sus teclas nativas. Las barras de graves miden potencia espectral
+            (35–250 Hz); los impactos se sincronizan con una regla separada de detección de <em>onsets</em> con histéresis.
+          </p>
+        </section>
+
+        <!-- Consola inferior flotante tipo retransmisión (sustituye al antiguo menú lateral) -->
+        <section class="hud-dock" aria-labelledby="controls-heading">
+          <h2 id="controls-heading" class="sr-only">Transporte de audio y física de cancha</h2>
+
+          <div class="mobile-stage-bar">
+            <button id="stage-play" class="stage-play primary" type="button" disabled aria-label="Reproducir o pausar desde el escenario">
+              Reproducir
+            </button>
+          </div>
+
+          <div class="dock-transport">
+            <div class="transport-buttons">
+              <button class="primary" id="play" type="button" disabled aria-label="Reproducir o pausar">
+                Reproducir
+              </button>
+              <button id="mute" type="button" aria-pressed="false" aria-label="Silenciar salida de audio">
+                Silenciar
+              </button>
+              <button id="reset" type="button" aria-label="Reiniciar pista, simulación y controles">
+                Reiniciar
+              </button>
+            </div>
+
+            <div class="timeline-block">
+              <div class="timeline-meta">
+                <span id="track-name" class="track-title">Señal de prueba de estudio</span>
+                <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output>
+              </div>
+              <input
+                id="seek"
+                type="range"
+                min="0"
+                max="1"
+                step="0.1"
+                value="0"
+                disabled
+                aria-label="Posición temporal en la pista"
+              />
+            </div>
+
+            <div class="source-pills">
+              <label class="file-pill" for="file">
+                <span>Subir audio</span>
+                <input
+                  id="file"
+                  type="file"
+                  accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus"
+                  aria-label="Seleccionar archivo de audio local"
+                />
+              </label>
+              <button id="fixture" type="button" aria-label="Usar señal sintética de prueba">Señal prueba</button>
+              <button id="thais" type="button" aria-label="Usar pista musical Thais Theme">Thais Theme</button>
+            </div>
+          </div>
+
+          <div id="tuning-strip" class="dock-tuning" role="group" aria-label="Parámetros físicos, volumen y cámara">
+            <div class="mini-slider">
+              <label for="gain">Volumen <output id="gain-output" for="gain">70%</output></label>
+              <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" aria-label="Ganancia de volumen" />
+            </div>
+
+            <div class="mini-slider">
+              <label for="damping">Amortiguación <output id="damping-output" for="damping">35%</output></label>
+              <input id="damping" type="range" min="0" max="1" step="0.05" value="0.35" aria-label="Amortiguación elástica de la pista" />
+            </div>
+
+            <div class="mini-slider">
+              <label for="cadence">Cadencia <output id="cadence-output" for="cadence">55%</output></label>
+              <input id="cadence" type="range" min="0" max="1" step="0.05" value="0.55" aria-label="Cadencia y velocidad del bote" />
+            </div>
+
+            <div class="mini-slider">
+              <label for="angle">Cámara <output id="angle-output" for="angle">24°</output></label>
+              <input id="angle" type="range" min="-180" max="180" step="1" value="24" aria-label="Ángulo orbital de cámara" />
+            </div>
+
+            <div class="mini-toggles">
+              <label class="chip-toggle" for="onset-sync" title="Comparar bote sincronizado a onsets validados frente a cadencia libre por energía">
+                <input id="onset-sync" type="checkbox" checked aria-label="Sincronizar fase del bote a ataques (onsets) con histéresis" />
+                <span>Sincr. onsets</span>
+              </label>
+              <label class="chip-toggle" for="cam-cut" title="Cambiar automáticamente de plano de cámara en ataques fuertes">
+                <input id="cam-cut" type="checkbox" aria-label="Alternar plano de cámara automáticamente en ataques fuertes" />
+                <span>Corte en onset</span>
+              </label>
+              <label class="chip-toggle" for="loop">
+                <input id="loop" type="checkbox" aria-label="Repetir pista en bucle" />
+                <span>Bucle</span>
+              </label>
+              <label class="chip-toggle" for="motion">
+                <input id="motion" type="checkbox" aria-label="Activar modo de movimiento reducido" />
+                <span>Mov. reducido</span>
+              </label>
+              <label class="chip-toggle" for="drift">
+                <input id="drift" type="checkbox" checked aria-label="Deriva suave de cámara con el audio" />
+                <span>Deriva</span>
+              </label>
+            </div>
+          </div>
+
+          <footer class="dock-footer">
+            <span id="mapping-note">
+              «Thais Theme · Owls» · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido · Audio local privado
+            </span>
+            <a href="./architecture.html">Cómo funciona la arquitectura</a>
+          </footer>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

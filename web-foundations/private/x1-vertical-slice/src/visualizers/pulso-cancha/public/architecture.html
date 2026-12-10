@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Arquitectura — El Pulso de la Cancha (Web Audio → Rust/Wasm → WebGL2)</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root { color-scheme: dark; background: #050811; color: #edf6ff; font: 17px/1.65 system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { max-width: 78ch; margin: auto; padding: 32px 24px 64px; }
+    h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; font-weight: 600; }
+    h2 { margin-top: 2em; font-size: 1.3rem; color: #ff9b42; }
+    a { color: #6ce4ff; text-underline-offset: 4px; }
+    code { color: #ffd480; font-size: 0.9em; overflow-wrap: anywhere; }
+    li { margin: 0.6em 0; }
+    :focus-visible { outline: 3px solid #ffd480; outline-offset: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1em; }
+    td, th { padding: 11px 8px; text-align: left; border-bottom: 1px solid #23385a; }
+    p { color: #b6cbe2; }
+    footer { margin-top: 3em; font-size: 0.85rem; color: #8ea6c2; }
+  </style>
+</head>
+<body>
+  <a href="./">Volver al instrumento</a>
+  <h1>Del sonido a El Pulso de la Cancha</h1>
+  <p>
+    <strong>El Pulso de la Cancha</strong> convierte energía sonora local en un pabellón inmersivo a pantalla completa
+    (sin menús laterales, con HUD flotante tipo marcador deportivo) donde un jugador de baloncesto bota y cambia de mano
+    frente a una canasta de cristal y unas gradas con público que salta y alza los brazos con el ritmo. Las lecturas
+    espectrales son <strong>Calculadas</strong> mediante Web Audio API; la física del bote, la regla de <em>onsets</em>
+    y los rangos cinemáticos están <strong>Diseñados</strong> en Rust/WebAssembly.
+  </p>
+
+  <h2>Recorrido de un fotograma</h2>
+  <ol>
+    <li><strong>Decodificación local.</strong> Un <code>HTMLAudioElement</code> reproduce un archivo local vía Blob URL o una pista integrada, sin subir datos a ningún servidor.</li>
+    <li><strong>Medición Web Audio de 4 métricas.</strong> La señal pasa por <code>GainNode → AnalyserNode (FFT 2048) → destino</code>. En <code>src/features.js</code> se extraen cuatro lecturas continuas en <code>[0, 1]</code>: <code>rms</code>, <code>lowEnergy</code> (graves 35–250 Hz), <code>midEnergy</code> (medios/voces 250–2000 Hz) y <code>highEnergy</code> (agudos 2–10 kHz). <em>Nota:</em> <code>lowEnergy</code> mide potencia espectral de baja frecuencia, no detección de beat; los ataques se detectan con una regla separada con histéresis y un conmutador A/B (<code>Sincr. onsets</code>).</li>
+    <li><strong>Física balística con estado en Rust/Wasm.</strong> <code>CourtPulseSim::step_full</code> sanitiza entradas inválidas e integra en subpasos la trayectoria vertical del balón, el rebote contra el parqué, la euforia de la grada (<code>crowd_cheer</code>), la flexión atlética del jugador y los cambios de mano (<em>crossover</em>).</li>
+    <li><strong>Renderizado WebGL2 jerárquico con sombras y shaders GPU.</strong> <code>src/visualizers/pulso-cancha.js</code> carga <code>models/pulso_cancha.glb</code> (con fallback procedural automático si falla la red), articula piernas, torso y ambos brazos por IK analítica de 2 huesos, anima individualmente a los 31 espectadores en un <em>vertex shader</em> (<code>UV.x</code>) y propaga ondas de impacto radiales en el parqué.</li>
+  </ol>
+
+  <h2>Funciones exportadas por Rust/Wasm</h2>
+  <table>
+    <thead><tr><th>Exportación</th><th>Responsabilidad</th></tr></thead>
+    <tbody>
+      <tr><td><code>sim_reset()</code></td><td>Reinicia de forma determinista el estado del balón, grada, postura, BPM y crossover al hacer <em>seek</em> o <em>reset</em>.</td></tr>
+      <tr><td><code>sim_step_full(rms, low, mid, high, dt, damping, cadence, onset_sync)</code></td><td>Integra la simulación física acotada (<code>dt ≤ 0.1 s</code>) con o sin bloqueo a <em>onsets</em> y devuelve <code>court_glow</code> en <code>[0, 1]</code>.</td></tr>
+      <tr><td><code>sim_ball_height() / sim_floor_impact()</code></td><td>Altura normalizada del balón <code>[0, 1]</code> y envolvente de impacto/compresión contra la cancha.</td></tr>
+      <tr><td><code>sim_crowd_cheer()</code></td><td>Euforia de la grada gobernada por la banda de medios (250–2000 Hz, voces y melodía).</td></tr>
+      <tr><td><code>sim_player_crouch() / sim_arm_drive() / sim_crossover()</code></td><td>Flexión atlética de rodillas/torso, impulso del brazo activo y posición lateral de cambio de mano (<code>0</code> derecha ↔ <code>1</code> izquierda).</td></tr>
+      <tr><td><code>sim_onset_pulse() / sim_onset_bpm() / sim_onset_count()</code></td><td>Pulso LED, estimación acotada de BPM y contador acumulado de ataques de graves validados con histéresis.</td></tr>
+      <tr><td><code>sim_rim_glow() / sim_court_glow()</code></td><td>Destello de agudos en costuras/tablero/aro/flashes e iluminación global del foco cenital.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Accesibilidad y movimiento reducido</h2>
+  <p>
+    Cuando <code>prefers-reduced-motion</code> o el control <strong>Movimiento reducido</strong> están activos, el
+    jugador adopta una postura estática de triple amenaza con cámara fija, conservando las ondas lumínicas en la cancha,
+    el brillo en las costuras del balón y la respuesta de luz en el tablero y el aro.
+  </p>
+
+  <footer>Web Audio → Rust/Wasm → Three.js WebGL2 · UDIT</footer>
+</body>
+</html>
