@@ -1,0 +1,134 @@
+{
+  "method": "Synthetic songs with known beats and accented downbeats (TEMPO_SONGS in tools/offline/synth.mjs), analysed by the offline AnalyserNode equivalent (fftSize 2048, Blackman, 60 frames/s), Rust Signal with the app defaults. Locked = beat period within 3 % and tempo confidence >= 0.4. Float lows are counted from 8 s (one cycle at most) after both the lock and the downbeat adoption: the float glides to a new downbeat over a cycle on purpose.",
+  "lowWindowMs": 40,
+  "songs": [
+    {
+      "name": "70 BPM, accented downbeats",
+      "bpm": 70,
+      "tempoErrorPct": 0.1,
+      "lockSeconds": 2.55,
+      "downbeatAdoptedAt": 17.67,
+      "floatLows": 5,
+      "lowOffsetMs": {
+        "median": 9.5,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 5,
+      "downbeatHitRate": 1,
+      "flashes": 62,
+      "maxFlashesPerSecond": 2
+    },
+    {
+      "name": "96 BPM, accented downbeats",
+      "bpm": 96,
+      "tempoErrorPct": 0.1,
+      "lockSeconds": 1.98,
+      "downbeatAdoptedAt": 12.4,
+      "floatLows": 8,
+      "lowOffsetMs": {
+        "median": 16.7,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 8,
+      "downbeatHitRate": 1,
+      "flashes": 88,
+      "maxFlashesPerSecond": 2
+    },
+    {
+      "name": "120 BPM, accented downbeats",
+      "bpm": 120,
+      "tempoErrorPct": 0,
+      "lockSeconds": 1.67,
+      "downbeatAdoptedAt": 16.52,
+      "floatLows": 8,
+      "lowOffsetMs": {
+        "median": 16.7,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 8,
+      "downbeatHitRate": 1,
+      "flashes": 111,
+      "maxFlashesPerSecond": 2
+    },
+    {
+      "name": "140 BPM, accented downbeats",
+      "bpm": 140,
+      "tempoErrorPct": 0.4,
+      "lockSeconds": 1.5,
+      "downbeatAdoptedAt": 14.25,
+      "floatLows": 5,
+      "lowOffsetMs": {
+        "median": 9.5,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 5,
+      "downbeatHitRate": 1,
+      "flashes": 131,
+      "maxFlashesPerSecond": 3
+    },
+    {
+      "name": "174 BPM, accented downbeats",
+      "bpm": 174,
+      "tempoErrorPct": 0.6,
+      "lockSeconds": 1.3,
+      "downbeatAdoptedAt": 7.43,
+      "floatLows": 8,
+      "lowOffsetMs": {
+        "median": 13.2,
+        "worst": 14.9
+      },
+      "lowsOnBeat": 8,
+      "downbeatHitRate": 1,
+      "flashes": 165,
+      "maxFlashesPerSecond": 3
+    },
+    {
+      "name": "tempo change 120 to 96 BPM at 20 s",
+      "bpm": 96,
+      "tempoErrorPct": 0.1,
+      "lockSeconds": 2.52,
+      "downbeatAdoptedAt": 16.52,
+      "floatLows": 6,
+      "lowOffsetMs": {
+        "median": 16.7,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 6,
+      "downbeatHitRate": 1,
+      "flashes": 101,
+      "maxFlashesPerSecond": 2
+    },
+    {
+      "name": "syncopated 100 BPM (kicks on 1, 2.5, 3, 4)",
+      "bpm": 100,
+      "tempoErrorPct": 1.5,
+      "lockSeconds": 4.82,
+      "downbeatAdoptedAt": 12.52,
+      "floatLows": 8,
+      "lowOffsetMs": {
+        "median": -16.7,
+        "worst": 16.7
+      },
+      "lowsOnBeat": 8,
+      "downbeatHitRate": 1,
+      "flashes": 68,
+      "maxFlashesPerSecond": 2
+    },
+    {
+      "name": "beatless 10 s intro, then 110 BPM",
+      "bpm": 110,
+      "tempoErrorPct": 0.1,
+      "lockSeconds": 1.78,
+      "downbeatAdoptedAt": 34.03,
+      "floatLows": 4,
+      "lowOffsetMs": {
+        "median": 15.2,
+        "worst": 22.7
+      },
+      "lowsOnBeat": 4,
+      "downbeatHitRate": 1,
+      "flashes": 84,
+      "maxFlashesPerSecond": 2
+    }
+  ]
+}

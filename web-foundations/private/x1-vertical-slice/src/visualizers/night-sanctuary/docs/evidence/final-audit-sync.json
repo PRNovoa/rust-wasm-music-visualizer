@@ -1,0 +1,398 @@
+{
+  "method": "Compiled kernel (public/wasm) driven by the offline AnalyserNode equivalent (tools/offline/analyser.mjs), app defaults (storm 1, release 0.22). Tones: mean features after the first second; band = the largest band above 0.05. Levels: kicks every 0.5 s with off-beat hats at a recording level, scored within ±70 ms; live plays as the app does without a scan (useSong(null, null, 1): features at the tuned gain 0.7); withScan runs the song scan first (gain 0.7) and plays with its SONG values and timeline, as the app does. Controls: no strike exists, so onsets and flashes should be 0.",
+  "tones": [
+    {
+      "sampleRate": 44100,
+      "tones": [
+        {
+          "hz": 30,
+          "bass": 0.091,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 35,
+          "bass": 0.105,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 40,
+          "bass": 0.117,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 50,
+          "bass": 0.132,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 100,
+          "bass": 0.138,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 200,
+          "bass": 0.138,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 240,
+          "bass": 0.117,
+          "mid": 0.074,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 260,
+          "bass": 0.058,
+          "mid": 0.125,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 500,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 1000,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 1900,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 2100,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 5000,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 9500,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 10500,
+          "bass": 0,
+          "mid": 0,
+          "high": 0,
+          "band": "none"
+        },
+        {
+          "hz": 15000,
+          "bass": 0,
+          "mid": 0,
+          "high": 0,
+          "band": "none"
+        }
+      ]
+    },
+    {
+      "sampleRate": 48000,
+      "tones": [
+        {
+          "hz": 30,
+          "bass": 0.083,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 35,
+          "bass": 0.097,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 40,
+          "bass": 0.109,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 50,
+          "bass": 0.127,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 100,
+          "bass": 0.138,
+          "mid": 0,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 200,
+          "bass": 0.138,
+          "mid": 0.002,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 240,
+          "bass": 0.112,
+          "mid": 0.08,
+          "high": 0,
+          "band": "bass"
+        },
+        {
+          "hz": 260,
+          "bass": 0.057,
+          "mid": 0.126,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 500,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 1000,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 1900,
+          "bass": 0,
+          "mid": 0.138,
+          "high": 0,
+          "band": "mid"
+        },
+        {
+          "hz": 2100,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 5000,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 9500,
+          "bass": 0,
+          "mid": 0,
+          "high": 0.138,
+          "band": "high"
+        },
+        {
+          "hz": 10500,
+          "bass": 0,
+          "mid": 0,
+          "high": 0,
+          "band": "none"
+        },
+        {
+          "hz": 15000,
+          "bass": 0,
+          "mid": 0,
+          "high": 0,
+          "band": "none"
+        }
+      ]
+    }
+  ],
+  "levels": [
+    {
+      "levelDb": 0,
+      "strikes": 37,
+      "live": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 16.7,
+        "flashes": 34
+      },
+      "withScan": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 0,
+        "maxOffsetMs": 0,
+        "flashes": 35
+      }
+    },
+    {
+      "levelDb": -6,
+      "strikes": 37,
+      "live": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 16.7,
+        "flashes": 37
+      },
+      "withScan": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 0,
+        "maxOffsetMs": 0,
+        "flashes": 36
+      }
+    },
+    {
+      "levelDb": -12,
+      "strikes": 37,
+      "live": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 16.7,
+        "flashes": 37
+      },
+      "withScan": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 0,
+        "maxOffsetMs": 0,
+        "flashes": 37
+      }
+    },
+    {
+      "levelDb": -20,
+      "strikes": 37,
+      "live": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 16.7,
+        "flashes": 37
+      },
+      "withScan": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 0,
+        "maxOffsetMs": 0,
+        "flashes": 37
+      }
+    },
+    {
+      "levelDb": -30,
+      "strikes": 37,
+      "live": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 33.3,
+        "maxOffsetMs": 33.3,
+        "flashes": 37
+      },
+      "withScan": {
+        "hits": 37,
+        "misses": 0,
+        "falseTriggers": 0,
+        "medianOffsetMs": 16.7,
+        "maxOffsetMs": 16.7,
+        "flashes": 37
+      }
+    }
+  ],
+  "controls": [
+    {
+      "name": "silence",
+      "live": {
+        "onsets": 0,
+        "flashes": 0
+      },
+      "withScan": {
+        "onsets": 0,
+        "flashes": 0
+      }
+    },
+    {
+      "name": "steady white noise (-20 dBFS)",
+      "live": {
+        "onsets": 0,
+        "flashes": 0
+      },
+      "withScan": {
+        "onsets": 0,
+        "flashes": 0
+      }
+    },
+    {
+      "name": "steady 55 Hz sine (-12 dBFS)",
+      "live": {
+        "onsets": 0,
+        "flashes": 0
+      },
+      "withScan": {
+        "onsets": 0,
+        "flashes": 0
+      }
+    },
+    {
+      "name": "bass drone and choir pads",
+      "live": {
+        "onsets": 0,
+        "flashes": 0
+      },
+      "withScan": {
+        "onsets": 0,
+        "flashes": 0
+      }
+    },
+    {
+      "name": "hi-hats only, 8 per second",
+      "live": {
+        "onsets": 0,
+        "flashes": 0
+      },
+      "withScan": {
+        "onsets": 0,
+        "flashes": 0
+      }
+    }
+  ]
+}

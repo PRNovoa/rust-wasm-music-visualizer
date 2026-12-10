@@ -1,0 +1,15 @@
+node_modules/
+dist/
+rust/target/
+public/wasm/*.wasm
+test-results/
+playwright-report/
+
+# Local agent handoff notes.
+/.agent-context/
+
+/assets/
+.env.local
+.impeccable/review/
+*.wav
+!/public/audio/fixture-tone.wav
