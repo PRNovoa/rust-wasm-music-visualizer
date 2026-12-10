@@ -73,7 +73,7 @@ const output = playing.map((r) => r[CTX] - (r[OUT_CTX] + (r[CALL] - r[OUT_PERF])
 const intervals = playing.slice(1).map((r, i) => (r[NOW] - playing[i][NOW]) / 1000);
 const mediaMinusCtx = playing.map((r) => r[MEDIA] - r[CTX]);
 console.log(JSON.stringify({
-  method: 'tools/browser/av-sync.mjs: 24 kicks at known media times off the 60 Hz grid, headless Chromium with --mute-audio on the GPU below, 1920x1080, DPR 1. visual = media time of the frame that decided the kick's accent (recorded before render(); drawing and display add about one more frame, not measured) minus the kick time; live = same for the first frame whose live analyser bass rose; output = browser output-latency estimates. Acoustic (driver/speaker) latency is not measured.',
+  method: 'tools/browser/av-sync.mjs: 24 kicks at known media times off the 60 Hz grid, headless Chromium with --mute-audio on the GPU below, 1920x1080, DPR 1. visual = media time of the frame that decided the accent of the kick (recorded before render(); drawing and display add about one more frame, not measured) minus the kick time; live = same for the first frame whose live analyser bass rose; output = browser output-latency estimates. Acoustic (driver/speaker) latency is not measured.',
   gpu: info.gpu, kicks: KICKS.length,
   visual: stats(visual), live: stats(live),
   output: {

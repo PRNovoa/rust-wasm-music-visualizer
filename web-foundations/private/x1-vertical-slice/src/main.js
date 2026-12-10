@@ -276,8 +276,14 @@ function animate(now) {
     cameraPlaced = Boolean(rig);
   }
   visualizer?.update({ values, time, delta, reducedMotion, stepped, fogScale: tier?.fogScale ?? 1 });
-  const key = JSON.stringify([steps, restores, modelState, tier, reducedMotion, canvas.width, canvas.height, camera.matrixWorld.elements]);
-  if (transport.playing || key !== drawnKey) { renderer?.render(); drawnKey = key; }
+  if (transport.playing) {
+    renderer?.render();
+    drawnKey = ''; // the first paused frame draws once more
+  } else {
+    // Built only while paused (a string per frame otherwise, for nothing).
+    const key = JSON.stringify([steps, restores, modelState, tier, reducedMotion, canvas.width, canvas.height, camera.matrixWorld.elements]);
+    if (key !== drawnKey) { renderer?.render(); drawnKey = key; }
+  }
   frameCount++;
   if (now - fpsStart >= 1000) {
     fps = Math.round(frameCount * 1000 / (now - fpsStart));

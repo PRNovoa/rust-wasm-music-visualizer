@@ -116,7 +116,8 @@ for students, module by module.
 
 The player fades after 2.5 s idle and returns on any input; keyboard focus keeps it.
 Your system's reduce-motion setting stills the float, the camera's arc and
-composition (dragging still works), the fireflies and the cloth wave, and turns flashes into slow swells. Flashes never exceed three per second, in
+composition (dragging still works), the fireflies, the plants and the cloth wave;
+flashes become slow swells and a breath becomes a slow warmth on the ground. Flashes never exceed three per second, in
 media time and in real time (a short loop cannot reset the limit).
 
 Invalid or empty files keep the current song and show a message. Missing Wasm or
@@ -140,7 +141,9 @@ similar): instead of playing it shows setup help and a Reload button.
 
 Every accelerated GPU draws the same full scene; a slower one runs it at a lower
 frame rate instead of a plainer scene. Reference: an RTX 2060 holds 60 fps at
-1920 × 1080 (p95 16.7 ms; `docs/evidence/rendimiento.md`). The browser chooses the
+1920 × 1080 (p95 16.7 ms; `docs/evidence/rendimiento.md`). An integrated Intel UHD
+averages 24 fps there and stutters (a 0.4 s stall about every 0.7 s;
+`docs/evidence/final-audit.md`, N2): the support target is the capable GPU. The browser chooses the
 GPU: the page can only ask for the high-performance one.
 
 ## Evidence

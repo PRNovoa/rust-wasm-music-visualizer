@@ -3,8 +3,10 @@
 //! The scalar functions keep all state explicit: the caller supplies the previous value.
 //! `Signal` (signal.rs) owns the whole path after the FFT: it reads the analyser's two
 //! arrays from its own buffers in Wasm memory and keeps the per-frame state between calls.
-//! No browser APIs, dependencies or mutable global variables; the only allocation is
-//! `signal_new`, `swarm_new`, `quality_new` and `camera_new`, each once.
+//! No browser APIs, dependencies or mutable global variables. Memory is allocated only when an
+//! object is created (`signal_new`, `swarm_new`, `quality_new`, `camera_new`, `prescan_new`),
+//! once per song (the cue timeline, the scan's buffers) or on load (the swarm's perch
+//! candidates); never per frame.
 //!
 //! Modules, in the order a frame flows through them:
 //! - `features`: RMS and band energies from the analyser's arrays.
@@ -20,6 +22,8 @@
 //! - `scene_effects`: Titania's aura, its pulses, the forest's wind and the cloth and flutter
 //!   clocks (inside `Signal`).
 //! - `foliage`: the reference bend of a plant, mirrored by the foliage shader.
+//! - `swarm`: the firefly swarm, its perches, pollen and the return current (own state,
+//!   `swarm_new`).
 //! - `quality`: the authored render numbers, letterbox and loading reveal (own state, `quality_new`).
 //! - `util`: shared clamping and timing helpers.
 

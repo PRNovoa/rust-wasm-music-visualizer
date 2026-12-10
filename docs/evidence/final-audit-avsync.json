@@ -1,0 +1,47 @@
+{
+  "method": "tools/browser/av-sync.mjs: 24 kicks at known media times off the 60 Hz grid, headless Chromium with --mute-audio on the GPU below, 1920x1080, DPR 1. visual = media time of the frame that decided the accent of the kick (recorded before render(); drawing and display add about one more frame, not measured) minus the kick time; live = same for the first frame whose live analyser bass rose; output = browser output-latency estimates. Acoustic (driver/speaker) latency is not measured.",
+  "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+  "kicks": 24,
+  "visual": {
+    "n": 24,
+    "medianMs": 22.6,
+    "minMs": 2.3,
+    "maxMs": 38.6
+  },
+  "live": {
+    "n": 24,
+    "medianMs": 19.6,
+    "minMs": 12,
+    "maxMs": 31.6
+  },
+  "output": {
+    "reportedOutputLatencyMs": 40,
+    "reportedBaseLatencyMs": 10.7,
+    "outputTimestamp": {
+      "n": 720,
+      "medianMs": 36.1,
+      "minMs": 17.7,
+      "maxMs": 47.8
+    }
+  },
+  "frameInterval": {
+    "n": 719,
+    "medianMs": 16.7,
+    "minMs": 16.5,
+    "maxMs": 16.8
+  },
+  "stalls": 0,
+  "stallMs": 0,
+  "mediaCovered": [
+    0,
+    13.97
+  ],
+  "frames": 844,
+  "missedKicks": [],
+  "mediaMinusContextDrift": {
+    "n": 720,
+    "medianMs": 1.5,
+    "minMs": -9.1,
+    "maxMs": 1.5
+  }
+}

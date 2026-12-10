@@ -790,7 +790,8 @@ impl Signal {
     }
 }
 
-/// Create one signal; the only allocation in the kernel. Free it with `signal_free`.
+/// Create one signal (allocated once, like the swarm, the scan and a song's cue timeline; never
+/// per frame). Free it with `signal_free`.
 #[unsafe(no_mangle)]
 pub extern "C" fn signal_new() -> *mut Signal {
     Box::into_raw(Box::new(Signal::new()))

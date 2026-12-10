@@ -7,7 +7,7 @@ Usage (from the app folder):
 Derived from assets/night-sanctuary/downloads/titania-prime/levitate.py: same pose,
 skirt weights and texture mapping. Then it bakes the pose into the mesh, drops the
 armature, tags cloth vertices with a `_cloth` float attribute (glTF `_CLOTH`) and exports
-titania-2k.glb and titania-1k.glb with Draco and JPEG textures.
+titania-2k.glb with Draco and 2048 JPEG textures (the one scene every screen draws, Task 12d).
 """
 import bmesh
 import bpy
@@ -193,9 +193,9 @@ me.data.transform(Matrix.Scale(k, 4))
 me.data.update()
 print('titania: verts', len(me.data.vertices), 'scale', round(k, 4), 'cloth verts', sum(1 for x in cloth if x > 0))
 
-# ---------- export: 2k then 1k textures
+# ---------- export: 2k textures
 os.makedirs(out, exist_ok=True)
-for size, name in [(2048, 'titania-2k.glb'), (1024, 'titania-1k.glb')]:
+for size, name in [(2048, 'titania-2k.glb')]:
     for image in bpy.data.images:
         if image.size[0] > size:
             image.scale(size, size)

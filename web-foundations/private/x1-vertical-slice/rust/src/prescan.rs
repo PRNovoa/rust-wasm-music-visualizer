@@ -4,8 +4,9 @@
 //! of media time) and the same `Signal`, then derives the song's own levels, its storm-tension
 //! range, a beat grid and the cue timeline (cues.rs). `signal_song` and `signal_cues` hand them
 //! to the playing `Signal`.
-//! One allocation per song (`prescan_new`); the frames are dropped when the scan finishes and
-//! only the SONG values and the timeline stay until `prescan_free`.
+//! Its buffers are allocated once per song (`prescan_new`, sized for the song); the frames and
+//! scratch buffers are dropped when the scan finishes and only the SONG values and the timeline
+//! stay until `prescan_free`.
 
 use crate::cues;
 use crate::envelopes::{intensity, tension};

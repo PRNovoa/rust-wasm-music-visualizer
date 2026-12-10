@@ -12,7 +12,7 @@ function track(seconds) {
 }
 
 // Kick: 120 → 45 Hz pitch sweep with a 0.15 s decay.
-function kick(out, at, gain) {
+export function kick(out, at, gain) {
   let phase = 0;
   const start = Math.round(at * RATE);
   for (let i = 0; i < 0.4 * RATE && start + i < out.length; i++) {
@@ -36,7 +36,7 @@ function snare(out, at, gain, noise) {
 }
 
 // Hi-hat: differentiated noise, 0.03 s decay.
-function hat(out, at, gain, noise) {
+export function hat(out, at, gain, noise) {
   const start = Math.round(at * RATE);
   let previous = 0;
   for (let i = 0; i < 0.1 * RATE && start + i < out.length; i++) {
@@ -49,7 +49,7 @@ function hat(out, at, gain, noise) {
 // Sustained bass drone that changes note every 2 s with 0.3 s crossfades, plus a choir-like
 // mid pad (three detuned voices). Pads swell in over 0.5 s, as real pads do; a sound that
 // appears within ~0.2 s is an attack and does count as an onset. Neither pad is a strike.
-function pads(out, { bass = 0.25, choir = 0.12, from = 0, to = out.length / RATE } = {}) {
+export function pads(out, { bass = 0.25, choir = 0.12, from = 0, to = out.length / RATE } = {}) {
   const notes = [55, 65.4, 73.4, 49];
   for (let i = Math.round(from * RATE); i < Math.round(to * RATE); i++) {
     const t = i / RATE;

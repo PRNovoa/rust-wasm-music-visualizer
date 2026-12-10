@@ -14,7 +14,7 @@ function glbJson(path) {
 }
 
 test('shipped models have required nodes, cloth attribute and stay in budget', () => {
-  const budget = { 'titania-2k.glb': 8 * MB, 'titania-1k.glb': 3 * MB, 'forest.glb': 10 * MB };
+  const budget = { 'titania-2k.glb': 8 * MB, 'forest.glb': 10 * MB };
   let total = 0;
   for (const [file, limit] of Object.entries(budget)) {
     const size = statSync(at(`public/models/${file}`)).size;
@@ -23,7 +23,7 @@ test('shipped models have required nodes, cloth attribute and stay in budget', (
   }
   assert.ok(total <= 22 * MB, `models total ${(total / MB).toFixed(1)} MB, budget 22 MB`);
 
-  for (const file of ['titania-2k.glb', 'titania-1k.glb']) {
+  for (const file of ['titania-2k.glb']) {
     const json = glbJson(`public/models/${file}`);
     const attributes = json.meshes.flatMap((mesh) => mesh.primitives.map((p) => Object.keys(p.attributes)));
     assert.ok(attributes.some((keys) => keys.includes('_CLOTH')), `${file} has no _CLOTH attribute`);

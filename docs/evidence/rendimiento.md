@@ -40,7 +40,7 @@ Capturas en la Intel (1400 × 860 px, calidad alta forzada): la escena sin inter
 
 ## Tarea 12d: una sola escena a calidad completa
 
-Desde la tarea 12d ya no hay niveles de calidad: el regulador automático, el nivel bajo y el control manual se eliminaron. Todo equipo con aceleración gráfica dibuja la escena completa (bloom, SMAA, bruma, luciérnagas, niebla y Titania 2k); un equipo más lento la dibuja más despacio, no más sencilla. Un renderizador por software identificado con certeza (SwiftShader, llvmpipe…) se rechaza con instrucciones para activar la aceleración. Las secciones anteriores sobre niveles quedan como historia de la tarea 12.
+Desde la tarea 12d ya no hay niveles de calidad: el regulador automático, el nivel bajo y el control manual se eliminaron. Todo equipo con aceleración gráfica dibuja la escena completa (bloom, SMAA, bruma, luciérnagas, niebla y Titania 2k); un equipo más lento la dibuja más despacio, no más sencilla (en la Intel UHD, a tirones: véase N2 en [`final-audit.md`](final-audit.md)). Un renderizador por software identificado con certeza (SwiftShader, llvmpipe…) se rechaza con instrucciones para activar la aceleración. Las secciones anteriores sobre niveles quedan como historia de la tarea 12.
 
 **Medición de referencia (RTX 2060, equipo capaz de referencia).** 1920 × 1080, DPR 1, escena completa con los modelos reales, compilación de producción. Tres tandas de 60 s, tras 5 s de calentamiento, en cada una de las tres pistas: la prueba sintética de las capturas de la 12c (de la construcción al pico), Thais y WALT (copia local, no se distribuye).
 

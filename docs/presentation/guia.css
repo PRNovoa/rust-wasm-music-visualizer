@@ -1,0 +1,28 @@
+/* Guía de presentación: el sistema de la defensa de Texas Red (Archivo, títulos con sombra
+   desplazada, bandas oscuras), con la paleta de Night Sanctuary y texto ≥ 12 pt para leer en papel. */
+@font-face { font-family: ArchivoX; src: url(archivo-expanded-black-italic.woff2) format('woff2'); }
+@font-face { font-family: Archivo; src: url(archivo.woff2) format('woff2'); font-weight: 100 900; }
+:root { --night: #07121a; --star: #ffd58a; --ink: #0d3b4a; --mint: #1d7a66; --paper: #ffffff; --dim: #44575a; }
+@page { size: A4; margin: 18mm 18mm 22mm; }
+* { box-sizing: border-box; }
+body { font-family: Archivo, sans-serif; color: #101c20; background: var(--paper); font-size: 12.5pt; line-height: 1.55; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2 { font-family: ArchivoX; font-weight: normal; line-height: 1.15; }
+h1 { font-size: 30pt; color: var(--star); background: var(--night); margin: 0 0 14pt; padding: 18pt 16pt; border-radius: 8pt; text-shadow: 2px 1.5px 0 var(--mint); }
+h2 { font-size: 17pt; margin: 0 0 10pt; padding: 7pt 12pt; background: var(--night); color: var(--star); border-radius: 6pt; text-shadow: 1.5px 1px 0 var(--mint); break-after: avoid; break-before: page; }
+h3 { font-size: 13.5pt; color: var(--ink); margin: 16pt 0 4pt; break-after: avoid; }
+p { margin: 0 0 9pt; }
+strong { color: var(--ink); }
+a { color: var(--ink); text-decoration-color: var(--mint); text-underline-offset: 2pt; }
+code { font-family: ui-monospace, 'JetBrains Mono', monospace; font-size: 11pt; background: #e6f1ee; color: var(--ink); padding: 0 3pt; border-radius: 3pt; }
+pre { background: var(--night); color: var(--star); padding: 10pt 12pt; border-radius: 6pt; box-shadow: 3px 2px 0 var(--mint); break-inside: avoid; }
+pre code { background: none; color: inherit; font-size: 11.5pt; }
+table { border-collapse: collapse; width: 100%; font-size: 12pt; margin: 6pt 0 12pt; break-inside: auto; }
+tr { break-inside: avoid; }
+th, td { border-bottom: 1px solid #c9d8d4; padding: 5pt 7pt; text-align: left; vertical-align: top; }
+th { color: var(--ink); border-bottom: 2px solid var(--ink); }
+ul, ol { margin: 4pt 0 10pt; padding-left: 20pt; } li { margin: 3pt 0; }
+/* The contents list gets its own page, right after the introduction. */
+h2#contenido { break-before: avoid; }
+h2#contenido + ol { font-size: 13.5pt; line-height: 1.9; break-after: page; }
+h2#antes-de-empezar-preparación { break-before: avoid; }
+input[type=checkbox] { width: 12pt; height: 12pt; margin-right: 6pt; }

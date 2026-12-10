@@ -1,61 +1,85 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How it works — Night Sanctuary</title><link rel="icon" href="data:,"><style>
 :root{color-scheme:dark;background:#090f10;color:#eef5ef;font:17px/1.65 system-ui,sans-serif}*{box-sizing:border-box}body{max-width:76ch;margin:auto;padding:32px 24px 64px}h1{font-size:clamp(2rem,6vw,3rem);line-height:1.1;font-weight:500}h2{margin-top:2em;font-size:1.3rem}a{color:#8fe9b7;text-underline-offset:4px}code{color:#e5b778;font-size:.9em;overflow-wrap:anywhere}li{margin:.6em 0}:focus-visible{outline:3px solid #e5b778;outline-offset:4px}table{width:100%;border-collapse:collapse}td,th{padding:12px 6px;text-align:left;vertical-align:top;border-bottom:1px solid #38524a}p{color:#c0d1c8}pre{overflow-x:auto}
+figure{margin:2em 0}svg{width:100%;height:auto}figcaption{color:#c0d1c8;font-size:.9rem}svg text{fill:#eef5ef;font:13px system-ui,sans-serif}svg .file{fill:#e5b778;font-size:11.5px}svg rect{fill:#101c1c;stroke:#38524a}svg .rust{stroke:#8fe9b7}svg path{stroke:#b0c3bb;fill:none;stroke-width:1.5}
 </style></head><body>
 <a href="./">Return to the forest</a>
 <h1>How the forest listens</h1>
 <p>Night Sanctuary is an artistic mapping, not an acoustic simulation. Feature readings are <strong>Computed</strong> from your audio; what they do to the scene is <strong>Designed</strong>. The rule of the project: anything Rust can own lives in Rust; JavaScript only reaches the browser's APIs (audio, files, workers, WebGL).</p>
 
+<figure>
+<svg viewBox="0 0 760 330" role="img" aria-labelledby="flow-title flow-desc">
+<title id="flow-title">Data flow of one frame</title>
+<desc id="flow-desc">Before Play, the page decodes the song and a worker runs the Rust scan, which returns the song's levels, beat grid and cue timeline. Each frame, the AnalyserNode's arrays go into Rust's signal, which returns 64 bounded values; the swarm, camera and render settings also step in Rust; Three.js copies the values and draws.</desc>
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:#b0c3bb;stroke:none"/></marker></defs>
+<rect x="10" y="20" width="170" height="60" rx="8"/><text x="22" y="45">Your audio file</text><text class="file" x="22" y="65">src/audio.js · src/prescan.js</text>
+<rect class="rust" x="230" y="20" width="250" height="60" rx="8"/><text x="242" y="45">Whole-song scan (in a worker)</text><text class="file" x="242" y="65">prescan.rs · cues.rs · tempo.rs</text>
+<rect x="10" y="130" width="170" height="60" rx="8"/><text x="22" y="155">AnalyserNode, FFT 2048</text><text class="file" x="22" y="175">transport.read() · audio.js</text>
+<rect class="rust" x="230" y="130" width="250" height="60" rx="8"/><text x="242" y="155">Signal: 64 bounded values</text><text class="file" x="242" y="175">signal_step · signal.rs</text>
+<rect class="rust" x="530" y="20" width="220" height="60" rx="8"/><text x="542" y="45">Swarm, camera, quality</text><text class="file" x="542" y="65">swarm_step · camera_step · quality_step</text>
+<rect x="530" y="130" width="220" height="60" rx="8"/><text x="542" y="155">Three.js draws</text><text class="file" x="542" y="175">visualizer.update() · render.js</text>
+<rect x="230" y="240" width="250" height="60" rx="8"/><text x="242" y="265">One loop: animate()</text><text class="file" x="242" y="285">src/main.js</text>
+<path d="M180 50H226" marker-end="url(#arrow)"/><path d="M355 80V126" marker-end="url(#arrow)"/><path d="M180 160H226" marker-end="url(#arrow)"/>
+<path d="M480 160H526" marker-end="url(#arrow)"/><path d="M480 145L526 70" marker-end="url(#arrow)"/><path d="M640 80V126" marker-end="url(#arrow)"/>
+<path d="M355 240V194" marker-end="url(#arrow)"/>
+<text x="250" y="110" style="font-size:11px">levels, grid, timeline</text>
+</svg>
+<figcaption>Green boxes run in Rust (compiled to WebAssembly). Every frame, <code>animate()</code> reads the analyser into Rust's buffers, steps the signal and the scene state, and Three.js copies the results.</figcaption>
+</figure>
+
 <h2>Before Play: Rust scans the whole song</h2>
 <ol>
-<li><strong>The page decodes the file.</strong> Your file stays on your device. <code>decodeAudioData</code> turns it into samples, which are mixed to mono. Songs over 15 minutes are not scanned (a memory budget); they play with live tracking only.</li>
-<li><strong>A worker runs the Rust scan.</strong> The samples move to a Web Worker that runs its own copy of the Rust kernel (<code>rust/src/prescan.rs</code>), so the animation never waits. Rust runs the same analysis as playback over the whole song: its own FFT, the same features and the same signal.</li>
-<li><strong>Rust learns the song.</strong> Each band's quiet and loud levels (10th and 98th percentiles) become the song's own scale, so a quiet song fills the scene as well as a loud one. Rust keeps a cue timeline (<code>rust/src/cues.rs</code>): the song's overall intensity (its loudness over one second, against its own quiet and loud parts and an absolute level, so a steady quiet pad never becomes a storm), its mid and high levels and its local rhythm (how well each part keeps the beat grid) 60 times a second, and the time and strength of every bass attack. Lightning strikes at the song's top 5 % of storm tension. A beat grid comes from the spectral flux (every instrument's attacks): its autocorrelation picks the tempo, a phase search places the beats, and the bass on each beat of four picks the downbeat.</li>
-<li><strong>The page copies the results back.</strong> 14 numbers and the timeline return; the playing signal copies the timeline once and Rust checks both before using them. If the scan fails, the fixed defaults and live analysis take over.</li>
+<li><strong>The page decodes the file.</strong> Your file stays on your device. <code>decodeAudioData</code> turns it into samples, mixed to mono as the analyser hears it (<code>src/prescan.js</code>). Songs over 15 minutes are not scanned (a memory budget); they play with live tracking only.</li>
+<li><strong>A worker runs the Rust scan.</strong> The samples move to a Web Worker (<code>src/prescan-worker.js</code>) with its own copy of the kernel, so the animation never waits. <code>prescan.rs</code> runs the same analysis as playback: its own FFT, the same features and the same signal.</li>
+<li><strong>Rust learns the song.</strong> Each band's quiet and loud levels (10th and 98th percentiles) become the song's own scale, so a quiet recording fills the scene like a loud one. A beat grid comes from the spectral flux, with its downbeat. The cue timeline (<code>cues.rs</code>) keeps, 60 times a second, the song's intensity, mids, highs, local rhythm and loudness, plus the time and strength of every bass attack. The strongest attacks in a sustained passage, at least 8 s apart, become the song's <em>gestures</em>.</li>
+<li><strong>The page copies the results back.</strong> 14 numbers and the timeline; Rust checks both before using them. If the scan fails or takes over 90 s, live analysis takes over.</li>
 </ol>
 
 <h2>Follow one frame</h2>
 <ol>
-<li><strong>Web Audio measures the sound.</strong> The audio element feeds an <code>AnalyserNode</code> (FFT size 2048) and, through the volume control, your speakers: volume and mute change what you hear, never the scene. The analyser writes its waveform and spectrum straight into buffers inside Rust's memory.</li>
-<li><strong>Rust computes the features.</strong> RMS, and bass (35–250 Hz), mids (250–2000 Hz) and highs (2–10 kHz) as band energies from 0 to 1.</li>
-<li><strong>Rust decides what happens.</strong> One <code>Signal</code> struct keeps every per-frame state: envelopes, the bass strike detector, the storm, the beat clock and Titania's float. It works at the position being heard (media time − max(0, output latency − frame interval): the audio still on its way, minus the frame the drawing takes to appear) and reads the song's timeline there: each attack is shown once, an attack missed during a stalled frame is dropped instead of flashing late, and a seek or loop never replays one. Without a timeline the live analyser drives the same responses. <code>signal_step</code> returns 32 bounded values.</li>
-<li><strong>Three.js draws them.</strong> The visualizer copies the values onto Titania, the cloth, the fog, the moonbeam, the fireflies (their swarm also runs in Rust) and the lightning. The camera comes from Rust too (<code>camera.rs</code>): one continuous shot that moves in close for quiet passages, widens and rises a little through sustained builds and storms, and sweeps a slow arc with still moments; it hears only the slow storm tension, never single beats. The render settings come from Rust as well (<code>quality.rs</code>): one authored scene for every screen and GPU, which a slower GPU simply draws at a lower frame rate. It needs hardware-accelerated WebGL2; a software renderer gets setup help instead of a degraded scene.</li>
+<li><strong>Web Audio measures.</strong> The audio element feeds an <code>AnalyserNode</code> (FFT 2048, no smoothing) and, through the volume control, your speakers: volume and mute change what you hear, never the scene. <code>transport.read()</code> writes the waveform and spectrum straight into buffers inside Rust's memory.</li>
+<li><strong>Rust computes the features</strong> (<code>features.rs</code>): RMS, and bass (35–250 Hz), mids (250–2000 Hz) and highs (2–10 kHz) as band energies from 0 to 1. At 44.1–48 kHz the first bass bin is at 43–47 Hz; the window's main lobe still brings a 35 Hz note into it.</li>
+<li><strong>Rust decides</strong> (<code>signal_step</code>). It works at the position being heard: media time − max(0, output latency − one frame). With a timeline it reads the song there: attacks are consumed once (a late one after a stall is dropped; a seek or loop never replays one) and the beat clock follows the grid where the song keeps it. Without one, the live analyser drives the same responses. 64 bounded values come back.</li>
+<li><strong>The scene steps in Rust too.</strong> The firefly swarm (<code>swarm.rs</code>) writes its instance matrices into Rust memory; the camera (<code>camera.rs</code>) and the render settings, letterbox and loading reveal (<code>quality.rs</code>) come from Rust.</li>
+<li><strong>Three.js draws them</strong> (<code>src/visualizers/night-sanctuary.js</code>). It only copies values onto Titania, her cloth and light, the plants (whose vertex shader repeats <code>foliage.rs</code> line by line), the fog, mist, fireflies and lightning.</li>
 </ol>
 
 <h2>Sound to scene</h2>
 <table><thead><tr><th>Sound</th><th>Rust transformation</th><th>What you see</th></tr></thead><tbody>
-<tr><td>Bass attacks</td><td>Timed and weighed by the scan (adaptive threshold with a lockout)</td><td>A short pulse of light under Titania (about 0.2 s) and a warm aura that leaves her and crosses the ground to the glowing plants in about a second, as strong as the hit (four pulses at most at once)</td></tr>
-<tr><td>The beat</td><td>The song's grid where its local rhythm holds, refined by the scanned attacks (live strikes without a scan)</td><td>One slow rise and fall over several beats, landing on the downbeat</td></tr>
-<tr><td>Bass</td><td>Fast attack, slow release</td><td>The cloth billows; Titania's aura breathes with it; sustained bass builds a wind that bends the tree crowns and plants (their roots stay still)</td></tr>
-<tr><td>Mids</td><td>Slow swell (0.45 s rise, 1.4 s fall), non-linear</td><td>A warm glow around Titania and in the fog that follows phrases, not hits</td></tr>
-<tr><td>Highs</td><td>Smoothed, bounded</td><td>Firefly brightness and spread</td></tr>
-<tr><td>Loud and quiet passages</td><td>The song's overall intensity: the storm follows it in about a third of a second, the fog and wind settle over a few seconds</td><td>Brighter surroundings, thicker fog, wind in the cloth, a wider view; the mist rolls faster; at the song's peaks a strong hit brings a branched lightning bolt down into the clearing beside her, lighting the scene from its side. Quiet passages stay calm and close</td></tr>
+<tr><td>The beat</td><td>The song's grid where its rhythm holds, refined by the attacks; live strikes without a scan (<code>tempo.rs</code>)</td><td>One slow rise and fall over 2–16 beats (at least 4 s), landing on the downbeat (<code>float.rs</code>)</td></tr>
+<tr><td>Bass attacks</td><td>Adaptive threshold with a lockout; at most three releases a second</td><td>Light at Titania's hands, shoulder and cloth tips, and a faint ripple on the ground that nudges the plants nearby</td></tr>
+<tr><td>Gestures</td><td>The scan's strongest attacks in a sustained rise (<code>cues.rs</code>, <code>scene_effects.rs</code>)</td><td>For 1.5 s before, the wind stills and the light dims; then one breath leaves her and sweeps plants, mist, cloth and fireflies in order of distance, as far as the section is loud for this song; afterwards a current of fireflies returns to her</td></tr>
+<tr><td>Mids</td><td>Slow, non-linear envelope</td><td>Her warm glow, the plants opening, the cloth streaming longer and slower, pollen rising: phrases, not hits</td></tr>
+<tr><td>Highs</td><td>Smoothed, bounded</td><td>Fireflies roam; in calm passages they perch on the glowing plants</td></tr>
+<tr><td>Loud and quiet passages</td><td>The song's intensity against its own range drives a storm follower</td><td>Wind in the trees, thicker fog, a wider view, faster mist; at the song's peaks a strong hit brings lightning down behind the trees. Quiet passages bring the camera close</td></tr>
 <tr><td>Silence</td><td>Everything decays</td><td>Calm and dim; she keeps breathing</td></tr>
 </tbody></table>
-<p>Flashes never exceed three per second, counted in media time and in real time, so a short loop or a seek cannot reset the limit. With reduced motion, flashes become slow swells, the float, fireflies, wind and mist are still, no aura pulses or bolt are drawn (the plants brighten gently instead), and the camera holds one composed view (dragging still moves it). These are designed band-energy mappings, not instrument or voice recognition.</p>
+<p>Flashes and breaths share one limit: never more than three a second, counted in media time and in real time, so a short loop or a seek cannot reset it. With reduced motion the light still answers but nothing mechanical starts: flashes become slow swells, a gesture becomes a slow warmth on the ground, and the float, camera arc, fireflies, plants and cloth wave hold still (dragging still moves the view).</p>
 
 <h2>The Rust modules</h2>
 <table><thead><tr><th>Module</th><th>What it owns</th></tr></thead><tbody>
 <tr><td><code>features</code></td><td>RMS and band energies from the analyser arrays.</td></tr>
 <tr><td><code>onset</code></td><td>The strike detector and the flash limit.</td></tr>
-<tr><td><code>envelopes</code>, <code>mappings</code></td><td>Smoothing, envelopes, storm tension, and the bounded scene values (glow, fog, cloth, lightning, mist).</td></tr>
-<tr><td><code>scene_effects</code></td><td>Titania's aura, its four pulse slots (launched only by a permitted flash) and the wind; they advance with the song's time, so pause holds them and a seek puts them out.</td></tr>
+<tr><td><code>envelopes</code>, <code>mappings</code></td><td>Smoothing, envelopes, storm tension and the bounded scene values.</td></tr>
 <tr><td><code>signal</code></td><td>The per-frame state and the exports JavaScript calls each frame.</td></tr>
-<tr><td><code>tempo</code>, <code>float</code></td><td>The beat clock (the song's grid or live tracking) and Titania's beat-locked float.</td></tr>
-<tr><td><code>prescan</code>, <code>cues</code></td><td>The whole-song scan (FFT, levels, lightning rule, beat grid) and the cue timeline read during playback.</td></tr>
-<tr><td><code>swarm</code>, <code>camera</code>, <code>quality</code></td><td>The firefly swarm, the camera, the authored render settings, the letterbox and the loading reveal.</td></tr>
+<tr><td><code>tempo</code>, <code>float</code></td><td>The beat clock and Titania's beat-locked float.</td></tr>
+<tr><td><code>prescan</code>, <code>cues</code></td><td>The whole-song scan (FFT, levels, lightning rule, beat grid) and the cue timeline with its gestures.</td></tr>
+<tr><td><code>scene_effects</code></td><td>Titania's body light, four pulse slots, the breath, the wind and the cloth and leaf clocks, all on the song's time.</td></tr>
+<tr><td><code>foliage</code></td><td>The bend of every tree and plant (wind, breath, kicks, unfurl), mirrored by the vertex shader.</td></tr>
+<tr><td><code>swarm</code></td><td>The fireflies: roaming, perching, the gather and the return current, and the pollen.</td></tr>
+<tr><td><code>camera</code>, <code>quality</code></td><td>The composed camera; the authored render settings, letterbox and loading reveal.</td></tr>
 </tbody></table>
-<p>The kernel has no dependencies and no global state: each stateful part is one allocation JavaScript creates and frees (<code>signal_new</code>, <code>swarm_new</code>, <code>camera_new</code>, <code>quality_new</code>, <code>prescan_new</code>). Hostile numbers (NaN, infinities) are treated as silence. Native Rust tests and a test of the compiled Wasm check the same API.</p>
+<p>The kernel has no dependencies and no global state: each stateful part is one allocation JavaScript creates and frees (<code>signal_new</code>, <code>swarm_new</code>, <code>camera_new</code>, <code>quality_new</code>, <code>prescan_new</code>); nothing is allocated per frame. Hostile numbers (NaN, infinities) count as silence. 220 native Rust tests and a test of the compiled Wasm (57 exports) check the same API.</p>
 
 <h2>Time</h2>
-<p>Everything that follows the music uses media time, so pause freezes the scene, and a paused, settled scene is not redrawn. A seek, a new file or a loop wrap resets the signal's history (the song's grid and the flash limit stay). Frames depend on the browser's schedule and the output latency is the browser's estimate (speakers and Bluetooth may add more), so this is frame-accurate, not sample-accurate, synchronisation.</p>
+<p>Everything that follows the music uses media time, so pause freezes the scene, and a paused, settled scene is not redrawn. A seek, a new file or a loop wrap resets the signal's history (the song's grid and the flash limit stay). Frames depend on the browser's schedule and the output latency is the browser's estimate (Bluetooth speakers may add more), so the sync is frame-accurate, not sample-accurate.</p>
 
 <h2>The visualizer module</h2>
 <pre><code>export function createVisualizer({ scene, THREE, features, options }) {
   // options.kernel: the Rust kernel (for the firefly swarm).
   return {
     ready,                       // resolves when the models have loaded (or rejects)
-    update({ values, time, reducedMotion, fogScale }),
+    update({ values, time, reducedMotion, stepped, fogScale }),
     setQuality(settings),        // Rust's authored counts: fireflies, fog cards, shadows
     resize({ width, height, pixelRatio }),
     dispose(),                   // frees every geometry, material and texture once

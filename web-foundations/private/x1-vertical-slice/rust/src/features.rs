@@ -27,6 +27,8 @@ pub const TOP_HZ: f64 = 10000.0;
 
 /// `[rms, bass, mid, high]`, each 0..1, from a time-domain waveform and a dB spectrum (the
 /// analyser's `getFloatFrequencyData`). Bands: bass 35-250 Hz, mid 250-2000 Hz, high 2-10 kHz.
+/// At 44.1-48 kHz the first bass bin read is bin 2 (43-47 Hz); the Blackman window's main lobe
+/// (±3 bins) still brings a 35 Hz fundamental into it.
 /// Invalid input or RMS under the silence gate gives all zeros.
 pub fn features(waveform: &[f32], spectrum: &[f32], sample_rate: f32, fft_size: f32) -> [f32; 4] {
     features_from_power(waveform, spectrum.len(), sample_rate, fft_size, |k| {

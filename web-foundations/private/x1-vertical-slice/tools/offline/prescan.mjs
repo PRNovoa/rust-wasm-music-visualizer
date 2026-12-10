@@ -2,7 +2,8 @@
 // Thais and WALT what the scan changes in playback (locked share, storm peak, lightning).
 // Real songs are decoded with ffmpeg to 48 kHz mono; WALT comes from VITE_LOCAL_TRACK in
 // .env.local and is skipped without it (it is never committed).
-// Usage: node tools/offline/prescan.mjs > docs/evidence/prescan.json
+// Usage: node tools/offline/prescan.mjs > report.json (kept as `timeline` in
+// docs/evidence/12c-timeline.json; the final audit's rerun is in docs/evidence/final-audit.md).
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync, existsSync } from 'node:fs';

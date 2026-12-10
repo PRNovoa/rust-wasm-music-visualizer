@@ -32,8 +32,9 @@ pub extern "C" fn bass_peak(previous_peak: f32, bass: f32, delta_seconds: f32) -
 
 /// Quietest RMS that can still count as a strike; below it is silence.
 pub const ONSET_MIN_RMS: f32 = 0.005;
-/// Bass must exceed `baseline * ONSET_RATIO + ONSET_MARGIN`. The margin is small because
-/// the gain slider sits before the analyser: at 5% gain a strike's bass is only ~0.014.
+/// Bass must exceed `baseline * ONSET_RATIO + ONSET_MARGIN`. The margin is small so quiet
+/// recordings still register (it was tuned when the gain sat before the analyser, where a
+/// strike at 5% gain gave ~0.014 bass; the analyser now hears the recording before the volume).
 pub const ONSET_RATIO: f32 = 1.25;
 pub const ONSET_MARGIN: f32 = 0.005;
 /// Bass must exceed `recent_peak * ONSET_PEAK_RATIO + ONSET_RISE`: a new strike has to beat
@@ -41,7 +42,7 @@ pub const ONSET_MARGIN: f32 = 0.005;
 /// All onset constants were chosen by a sweep over the synthetic scenarios and click tracks
 /// (tools/offline/synth.mjs), picking the middle of the zero-error region.
 pub const ONSET_PEAK_RATIO: f32 = 1.3;
-/// Small absolute rise on top (same reason as the margin: stay usable at 5% gain).
+/// Small absolute rise on top (same reason as the margin: quiet recordings).
 pub const ONSET_RISE: f32 = 0.004;
 /// Lockout after a detection, in seconds. 0.1 s keeps 8 strikes/s detectable on a 60 Hz
 /// frame grid, where a 0.125 s period lands 7 or 8 frames (0.117 or 0.133 s) apart.

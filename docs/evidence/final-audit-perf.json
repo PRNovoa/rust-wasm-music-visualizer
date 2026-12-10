@@ -1,0 +1,699 @@
+{
+ "method": "tools/perf-baseline.mjs on the production preview of the final working tree (headless Chromium, ANGLE GL, --mute-audio). rtx2060 and intelUhd: 3 x 60 s per song at 1920x1080. intelUhdRepeat: 1 x 20 s, rerun cooler. intelUhd12e: same 20 s run on commit cdb8273 (Task 12e), to tell a regression from a hardware limit. intelUhd1400x860: the viewport of the Task 12 Intel rows. bareWebgl2: a blank WebGL2 page clearing every frame, same flags, 15 s, to rule out the browser/driver.",
+ "rtx2060": {
+  "measuredAt": "2026-12-10T00:31:24.249Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {
+   "__NV_PRIME_RENDER_OFFLOAD": "1",
+   "__GLX_VENDOR_LIBRARY_NAME": "nvidia"
+  },
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 3,
+  "seconds": 60,
+  "warmupSeconds": 5,
+  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
+  "dirtyTree": true,
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.794,
+     "models": 1.187,
+     "revealDone": 4.059,
+     "songScan": 0.664
+    },
+    "scanMs": 660,
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.002
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 2060/PCIe/SSE2, OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.709,
+     "models": 0.969,
+     "revealDone": 3.77,
+     "songScan": 3.64
+    },
+    "scanMs": 3638,
+    "samples": [
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.207
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       60,
+       62
+      ],
+      "triangles": [
+       1305707,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.209
+     },
+     {
+      "frames": 3600,
+      "meanFps": 60,
+      "p50": 16.7,
+      "p95": 16.7,
+      "p99": 16.8,
+      "max": 16.8,
+      "over20ms": 0,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.206
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "intelUhd": {
+  "measuredAt": "2026-12-10T00:38:08.574Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {},
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 3,
+  "seconds": 60,
+  "warmupSeconds": 5,
+  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
+  "dirtyTree": true,
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.573,
+     "models": 1.964,
+     "revealDone": 6.821,
+     "songScan": 0.681
+    },
+    "scanMs": 680,
+    "samples": [
+     {
+      "frames": 1456,
+      "meanFps": 24.25,
+      "p50": 16.7,
+      "p95": 416.6,
+      "p99": 466.6,
+      "max": 499.9,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.05,
+      "tension": 0.031
+     },
+     {
+      "frames": 1486,
+      "meanFps": 24.78,
+      "p50": 16.7,
+      "p95": 399.9,
+      "p99": 450,
+      "max": 499.9,
+      "over20ms": 86,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.033
+     },
+     {
+      "frames": 1447,
+      "meanFps": 24.29,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 466.7,
+      "max": 499.9,
+      "over20ms": 84,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1305705,
+       1310317
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.035
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.282,
+     "models": 0.834,
+     "revealDone": 6.004,
+     "songScan": 3.691
+    },
+    "scanMs": 3680,
+    "samples": [
+     {
+      "frames": 1449,
+      "meanFps": 24.18,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 466.6,
+      "max": 500,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.06,
+      "tension": 0.318
+     },
+     {
+      "frames": 1489,
+      "meanFps": 24.74,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 450,
+      "max": 500,
+      "over20ms": 86,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.24,
+      "tension": 0.289
+     },
+     {
+      "frames": 1448,
+      "meanFps": 24.13,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 466.6,
+      "max": 500,
+      "over20ms": 85,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 125.02,
+      "tension": 0.318
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "intelUhdRepeat": {
+  "measuredAt": "2026-12-10T00:45:27.063Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {},
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 1,
+  "seconds": 20,
+  "warmupSeconds": 5,
+  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
+  "dirtyTree": true,
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.748,
+     "models": 1.955,
+     "revealDone": 7.359,
+     "songScan": 0.678
+    },
+    "scanMs": 678,
+    "samples": [
+     {
+      "frames": 479,
+      "meanFps": 23.46,
+      "p50": 16.7,
+      "p95": 400.1,
+      "p99": 483.3,
+      "max": 500.1,
+      "over20ms": 29,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 45.4,
+      "tension": 0.876
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.277,
+     "models": 0.86,
+     "revealDone": 6.033,
+     "songScan": 3.765
+    },
+    "scanMs": 3749,
+    "samples": [
+     {
+      "frames": 467,
+      "meanFps": 23.87,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 483.4,
+      "max": 500,
+      "over20ms": 27,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.229
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "intelUhd12e": {
+  "measuredAt": "2026-12-10T00:46:56.228Z",
+  "url": "http://127.0.0.1:5182/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {},
+  "viewport": {
+   "width": 1920,
+   "height": 1080,
+   "deviceScaleFactor": 1
+  },
+  "runs": 1,
+  "seconds": 20,
+  "warmupSeconds": 5,
+  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
+  "dirtyTree": true,
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.743,
+     "models": 1.765,
+     "revealDone": 7.029,
+     "songScan": 0.674
+    },
+    "scanMs": 660,
+    "samples": [
+     {
+      "frames": 460,
+      "meanFps": 22.91,
+      "p50": 16.7,
+      "p95": 433.4,
+      "p99": 483.3,
+      "max": 516.7,
+      "over20ms": 28,
+      "drawCalls": [
+       59,
+       63
+      ],
+      "triangles": [
+       1293001,
+       1309517
+      ],
+      "playing": true,
+      "mediaTime": 45.04,
+      "tension": 0.882
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.28,
+     "models": 0.835,
+     "revealDone": 5.945,
+     "songScan": 3.737
+    },
+    "scanMs": 3731,
+    "samples": [
+     {
+      "frames": 472,
+      "meanFps": 23.66,
+      "p50": 16.7,
+      "p95": 400,
+      "p99": 483.4,
+      "max": 516.6,
+      "over20ms": 28,
+      "drawCalls": [
+       59,
+       62
+      ],
+      "triangles": [
+       1293001,
+       1309515
+      ],
+      "playing": true,
+      "mediaTime": 85.27,
+      "tension": 0.206
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "intelUhd1400x860": {
+  "measuredAt": "2026-12-10T00:48:48.031Z",
+  "url": "http://127.0.0.1:5181/",
+  "browser": "159.0.8154.6",
+  "args": [
+   "--no-sandbox",
+   "--enable-webgl",
+   "--ignore-gpu-blocklist",
+   "--use-gl=angle",
+   "--use-angle=gl",
+   "--mute-audio"
+  ],
+  "env": {},
+  "viewport": {
+   "width": 1400,
+   "height": 860,
+   "deviceScaleFactor": 1
+  },
+  "runs": 1,
+  "seconds": 20,
+  "warmupSeconds": 5,
+  "commit": "f89c7162f5d45b901512c86b8ad9d4a542fa31b8",
+  "dirtyTree": true,
+  "sources": {
+   "rust/src/quality.rs": "dc1af2856dcd793034cb08578d0d9453f9be10744882b1ae97d530b3549af3cd",
+   "src/main.js": "3c2d9036eeae499b7c702ca92f37e7ebaaa406b067c854ffe4d4652014ef6cfb",
+   "src/render.js": "5c4b459e5f0fceff4ccaca9f014606ba7cb083626b916b6e66cd4d1342d34511",
+   "src/visualizers/night-sanctuary.js": "3a88123227d087d8400fad718e9c90ad2f6d534bfc31d86c2b68da0e788395f0",
+   "public/wasm/visualizer_kernel.wasm": "21a734366b53fb23a0959d86d4f44a9063b6159e6dd486a483334bef59db8a6f"
+  },
+  "songs": [
+   {
+    "song": "fixture (95 s, pad/build/peak/silence)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.587,
+     "models": 1.897,
+     "revealDone": 5.421,
+     "songScan": 0.649
+    },
+    "scanMs": 644,
+    "samples": [
+     {
+      "frames": 765,
+      "meanFps": 37.81,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 266.7,
+      "max": 283.4,
+      "over20ms": 31,
+      "drawCalls": [
+       60,
+       61
+      ],
+      "triangles": [
+       1305707,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 45.21,
+      "tension": 0.881
+     }
+    ],
+    "errors": []
+   },
+   {
+    "song": "Thais Theme (bundled)",
+    "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+    "software": false,
+    "modelState": "ready",
+    "phasesSeconds": {
+     "kernelAndRenderer": 0.279,
+     "models": 0.838,
+     "revealDone": 4.242,
+     "songScan": 3.864
+    },
+    "scanMs": 3862,
+    "samples": [
+     {
+      "frames": 766,
+      "meanFps": 38.3,
+      "p50": 16.7,
+      "p95": 16.8,
+      "p99": 283.3,
+      "max": 283.4,
+      "over20ms": 29,
+      "drawCalls": [
+       59,
+       61
+      ],
+      "triangles": [
+       1305705,
+       1310315
+      ],
+      "playing": true,
+      "mediaTime": 85.02,
+      "tension": 0.191
+     }
+    ],
+    "errors": []
+   }
+  ]
+ },
+ "bareWebgl2": {
+  "gpu": "ANGLE (Intel, Mesa Intel(R) UHD Graphics (CML GT2), OpenGL ES 3.2)",
+  "frames": 904,
+  "p50Ms": 16.7,
+  "p95Ms": 16.7,
+  "maxMs": 33.3,
+  "over20ms": 1
+ }
+}

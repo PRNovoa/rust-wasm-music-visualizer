@@ -1,13 +1,19 @@
-# Tidal Orrery — Rust/Wasm Music Visualizer
+# Night Sanctuary — Rust/Wasm Music Visualizer
 
-An interactive kinetic sculpture for the UDIT multimedia studio. Local music opens
-twelve metal vanes, expands a suspended core and illuminates its edges. The existing
-X1 application remains in [`web-foundations/private/x1-vertical-slice`](web-foundations/private/x1-vertical-slice/).
+Titania meditates above a rock in a night forest, and the forest listens: her float
+lands on the beat, bass hits light her body and nudge the plants, the mids open the
+forest, the highs wake the fireflies and the song's biggest moments breathe out from her.
+The application lives in [`web-foundations/private/x1-vertical-slice`](web-foundations/private/x1-vertical-slice/);
+its [README](web-foundations/private/x1-vertical-slice/README.md) explains how it works.
 
-**Pipeline:** local file → HTMLAudioElement → gain → Web Audio analyser → normalized
-low/mid/high features + onset/BPM estimate → pure Rust/Wasm mappings → bounded
-values → Three.js / WebGL2. The reference scene keeps its moon attached to the
-previously empty orbital wire and colourizes materials from the three bands.
+**Pipeline:** local file → HTMLAudioElement → Web Audio `AnalyserNode` (before the
+volume) → Rust/Wasm kernel (features, strike detector, whole-song scan, beat clock,
+envelopes, firefly swarm, camera) → bounded values → Three.js / WebGL2.
+
+Built on Rubén Vega Balbás's X1 template (originally the Tidal Orrery) for the UDIT
+multimedia studio. Concept, mapping and evidence: [`docs/CONCEPTO.md`](docs/CONCEPTO.md),
+[`docs/JUSTIFICACION-TECNICA.md`](docs/JUSTIFICACION-TECNICA.md), [`docs/evidence/`](docs/evidence/);
+AI use: [`AI-USE.md`](AI-USE.md).
 
 ## Run from a fresh checkout
 
@@ -24,7 +30,7 @@ npm run dev -- --host 127.0.0.1
 ```
 
 `predev` builds Wasm automatically. Open Vite's printed URL. Press **Play** for the
-synthetic test signal or choose a local audio file. Files never leave the browser.
+default song (“Thais Theme · Owls”) or load a local audio file. Files never leave the browser.
 Serve over HTTP; opening `index.html` with `file://` does not work.
 
 ## Verify and build
@@ -45,12 +51,12 @@ On Linux CI, use `npx playwright install --with-deps chromium`.
 ## Learn and extend
 
 - [Student guide and module contract](web-foundations/private/x1-vertical-slice/README.md)
-- [Build steps, evidence and lessons from Vibrasolids](docs/BUILD-NOTES.md)
-- The running application's **See how it works** page explains every Rust function.
+- [Template build notes (Tidal Orrery, historical)](docs/BUILD-NOTES.md)
+- The running application's **See how it works** page explains the data flow and every Rust module.
 
 Space plays/pauses; L loops; M mutes; left/right seek; up/down change gain; R resets;
-? shows help. Focused form controls retain native keys. Reduced motion is initialized
-from the OS preference and can be changed in the interface.
+B shows the live readings; Shift + arrows and + − move the camera; ? shows help.
+Focused form controls retain native keys. Reduced motion follows the OS setting.
 
 ## GitHub Pages
 
@@ -64,4 +70,4 @@ push or change repository settings.
 The companion teaching plan remains in the sibling Web Atelier repository under
 `frontend-pedagogy/DEV_PLAN/RUST-WASM-MUSIC-VISUALIZER/`.
 
-Author: Rubén Vega Balbás, PhD · ruvebal@crea-comm.net · UDIT
+Template author: Rubén Vega Balbás, PhD · ruvebal@crea-comm.net · UDIT

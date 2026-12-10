@@ -4,11 +4,11 @@ Every model shipped in `public/models/` is built from the sources below by the s
 `tools/blender/` (`export_titania.py`, `build_forest.py`). The changes we made are listed
 per file. CC BY 4.0: https://creativecommons.org/licenses/by/4.0/ — CC0: https://creativecommons.org/publicdomain/zero/1.0/
 
-## titania-2k.glb, titania-1k.glb
+## titania-2k.glb
 
 - **Titania Prime** by Annabel Colom (@acc032000), CC BY 4.0 — https://sketchfab.com/3d-models/348dfb02af7e4db48b591b0927321065
 - Character design: Titania Prime from *Warframe*, © Digital Extremes. Fan model, used for a non-commercial student project.
-- Changes: posed in a seated levitation, pose baked into the mesh, armature removed, cloth vertices tagged (`_cloth`), rescaled, textures resized to 2048/1024 JPEG, Draco-compressed.
+- Changes: posed in a seated levitation, pose baked into the mesh, armature removed, cloth vertices tagged (`_cloth`), rescaled, textures resized to 2048 JPEG, Draco-compressed.
 
 ## forest.glb
 

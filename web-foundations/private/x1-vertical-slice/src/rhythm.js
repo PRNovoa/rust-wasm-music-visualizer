@@ -1,5 +1,7 @@
 // Small, explainable onset tracker for the teaching instrument. It estimates
 // tempo from repeated low-frequency rises; it is not a studio-grade beat tracker.
+// The app does not use it: it is the template's baseline, kept for the offline benchmark
+// (tools/offline/evaluate.mjs) that measures the Rust detector against it.
 export class BeatTracker {
   constructor({ thresholdFactor = 1.25 } = {}) {
     this.thresholdFactor = thresholdFactor;

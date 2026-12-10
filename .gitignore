@@ -10,3 +10,4 @@
 
 # Local environment (VITE_LOCAL_TRACK).
 .env.local
+docs/presentation/guia-presentacion.html
