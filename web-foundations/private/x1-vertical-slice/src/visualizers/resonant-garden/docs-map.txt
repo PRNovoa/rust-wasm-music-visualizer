@@ -1,0 +1,6 @@
+# code glob | documentation targets (a change to any listed document covers the rule)
+rust/src/** | docs/architecture.md
+src/visualizers/** | docs/architecture.md, docs/concept.md
+package.json | README.md, AGENTS.md
+src/garden/** | docs/architecture.md
+src/kernel.ts | docs/architecture.md
