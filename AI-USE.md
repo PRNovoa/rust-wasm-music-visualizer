@@ -12,7 +12,9 @@
 
 **Architecture and performance.** I made the architecture and performance optimization decisions. The agents helped analyze synchronization, performance and accessibility, diagnose a broken commit and measure GPU timings on the RTX 2060. Claude drafted the task plans, and Codex reviewed them and requested revisions before approval.
 
-**Code and documentation.** I wrote additional Rust code to try out ideas, using AI guidance and feedback to refine it. Claude wrote most of the Rust/Wasm kernel (`rust/src/`), the JavaScript host and visualizer (`src/`), the tests (`test/`), the evidence tools (`tools/`) and the documentation (`docs/`). Codex reviewed the implementation and requested changes that Claude then made.
+**My Rust contribution.** I wrote a basic first version of the signal-processing module ([`signal.rs`](web-foundations/private/x1-vertical-slice/rust/src/signal.rs)) and worked on the early versions of the whole-song pre-scan ([`prescan.rs`](web-foundations/private/x1-vertical-slice/rust/src/prescan.rs)) and the song cue timeline ([`cues.rs`](web-foundations/private/x1-vertical-slice/rust/src/cues.rs)). I used AI guidance and feedback while developing these pieces.
+
+**AI-assisted implementation and documentation.** Claude wrote most of the final Rust/Wasm kernel (`rust/src/`), the JavaScript host and visualizer (`src/`), the tests (`test/`), the evidence tools (`tools/`) and the documentation (`docs/`). Codex reviewed the implementation and requested changes that Claude then made.
 
 **Scope.** The changes cover most of the application in `web-foundations/private/x1-vertical-slice/`, built on the professor’s X1 template, as well as `docs/`. The `night-sanctuary` commit history records those changes.
 
