@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- Copia adaptada de index.html del host. Mismos ids de controles (main.js y los atajos dependen de ellos),
+     pero sin "ventana": el lienzo ocupa toda la página y la interfaz es el HUD de una cabina (decisión 24).
+     Tres estilos de HUD intercambiables (decisión 25): caza (por defecto), holográfico y sin HUD. -->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="The Eternal: a creature that breathes and ripples with your local music. Rust, WebAssembly and Three.js at UDIT." />
+    <link rel="icon" href="data:," />
+    <title>The Eternal — a listening creature</title>
+  </head>
+  <body class="eternal hud-fighter">
+    <canvas id="scene" tabindex="0" aria-label="3D creature floating in space. Drag to orbit, scroll to zoom." aria-describedby="mapping-note"></canvas>
+    <noscript><p>This instrument needs JavaScript and WebGL2. Enable JavaScript to load the local audio controls.</p></noscript>
+
+    <main class="hud">
+      <header class="masthead hud-box">
+        <h1>The Eternal</h1>
+        <p>It sleeps in silence. Your music wakes it.</p>
+      </header>
+
+      <!-- Telemetría: lecturas Computed del host (BPM, relojes) y del renderer. -->
+      <aside class="hud-telemetry hud-box" aria-label="Telemetry">
+        <p id="fps-readout">Waiting for renderer</p>
+        <div class="bpm-readout"><span>Rhythm (Computed)</span><output id="bpm-output" aria-live="off">— BPM</output></div>
+        <p class="clock-readout" id="clock-readout" aria-live="off">Clocks: AudioContext starts on Play</p>
+      </aside>
+
+      <!-- Mira central: decorativa, enmarca a la criatura. -->
+      <svg class="hud-reticle" viewBox="-100 -100 200 200" aria-hidden="true" focusable="false">
+        <circle r="78" class="ring" />
+        <circle r="62" class="ring dashed" />
+        <path d="M -96 0 H -70 M 70 0 H 96 M 0 -96 V -70 M 0 70 V 96" class="tick" />
+        <path d="M -40 -8 L -40 -40 L -8 -40 M 8 -40 L 40 -40 L 40 -8 M 40 8 L 40 40 L 8 40 M -8 40 L -40 40 L -40 8" class="bracket" />
+        <circle r="2.5" class="dot" />
+      </svg>
+
+      <!-- Medidores: lecturas Measured después de la envolvente de Rust. Cada .gauge pinta un anillo con --level. -->
+      <section class="hud-gauges hud-box" aria-label="Measured audio features after the Rust envelope">
+        <div class="gauge" style="--level: 0"><label for="rms-meter">Energy</label><meter id="rms-meter" min="0" max="1" value="0"></meter><output id="rms-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="bass-meter">Bass</label><meter id="bass-meter" min="0" max="1" value="0"></meter><output id="bass-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="mid-meter">Mids</label><meter id="mid-meter" min="0" max="1" value="0"></meter><output id="mid-output" aria-live="off">0%</output></div>
+        <div class="gauge" style="--level: 0"><label for="high-meter">Highs</label><meter id="high-meter" min="0" max="1" value="0"></meter><output id="high-output" aria-live="off">0%</output></div>
+      </section>
+
+      <!-- Aturdido (A3, decisión 59): borde rojo de la pantalla, sin parpadeo. Decorativo: el estado se anuncia con los corazones. -->
+      <div id="stun-edge" class="stun-edge" aria-hidden="true"></div>
+      <!-- Vida de la criatura (A2, decisión 43): solo en modo nave. <meter> nativo: accesible por sí mismo. -->
+      <section id="health-panel" class="health-panel hud-box" aria-label="Creature health" hidden>
+        <label for="health-meter">Creature</label>
+        <meter id="health-meter" min="0" max="1" low="0.3" high="0.7" optimum="1" value="1"></meter>
+        <output id="health-output" for="health-meter" aria-live="off">100%</output>
+        <span id="fury-label" class="fury-label" hidden>Fury</span>
+        <!-- Corazones de la nave (A3, decisión 63): role="img" con su texto, así el lector dice "Hearts 2.5 of 3". -->
+        <p class="hearts-row"><span class="hearts-label" aria-hidden="true">Ship</span><span id="hearts" class="hearts" role="img" aria-label="Hearts 3 of 3"><i style="--fill: 100%"></i><i style="--fill: 100%"></i><i style="--fill: 100%"></i></span></p>
+      </section>
+      <!-- Derrota (A3, decisión 62): <dialog> modal nativo (foco atrapado, resto inerte). La música sigue sonando. -->
+      <dialog id="defeated" class="defeated hud-box" aria-labelledby="defeated-title" aria-describedby="defeated-stats">
+        <h2 id="defeated-title">Defeated</h2>
+        <dl id="defeated-stats" class="defeated-stats">
+          <dt>Time survived</dt><dd id="defeated-time">0:00</dd>
+          <dt>Furies</dt><dd id="defeated-furies">0</dd>
+        </dl>
+        <button id="try-again" class="primary" type="button" autofocus>Try again</button>
+      </dialog>
+      <p id="render-error" role="alert" hidden></p>
+      <p id="model-status" class="model-status" role="status">Waking The Eternal…</p>
+      <p id="ship-status" class="model-status ship-status" role="status" hidden></p>
+
+      <!-- Bloque inferior apilado: pestañas encima de la barra de posición, mida lo que mida el texto de abajo. -->
+      <div class="hud-bottom">
+      <!-- Pestañas del HUD: abren un panel cada una; Play en el centro. -->
+      <nav class="hud-tabs" aria-label="Instrument controls">
+        <button id="tab-track" class="hud-tab" type="button" aria-expanded="false" aria-controls="panel-track">Track</button>
+        <button id="tab-settings" class="hud-tab" type="button" aria-expanded="false" aria-controls="panel-settings">Settings</button>
+        <button class="primary hud-play" id="play" type="button" disabled>Play</button>
+        <button id="help-toggle" class="hud-tab" type="button" aria-expanded="false" aria-controls="help">Info <kbd>?</kbd></button>
+        <button id="ship" class="hud-tab" type="button" aria-pressed="false" title="Ship mode (N)">Ship <kbd>N</kbd></button>
+        <button id="universe" class="hud-tab" type="button" aria-pressed="true" title="Stars move with the music (U)">Universe <kbd>U</kbd></button>
+      </nav>
+      <!-- Barra inferior: estado, posición y créditos siempre visibles (CC BY exige atribución visible). -->
+      <footer class="seekbar">
+        <p class="status" id="status" role="status">Loading Rust/Wasm…</p>
+        <label for="seek" class="visually-hidden">Position</label>
+        <input id="seek" type="range" min="0" max="1" step="0.1" value="0" disabled />
+        <output id="seek-output" aria-live="off" for="seek">0:00 / 0:00</output>
+        <p class="model-credit">Model: <a href="https://sketchfab.com/3d-models/the-eternal-stylized-animated-model-0e1cf5d115fe49eda318ffe0b2602c56" rel="noopener">“The Eternal”</a> by <a href="https://sketchfab.com/Meleagors" rel="noopener">Meleagors</a>, <a href="http://creativecommons.org/licenses/by/4.0/" rel="license noopener">CC BY 4.0</a> · Cockpit: <a href="https://sketchfab.com/3d-models/spacefighter-cockpit-wasp-interdictor-db4aa67fe1164ec088083d7dac2d273f" rel="noopener">“Spacefighter Cockpit (Wasp Interdictor)”</a> by <a href="https://sketchfab.com/comrade1280" rel="noopener">Comrade1280</a>, CC BY 4.0 · Template: Rubén Vega Balbás / UDIT</p>
+      </footer>
+      </div>
+
+      <section id="panel-track" class="panel hud-box" aria-labelledby="panel-track-heading" hidden>
+        <h2 id="panel-track-heading" tabindex="-1">Give it something to hear</h2>
+        <label class="file-label" for="file">Choose local audio<input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.opus" /></label>
+        <div class="track-row"><p id="track-name">Studio test tone</p><div class="track-actions"><button id="fixture" type="button">Test tone</button><button id="thais" type="button">Thais Theme</button></div></div>
+        <p class="credit">“Thais Theme · Owls” · © 2024 Rubén Vega Balbás &amp; Thais Vega Egido</p>
+        <p class="privacy">Audio stays on your device. Nothing is uploaded.</p>
+      </section>
+
+      <section id="panel-settings" class="panel hud-box" aria-labelledby="panel-settings-heading" hidden>
+        <h2 id="panel-settings-heading" tabindex="-1">Settings</h2>
+        <div class="transport-row">
+          <button id="mute" type="button" aria-pressed="false">Mute</button>
+          <button id="reset" type="button">Reset</button>
+          <button id="view-reset" type="button">Center view</button>
+        </div>
+        <label for="gain">Gain <output id="gain-output" for="gain">70%</output></label>
+        <input id="gain" type="range" min="0" max="1" step="0.05" value="0.7" />
+        <label for="smoothing">Release time <output id="smoothing-output" for="smoothing">0.50 s</output></label>
+        <input id="smoothing" type="range" min="0.08" max="1.5" step="0.02" value="0.5" />
+        <div class="toggle-row"><label for="loop">Loop track</label><input id="loop" type="checkbox" /></div>
+        <div class="toggle-row"><label for="motion">Reduce motion</label><input id="motion" type="checkbox" /></div>
+        <p id="motion-note" class="note">Drag to orbit. Scroll to explore.</p>
+        <label for="angle">View angle <output id="angle-output" for="angle">24°</output></label>
+        <input id="angle" type="range" min="-180" max="180" step="1" value="24" />
+        <div class="toggle-row"><label for="drift">Audio-driven camera</label><input id="drift" type="checkbox" checked /></div>
+        <label for="preset">Movement preset
+          <select id="preset"></select>
+        </label>
+        <p class="note">Switch live with the same song; the change fades in about half a second.</p>
+        <label for="hud-style">HUD style
+          <select id="hud-style"><option value="fighter" selected>Fighter</option><option value="holo">Holographic</option><option value="none">None</option></select>
+        </label>
+        <!-- Respaldo de rendimiento (A3, decisión 64): Auto baja de nivel si el p95 del frame pasa de 33 ms. -->
+        <label for="quality">Quality
+          <select id="quality"><option value="auto" selected>Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+        </label>
+        <p id="quality-note" class="note" role="status">High (auto)</p>
+      </section>
+
+      <section id="help" class="panel hud-box panel-wide" aria-labelledby="help-heading" hidden>
+        <h2 id="help-heading" tabindex="-1">Play, listen, look.</h2>
+        <p>Choose an audio file in Track, then press Play. The creature breathes slowly even in silence; the music swells its body, ripples its tentacles and lights its eyes. Reduce motion keeps it almost still while light still follows the sound.</p>
+        <dl class="shortcuts"><div><dt><kbd>Space</kbd></dt><dd>Play / pause</dd></div><div><dt><kbd>L</kbd></dt><dd>Loop</dd></div><div><dt><kbd>M</kbd></dt><dd>Mute</dd></div><div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Seek 5 seconds</dd></div><div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Gain ±5%</dd></div><div><dt><kbd>R</kbd></dt><dd>Reset</dd></div><div><dt><kbd>?</kbd></dt><dd>Show / hide info</dd></div><div><dt><kbd>Esc</kbd></dt><dd>Close panel</dd></div><div><dt><kbd>U</kbd></dt><dd>Universe motion on / off</dd></div><div><dt><kbd>N</kbd></dt><dd>Ship mode on / off</dd></div><div><dt><kbd>P</kbd></dt><dd>Play / pause (also in ship mode)</dd></div><div><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Ship mode: fly around the creature</dd></div><div><dt><kbd>Space</kbd> <kbd>Shift</kbd></dt><dd>Ship mode: up / down</dd></div><div><dt>Drag</dt><dd>Ship mode: look around the cockpit</dd></div></dl>
+        <section class="correspondence" aria-labelledby="correspondence-heading">
+          <h3 id="correspondence-heading">Declared correspondence</h3>
+          <p>Every visual change names its source. Measured / Computed inputs pass through my Rust kernel into Designed, bounded values — not a simulation of a real creature.</p>
+          <table>
+            <thead><tr><th>Source</th><th>Kind</th><th>Rust</th><th>Designed result</th></tr></thead>
+            <tbody>
+              <tr><td>RMS, bass, mid, high</td><td>Measured</td><td><code>envelope</code></td><td>Fast attack (0.05 s), slow release (0.08–1.5 s): reacts at once, relaxes slowly</td></tr>
+              <tr><td>Enveloped feature</td><td>Designed curve</td><td><code>shape</code></td><td>Silent below a threshold, then a power curve: soft sound moves little, loud sound a lot</td></tr>
+              <tr><td>RMS energy + BPM</td><td>Measured + Computed</td><td><code>tentacle_wave</code></td><td>Flight flap travelling from body to tentacle tip, ±0.6 rad, one flap every two beats</td></tr>
+              <tr><td>Bass onset</td><td>Computed (host rule)</td><td><code>envelope</code></td><td>Upper arms clap</td></tr>
+              <tr><td>RMS energy</td><td>Measured</td><td><code>glow</code></td><td>Eye and sun glow 0.2–2.5; never fully dark</td></tr>
+              <tr><td>Silence</td><td>—</td><td>all</td><td>Rest pose: the creature sleeps</td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section class="correspondence" aria-labelledby="presets-heading">
+          <h3 id="presets-heading">Movement presets</h3>
+          <p>All share the same base (the author's clip, slowed down) plus bone offsets and the flight flap of the tentacles. They differ in which parts react, through my Rust envelope and curve.</p>
+          <table>
+            <thead><tr><th>Preset</th><th>Feature</th><th>Channel → bones</th><th>Perception</th></tr></thead>
+            <tbody id="preset-table"></tbody>
+          </table>
+          <p class="note">Channels: wave = flight flap of the 10 tentacle chains, one full flap every two beats (host BPM; a slow fixed pace when unknown) · pulse = body and Sun size + eye glow · clap = upper arms clap on each bass onset · stretch = all four arms open.</p>
+        </section>
+        <p id="mapping-note" class="note">Declared correspondence only — not a simulation. Graphics never own the audio clock.</p>
+      </section>
+
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

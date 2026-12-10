@@ -1,0 +1,35 @@
+{
+	"name": "resonant-garden",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "pnpm run build:wasm && vite build",
+		"build:wasm": "cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown --release && mkdir -p public/wasm && cp rust/target/wasm32-unknown-unknown/release/visualizer_kernel.wasm public/wasm/visualizer_kernel.wasm",
+		"check": "pnpm run format:rust && pnpm run lint:rust && pnpm run lint && pnpm run typecheck",
+		"dev": "vite",
+		"format:rust": "cargo fmt --manifest-path rust/Cargo.toml --check",
+		"lint": "oxlint --deny-warnings src test",
+		"lint:rust": "cargo clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings",
+		"predev": "pnpm run build:wasm",
+		"preview": "vite preview",
+		"test": "pnpm run test:rust && pnpm run test:unit && pnpm run test:browser && pnpm run test:e2e",
+		"test:browser": "pnpm run build:wasm && node test/wasm-boundary.mjs",
+		"test:e2e": "playwright test",
+		"test:rust": "cargo test --manifest-path rust/Cargo.toml -- --test-threads=1",
+		"test:unit": "pnpm run build:wasm && node --test \"test/*.test.mjs\" \"test/*.test.ts\"",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"three": "^0.180.0"
+	},
+	"devDependencies": {
+		"@axe-core/playwright": "^4.14.1",
+		"@playwright/test": "^1.65.1",
+		"@types/node": "^26.6.11",
+		"@types/three": "~0.180.0",
+		"oxlint": "^1.96.0",
+		"typescript": "^7.0.2",
+		"vite": "^7.1.7"
+	},
+	"packageManager": "pnpm@12.15.0"
+}
