@@ -48,10 +48,11 @@ npm run preview -- --host 127.0.0.1
 Chromium integration tests. The browser suite builds the production Pages subpath.
 On Linux CI, use `npx playwright install --with-deps chromium`.
 
-## Learn and extend
+## Submission
 
 - [Student guide and module contract](web-foundations/private/x1-vertical-slice/README.md)
-- [Template build notes (Tidal Orrery, historical)](docs/BUILD-NOTES.md)
+- [Presentation slides](docs/presentation/diapositivas.pdf) and [defence notes](docs/DEFENSA.md)
+- [Final evidence and requirement checklist](docs/evidence/final-audit.md)
 - The running application's **See how it works** page explains the data flow and every Rust module.
 
 Space plays/pauses; L loops; M mutes; left/right seek; up/down change gain; R resets;

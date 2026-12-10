@@ -29,7 +29,7 @@ Medido en la Intel UHD integrada (versión final, 1920 × 1080): 24 FPS de media
 - Un modelo que no llega en 120 s desactiva Play y ofrece reintentar.
 - Si el escaneo falla, se sigue con el análisis en vivo.
 
-Ver [`evidence/rendimiento.md`](evidence/rendimiento.md).
+Ver [las mediciones finales de rendimiento](evidence/final-audit.md#32-rendimiento-de-la-versión-final-medido).
 
 ## 6. ¿Qué sugerencia de IA modificaste o rechazaste?
 

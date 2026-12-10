@@ -141,7 +141,7 @@ similar): instead of playing it shows setup help and a Reload button.
 
 Every accelerated GPU draws the same full scene; a slower one runs it at a lower
 frame rate instead of a plainer scene. Reference: an RTX 2060 holds 60 fps at
-1920 × 1080 (p95 16.7 ms; `docs/evidence/rendimiento.md`). An integrated Intel UHD
+1920 × 1080 (p95 16.7 ms; `docs/evidence/final-audit.md`, §3.2). An integrated Intel UHD
 averages 24 fps there and stutters (a 0.4 s stall about every 0.7 s;
 `docs/evidence/final-audit.md`, N2): the support target is the capable GPU. The browser chooses the
 GPU: the page can only ask for the high-performance one.
@@ -151,8 +151,8 @@ GPU: the page can only ask for the high-performance one.
 `tools/offline/` replays audio through an offline `AnalyserNode` equivalent and the
 compiled kernel: `benchmark.mjs` (strike detection on synthetic songs with known
 strikes), `float-sync.mjs` (float lows against known beats), `prescan.mjs` (scan
-time, the grid on known beats, and on Thais and WALT what the scan changes),
-`scan-bench.mjs` (two compiled kernels on the same samples). On a real GPU,
+time, the grid on known beats, and on Thais and WALT what the scan changes).
+On a real GPU,
 `tools/perf-baseline.mjs` times the full scene and `tools/browser/av-sync.mjs` the
 audio-to-visual delay. Their
 reports and the performance measurements live in the repository's `docs/evidence/`.
