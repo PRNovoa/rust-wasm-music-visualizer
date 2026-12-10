@@ -1,0 +1,66 @@
+[
+  {
+    "slug": "tidal-orrery",
+    "title": "Tidal Orrery (X1 base)",
+    "author": "ruvebal",
+    "description": "The X1 vertical slice every student visualizer starts from.",
+    "accent": "#b9a2ff",
+    "build": "root"
+  },
+  {
+    "slug": "motor-en-corte",
+    "title": "Motor en corte",
+    "author": "Gonsiii11",
+    "description": "A four-cylinder engine, cut open, that the music drives.",
+    "accent": "#ff9a4d",
+    "build": "npm"
+  },
+  {
+    "slug": "resonant-garden",
+    "title": "Resonant Garden",
+    "author": "nbfrodri",
+    "description": "A bed of plants that local audio bends in a 3D garden.",
+    "accent": "#8fd18a",
+    "build": "pnpm"
+  },
+  {
+    "slug": "villalpando",
+    "title": "Campo de trigo",
+    "author": "alexxblaro16",
+    "description": "A wheat field on the road to Villalpando that you play with the music and your hand.",
+    "accent": "#e9c46a",
+    "build": "npm"
+  },
+  {
+    "slug": "the-eternal",
+    "title": "The Eternal",
+    "author": "gontugithub",
+    "description": "An articulated creature floating in space that reacts to the music.",
+    "accent": "#5ef0c0",
+    "build": "the-eternal"
+  },
+  {
+    "slug": "traffic-light",
+    "title": "Traffic Light",
+    "author": "gpfc-git",
+    "description": "A 3D traffic light: bass lights red, mids amber and highs green.",
+    "accent": "#ff5d5d",
+    "build": "npm"
+  },
+  {
+    "slug": "pulso-cancha",
+    "title": "El Pulso de la Cancha",
+    "author": "gabrielcclv",
+    "description": "An interactive basketball court driven by the music.",
+    "accent": "#ffb347",
+    "build": "npm"
+  },
+  {
+    "slug": "night-sanctuary",
+    "title": "Night Sanctuary",
+    "author": "PRNovoa",
+    "description": "Titania meditates in a night forest that answers the music with plants, mist and fireflies.",
+    "accent": "#7aa7ff",
+    "build": "npm"
+  }
+]
